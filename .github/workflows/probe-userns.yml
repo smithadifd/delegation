@@ -1,0 +1,65 @@
+name: Probe hosted userns
+"on":
+  push:
+    branches: [ci/hosted-ubuntu-userns]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [baseline, sysctl, profile]
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Shells
+        run: sudo apt-get update && sudo apt-get install -y zsh dash
+      - name: Sandbox CLI
+        run: npm install --global @openai/codex
+      - name: Diagnostics
+        continue-on-error: true
+        run: |
+          set +e
+          uname -r
+          cat /etc/os-release | head -3
+          sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone user.max_user_namespaces
+          echo "--- system bwrap"; command -v bwrap; bwrap --version
+          echo "--- apparmor profiles naming bwrap or userns"; ls /etc/apparmor.d | grep -i -e bwrap -e userns -e codex
+          echo "--- codex"; command -v codex; codex --version
+          echo "--- vendored sandbox binaries"
+          find "$(npm root -g)/@openai/codex" -type f \( -name 'bwrap*' -o -name '*linux-sandbox*' \) 2>/dev/null
+          echo "--- aa-status head"; sudo aa-status 2>&1 | head -8
+      - name: Apply the variant
+        run: |
+          set -eu
+          case "${{ matrix.variant }}" in
+            baseline) echo "no change" ;;
+            sysctl) sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 ;;
+            profile)
+              bins=""
+              for b in "$(command -v bwrap || true)" $(find "$(npm root -g)/@openai/codex" -type f -name 'bwrap*' 2>/dev/null); do
+                [ -n "$b" ] && bins="$bins $(readlink -f "$b")"
+              done
+              echo "binaries: $bins"
+              n=0
+              for b in $bins; do
+                n=$((n+1))
+                printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile probe-userns-%s %s flags=(unconfined) {\n  userns,\n}\n' "$n" "$b" | sudo tee "/etc/apparmor.d/probe-userns-$n" > /dev/null
+                sudo apparmor_parser -r "/etc/apparmor.d/probe-userns-$n"
+              done ;;
+          esac
+      - name: Test
+        run: bash scripts/ci/min-tests.sh --shell 22 -- bash scripts/tests/test-lane-gitdir-envelope.sh

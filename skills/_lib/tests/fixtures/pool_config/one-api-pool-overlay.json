@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "note": "Registry document, not pool configuration: the API inventory's models have API billing and explicit qualification data.",
+  "models": [
+    {
+      "id": "forge::anvil.8",
+      "family": "forge",
+      "provider": "forge",
+      "billing": "api",
+      "line": "anvil",
+      "iteration": [
+        5,
+        5
+      ],
+      "surfaces": [
+        "claude"
+      ],
+      "data_use": {
+        "decision": null,
+        "source": "unscreened",
+        "as_of": "2026-10-23"
+      },
+      "jobs": {
+        "orchestration": {
+          "status": "qualified",
+          "as_of": "2026-10-23",
+          "card": null
+        },
+        "hard_build": {
+          "status": "qualified",
+          "as_of": "2026-10-23",
+          "card": null
+        }
+      },
+      "cards": []
+    },
+    {
+      "id": "forge::anvil.9",
+      "family": "forge",
+      "provider": "forge",
+      "billing": "api",
+      "line": "anvil",
+      "iteration": [
+        5,
+        5
+      ],
+      "surfaces": [
+        "claude"
+      ],
+      "data_use": {
+        "decision": null,
+        "source": "unscreened",
+        "as_of": "2026-10-23"
+      },
+      "jobs": {
+        "mechanical_build": {
+          "status": "qualified",
+          "as_of": "2026-10-23",
+          "card": null
+        },
+        "docs": {
+          "status": "qualified",
+          "as_of": "2026-10-23",
+          "card": null
+        },
+        "review": {
+          "status": "qualified",
+          "as_of": "2026-10-23",
+          "card": null
+        },
+        "second_review": {
+          "status": "qualified",
+          "as_of": "2026-10-23",
+          "card": null
+        },
+        "lint": {
+          "status": "qualified",
+          "as_of": "2026-10-23",
+          "card": null
+        },
+        "research": {
+          "status": "qualified",
+          "as_of": "2026-10-23",
+          "card": null
+        },
+        "hard_build": {
+          "status": "qualified",
+          "as_of": "2026-10-23",
+          "card": null
+        }
+      },
+      "cards": []
+    }
+  ]
+}

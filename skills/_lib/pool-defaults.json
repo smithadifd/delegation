@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "pools": [],
+  "models": [],
+  "work_kinds": [
+    {"id": "orchestration", "models": []},
+    {"id": "hard_build", "models": []},
+    {"id": "mechanical_build", "models": []},
+    {"id": "docs", "models": []},
+    {"id": "review", "models": []},
+    {"id": "second_review", "models": []},
+    {"id": "lint", "models": []},
+    {"id": "research", "models": []}
+  ]
+}

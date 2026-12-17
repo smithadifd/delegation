@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "note": "Sparse overlay for defaults.json: rank a secondary model first for hard builds.",
+  "work_kinds": [
+    {"id": "hard_build", "models": ["spark::tool.1", "forge::anvil.8", "glass::prism.2"]}
+  ]
+}

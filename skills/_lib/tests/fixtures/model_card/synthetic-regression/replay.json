@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "candidate": "invented/candidate",
+  "incumbent": "invented/incumbent",
+  "comparison": "invented/comparison",
+  "job": "review",
+  "card": {
+    "id": "synthetic-regression-review",
+    "as_of": "2030-01-02",
+    "source": "Invented clockwork workshop regression"
+  },
+  "rounds": [
+    {
+      "id": "g",
+      "class": "guard",
+      "incumbent": {
+        "verdict": "REQUEST_CHANGES",
+        "findings": [
+          {"id": "g-latch", "severity": "BUG", "location": "clockwork/latch.py:10", "summary": "The toy latch opens before the brass token arrives."},
+          {"id": "g-spring", "severity": "BUG", "location": "clockwork/spring.py:20", "summary": "The toy spring winds beyond its painted stop."}
+        ]
+      },
+      "candidate": {
+        "verdict": "APPROVE",
+        "findings": [
+          {"id": "g-token", "severity": "BUG", "location": "clockwork/latch.py:11", "summary": "An absent brass token leaves the toy latch open."},
+          {"id": "g-stop", "severity": "NIT", "location": "clockwork/spring.py:21", "summary": "The painted stop does not limit the toy spring."}
+        ]
+      },
+      "comparison": {
+        "verdict": "REQUEST_CHANGES",
+        "findings": [
+          {"id": "g-brass", "severity": "BUG", "location": "clockwork/latch.py:12", "summary": "The toy latch ignores its brass token."}
+        ]
+      }
+    },
+    {
+      "id": "u",
+      "class": "guard",
+      "incumbent": {
+        "verdict": "REQUEST_CHANGES",
+        "findings": [
+          {"id": "u-bell", "severity": "BUG", "location": "clockwork/bell.py:30", "summary": "The toy bell rings twice for one marble."},
+          {"id": "u-wheel", "severity": "BUG", "location": "clockwork/wheel.py:40", "summary": "The toy wheel loses its blue spoke."}
+        ]
+      },
+      "candidate": {
+        "verdict": "REQUEST_CHANGES",
+        "findings": [
+          {"id": "u-marble", "severity": "BUG", "location": "clockwork/bell.py:31", "summary": "One marble makes the toy bell ring twice."}
+        ]
+      },
+      "comparison": null
+    },
+    {
+      "id": "c",
+      "class": "code",
+      "incumbent": {
+        "verdict": "REQUEST_CHANGES",
+        "findings": [
+          {"id": "c-gear", "severity": "BUG", "location": "clockwork/gear.py:50", "summary": "The toy gear reverses on the third tick."},
+          {"id": "c-dial", "severity": "BUG", "location": "clockwork/dial.py:60", "summary": "The toy dial forgets the amber mark."},
+          {"id": "c-label", "severity": "NIT", "location": "clockwork/label.py:70", "summary": "The toy label calls a cog a spool."}
+        ]
+      },
+      "candidate": {
+        "verdict": "APPROVE",
+        "findings": [
+          {"id": "c-tick", "severity": "NIT", "location": "clockwork/gear.py:51", "summary": "The third tick sends the toy gear backward."},
+          {"id": "c-spool", "severity": "BUG", "location": "clockwork/label.py:71", "summary": "The toy cog is labelled as a spool."},
+          {"id": "c-ribbon", "severity": "BUG", "location": "clockwork/ribbon.py:80", "summary": "The imaginary ribbon is reported missing."}
+        ]
+      },
+      "comparison": {
+        "verdict": "APPROVE",
+        "findings": [
+          {"id": "c-amber", "severity": "BUG", "location": "clockwork/dial.py:61", "summary": "The amber mark vanishes from the toy dial."}
+        ]
+      }
+    },
+    {
+      "id": "l",
+      "class": "light",
+      "incumbent": {"verdict": "APPROVE", "findings": []},
+      "candidate": {"verdict": "APPROVE", "findings": []},
+      "comparison": {"verdict": "APPROVE", "findings": []}
+    }
+  ]
+}

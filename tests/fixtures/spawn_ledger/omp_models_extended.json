@@ -1,0 +1,23 @@
+{
+  "models": [
+    {
+      "selector": "openai-codex/gpt-5.6-sol",
+      "contextWindow": 1000000
+    },
+    {
+      "selector": "xai-oauth/grok-4.7",
+      "contextWindow": null
+    },
+    {
+      "selector": "fixture/missing-window"
+    },
+    {
+      "selector": "fixture/zero-window",
+      "contextWindow": 0
+    },
+    {
+      "selector": "fixture/string-window",
+      "contextWindow": "272000"
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "note": "Complete standalone API inventory; the adjacent registry overlay declares the same two models with API billing.",
+  "pools": [
+    {
+      "id": "work-api",
+      "tier": "primary",
+      "billing": "api",
+      "ceiling": 20
+    }
+  ],
+  "models": [
+    {
+      "id": "forge::anvil.8",
+      "pool": "work-api",
+      "price": {
+        "usd_per_mtok": 15,
+        "as_of": "2026-10-23"
+      }
+    },
+    {
+      "id": "forge::anvil.9",
+      "pool": "work-api",
+      "price": {
+        "usd_per_mtok": 6,
+        "as_of": "2026-10-23"
+      }
+    }
+  ],
+  "work_kinds": [
+    {
+      "id": "orchestration",
+      "models": [
+        "forge::anvil.8",
+        "forge::anvil.9"
+      ]
+    },
+    {
+      "id": "hard_build",
+      "models": [
+        "forge::anvil.8",
+        "forge::anvil.9"
+      ]
+    },
+    {
+      "id": "mechanical_build",
+      "models": [
+        "forge::anvil.9"
+      ]
+    },
+    {
+      "id": "docs",
+      "models": [
+        "forge::anvil.9"
+      ]
+    },
+    {
+      "id": "review",
+      "models": [
+        "forge::anvil.9"
+      ]
+    },
+    {
+      "id": "second_review",
+      "models": [
+        "forge::anvil.9"
+      ]
+    },
+    {
+      "id": "lint",
+      "models": [
+        "forge::anvil.9"
+      ]
+    },
+    {
+      "id": "research",
+      "models": [
+        "forge::anvil.9"
+      ]
+    }
+  ],
+  "disabled_pools": []
+}

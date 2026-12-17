@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "harnesses": {
+    "claude": {"mode": "private-or-plugin", "receipt": null, "loader_flag": null},
+    "omp": {"mode": "pinned-module", "receipt": "omp-hook", "loader_flag": "--hook"}
+  },
+  "attended_basenames": ["claude", "omp"],
+  "evidence_harnesses": ["claude", "omp", "codex"],
+  "messages": {
+    "missing_harness_usage": "usage: managed_hook_prereq.py --harness {claude,omp} [options]\n",
+    "adapter_absent_detail": "managed_hook_omp_adapter_absent_detail: verdict derived from supplied OMP argv; argv supplied: {supplied}; expected: {expected}; response: dispatch through the managed lane dispatcher, which composes the flag automatically; attended override: never\n"
+  }
+}

@@ -1,0 +1,110 @@
+{
+ "command": "python3 scripts/tests/parity_record_base.py --tree <worktree at source_commit>",
+ "scenarios": {
+  "claude/docs": {
+   "rc": 0,
+   "stderr_tokens": [],
+   "stdout": "claude-sonnet-5-5\tpool-config work_kind=docs rank=3/3 harness=claude config=shipped-defaults skipped=google-antigravity/gemini-3.8-flash,openai-codex/gpt-6.1-sol policy=pace\n"
+  },
+  "claude/hard_build": {
+   "rc": 0,
+   "stderr_tokens": [],
+   "stdout": "claude-opus-5-5\tpool-config work_kind=hard_build rank=1/2 harness=claude config=shipped-defaults skipped=- policy=pace\n"
+  },
+  "claude/lint": {
+   "rc": 0,
+   "stderr_tokens": [],
+   "stdout": "claude-sonnet-5-5\tpool-config work_kind=lint rank=1/2 harness=claude config=shipped-defaults skipped=- policy=pace\n"
+  },
+  "claude/mechanical_build": {
+   "rc": 0,
+   "stderr_tokens": [],
+   "stdout": "claude-sonnet-5-5\tpool-config work_kind=mechanical_build rank=3/3 harness=claude config=shipped-defaults skipped=xai-oauth/grok-4.7,openai-codex/gpt-6.1-sol policy=pace\n"
+  },
+  "claude/orchestration": {
+   "rc": 0,
+   "stderr_tokens": [],
+   "stdout": "claude-opus-5-5\tpool-config work_kind=orchestration rank=1/2 harness=claude config=shipped-defaults skipped=- policy=pace\n"
+  },
+  "claude/pro-first": {
+   "rc": 0,
+   "stderr_tokens": [],
+   "stdout": "claude-sonnet-5-5\tpool-config work_kind=review rank=2/2 harness=claude config=override skipped=google-antigravity/gemini-3.1-pro policy=pace\n"
+  },
+  "claude/research": {
+   "rc": 0,
+   "stderr_tokens": [],
+   "stdout": "claude-sonnet-5-5\tpool-config work_kind=research rank=2/2 harness=claude config=shipped-defaults skipped=openai-codex/gpt-6.1-sol policy=pace\n"
+  },
+  "claude/review": {
+   "rc": 0,
+   "stderr_tokens": [],
+   "stdout": "claude-sonnet-5-5\tpool-config work_kind=review rank=1/2 harness=claude config=shipped-defaults skipped=- policy=pace\n"
+  },
+  "claude/second_review": {
+   "rc": 0,
+   "stderr_tokens": [],
+   "stdout": "claude-sonnet-5-5\tpool-config work_kind=second_review rank=3/3 harness=claude config=shipped-defaults skipped=openai-codex/gpt-6.1-sol,xai-oauth/grok-4.7 policy=pace\n"
+  },
+  "omp/docs": {
+   "rc": 0,
+   "stderr_tokens": [],
+   "stdout": "google-antigravity/gemini-3.8-flash\tpool-config work_kind=docs rank=1/3 harness=omp config=shipped-defaults skipped=- policy=spend-down\n"
+  },
+  "omp/hard_build": {
+   "rc": 0,
+   "stderr_tokens": [],
+   "stdout": "openai-codex/gpt-6.1-sol\tpool-config work_kind=hard_build rank=2/2 harness=omp config=shipped-defaults skipped=claude-opus-5-5 policy=pace\n"
+  },
+  "omp/lint": {
+   "rc": 0,
+   "stderr_tokens": [],
+   "stdout": "openai-codex/gpt-6.1-sol\tpool-config work_kind=lint rank=2/2 harness=omp config=shipped-defaults skipped=claude-sonnet-5-5 policy=pace\n"
+  },
+  "omp/mechanical_build": {
+   "rc": 0,
+   "stderr_tokens": [],
+   "stdout": "xai-oauth/grok-4.7\tpool-config work_kind=mechanical_build rank=1/3 harness=omp config=shipped-defaults skipped=- policy=spend-down\n"
+  },
+  "omp/orchestration": {
+   "rc": 0,
+   "stderr_tokens": [],
+   "stdout": "openai-codex/gpt-6.1-sol\tpool-config work_kind=orchestration rank=2/2 harness=omp config=shipped-defaults skipped=claude-opus-5-5 policy=pace\n"
+  },
+  "omp/pro-first": {
+   "rc": 0,
+   "stderr_tokens": [],
+   "stdout": "google-antigravity/gemini-3.1-pro\tpool-config work_kind=review rank=1/2 harness=omp config=override skipped=- policy=spend-down\n"
+  },
+  "omp/research": {
+   "rc": 0,
+   "stderr_tokens": [],
+   "stdout": "openai-codex/gpt-6.1-sol\tpool-config work_kind=research rank=1/2 harness=omp config=shipped-defaults skipped=- policy=pace\n"
+  },
+  "omp/retired-pool": {
+   "rc": 3,
+   "stderr_tokens": [
+    "pool_config_retired_pool"
+   ],
+   "stdout": ""
+  },
+  "omp/review": {
+   "rc": 0,
+   "stderr_tokens": [],
+   "stdout": "openai-codex/gpt-6.1-sol\tpool-config work_kind=review rank=2/2 harness=omp config=shipped-defaults skipped=claude-sonnet-5-5 policy=pace\n"
+  },
+  "omp/second_review": {
+   "rc": 0,
+   "stderr_tokens": [],
+   "stdout": "openai-codex/gpt-6.1-sol\tpool-config work_kind=second_review rank=1/3 harness=omp config=shipped-defaults skipped=- policy=pace\n"
+  },
+  "omp/undeclared-kind": {
+   "rc": 4,
+   "stderr_tokens": [
+    "is not declared in work_kinds"
+   ],
+   "stdout": ""
+  }
+ },
+ "source_commit": "73404087c474971dad755c432145c9f6b227bae6"
+}

@@ -1,0 +1,47 @@
+{
+  "about": "What scripts/lane-launch.sh printed with no --work-kind, for each identity scenario in scripts/tests/test_lane_launch_work_kind.py, after that module's named normalizations. Compared byte for byte by the identity test.",
+  "source_commit": "c0a614a4d48109def63083204a67e6c6b95c9196",
+  "source_launcher": "scripts/lane-launch.sh",
+  "source_blob": "0dc4c7deb1431a3c04d47a9d2e47af3babd6902a",
+  "regenerate": "python3 scripts/tests/regenerate_work_kind_identity_goldens.py c0a614a4d48109def63083204a67e6c6b95c9196",
+  "scenarios": {
+    "review lane, five positionals": {
+      "exit": 0,
+      "stdout": [
+        "HANDBACK_DIR=<FIXTURE-ROOT>/scratch/handback/ID1-r1\n",
+        "LANE_RESULT_PATH=<FIXTURE-ROOT>/result.json\n",
+        "LANE_RAW_OUTPUT_PATH=<FIXTURE-ROOT>/result.events.jsonl\n",
+        "LANE_OUTPUT_PATH=<FIXTURE-ROOT>/result.output.md\n",
+        "DRY-RUN codex sandbox -C <REPOSITORY-ROOT> --permission-profile lane -c permissions.lane.extends=\\\":workspace\\\" -c permissions.lane.filesystem=\\{\\ \\\"<FIXTURE-ROOT>/common\\\"=\\\"write\\\"\\,\\ \\\"<FIXTURE-ROOT>/home/.omp\\\"=\\\"write\\\"\\,\\ \\\"<FIXTURE-ROOT>/scratch/handback/ID1-r1\\\"=\\\"write\\\"\\ \\} -c permissions.lane.network=\\{\\ enabled=true\\ \\} -- omp -p --model xai-oauth/grok-4.6 --thinking high --no-session --mode json --cwd <REPOSITORY-ROOT> --tools=bash\\,edit\\,glob\\,grep\\,read\\,write <FIXTURE-ROOT>/brief.md\n",
+        "DRY-RUN ledger <UTC-TIMESTAMP>\treview-empirical:ID1 r1\txai-oauth/grok-4.6\tkind=review(omp -p --thinking high)\t<FIXTURE-ROOT>/result.json\texit=0\n"
+      ],
+      "stderr": []
+    },
+    "build lane, five positionals": {
+      "exit": 0,
+      "stdout": [
+        "HANDBACK_DIR=<FIXTURE-ROOT>/scratch/handback/ID1-r1\n",
+        "LANE_RESULT_PATH=<FIXTURE-ROOT>/result.json\n",
+        "LANE_RAW_OUTPUT_PATH=<FIXTURE-ROOT>/result.events.jsonl\n",
+        "LANE_OUTPUT_PATH=<FIXTURE-ROOT>/result.output.md\n",
+        "DRY-RUN codex sandbox -C <REPOSITORY-ROOT> --permission-profile lane -c permissions.lane.extends=\\\":workspace\\\" -c permissions.lane.filesystem=\\{\\ \\\"<FIXTURE-ROOT>/common\\\"=\\\"write\\\"\\,\\ \\\"<FIXTURE-ROOT>/home/.omp\\\"=\\\"write\\\"\\,\\ \\\"<FIXTURE-ROOT>/scratch/handback/ID1-r1\\\"=\\\"write\\\"\\ \\} -c permissions.lane.network=\\{\\ enabled=true\\ \\} -- omp -p --model openai-codex/gpt-5.6-sol --thinking medium --no-session --mode json --cwd <REPOSITORY-ROOT> --tools=bash\\,edit\\,glob\\,grep\\,read\\,write <FIXTURE-ROOT>/brief.md\n",
+        "DRY-RUN ledger <UTC-TIMESTAMP>\tbuild:ID1 r1\topenai-codex/gpt-5.6-sol\tkind=build(omp -p --thinking medium)\t<FIXTURE-ROOT>/result.json\texit=0\n"
+      ],
+      "stderr": []
+    },
+    "explicit Gemini Pro refuses": {
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "gemini_pro_refused: Gemini Pro is not dispatched; use google-antigravity/gemini-3.8-flash\n"
+      ]
+    },
+    "unresolvable worktree refuses": {
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "lane_launch_worktree_unresolved\n"
+      ]
+    }
+  }
+}

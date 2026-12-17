@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "note": "The shipped model registry holds policy and no model records: gating_jobs lists the jobs a model may do only when qualified.",
+  "gating_jobs": [
+    "orchestration",
+    "hard_build",
+    "review",
+    "second_review",
+    "lint"
+  ],
+  "models": []
+}

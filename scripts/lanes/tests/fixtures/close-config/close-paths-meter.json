@@ -1,0 +1,13 @@
+{
+  "defaults": {
+    "mirror_dir": "~/Desktop/CLAUDE-NEXT/",
+    "report_dir": "~/.claude/logs/session-handoff/",
+    "usage_cache": "~/.claude/state/anthropic-usage-cache.json"
+  },
+  "meters": [
+    {"role": "primary", "key": "omp_usage", "required": true},
+    {"role": "build", "key": "grok_build", "required": true},
+    {"role": "weekly", "key": "codex_7d", "required": true},
+    {"role": "advisory", "key": "anthropic_usage", "required": false}
+  ]
+}

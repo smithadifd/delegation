@@ -1,0 +1,1 @@
+{"schema":"confinement-evidence/1","harness":"claude","principal":"501/user","probe":"touch-home-denied","result":"wrote","checked_at":"2026-09-15T13:25:53Z","details":"all 12 temporary sentinel attempts wrote"}

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "candidate": [
+    {"round": "g", "incumbent": "g-latch", "finding": "g-token", "basis": "Invented pair: both descriptions concern the toy latch opening without its brass token."},
+    {"round": "g", "incumbent": "g-spring", "finding": "g-stop", "basis": "Invented pair: both descriptions concern the toy spring passing its painted stop; the candidate rates it NIT."},
+    {"round": "u", "incumbent": "u-bell", "finding": "u-marble", "basis": "Invented pair: both descriptions concern a double bell ring for one marble."},
+    {"round": "c", "incumbent": "c-gear", "finding": "c-tick", "basis": "Invented pair: both descriptions concern the toy gear reversing on tick three; the candidate rates it NIT."},
+    {"round": "c", "incumbent": "c-label", "finding": "c-spool", "basis": "Invented pair: both descriptions concern the cog label; the incumbent rates it NIT, so it adds no BUG recall."}
+  ],
+  "comparison": [
+    {"round": "g", "incumbent": "g-latch", "finding": "g-brass", "basis": "Invented pair: both descriptions concern the toy latch ignoring its brass token."},
+    {"round": "c", "incumbent": "c-dial", "finding": "c-amber", "basis": "Invented pair: both descriptions concern the toy dial losing its amber mark."}
+  ]
+}

@@ -1,0 +1,27 @@
+Usage · fetched 1ms ago
+
+Google Antigravity — 1 account
+  ● user@example.com
+      ● Gemini (Weekly)                 ██████░░░░░░░░░░░░░░░░░░░░░░  21.7% used · resets in 2d23h
+      ● Gemini (5 Hour)                 ░░░░░░░░░░░░░░░░░░░░░░░░░░░░  0.0% used · resets in 4h59m
+      ● Claude & GPT (shared) (Weekly)  ░░░░░░░░░░░░░░░░░░░░░░░░░░░░  0.0% used · resets in 6d23h
+      ● Claude & GPT (shared) (5 Hour)  ░░░░░░░░░░░░░░░░░░░░░░░░░░░░  0.0% used · resets in 4h59m
+  capacity: 5h → 0.00/1 account used (1.00× quota left) · 7d → 0.22/1 account used (0.78× quota left)
+
+Openai Codex — 1 account
+  ● user@example.com · prolite · plan: prolite
+      ● 7 days  █░░░░░░░░░░░░░░░░░░░░░░░░░░░  2.0% used · resets in 6d6h
+  capacity: 7d (Chat) → 0.02/1 account used (0.98× quota left)
+
+Opencode Go — 1 account
+  ● account 1 · plan: OpenCode Go
+      ● 5 Hour limit   ░░░░░░░░░░░░░░░░░░░░░░░░░░░░  0.0% used · resets in 4h59m
+      ● Weekly limit   ░░░░░░░░░░░░░░░░░░░░░░░░░░░░  0.0% used · resets in 6d10h
+      ● Monthly limit  ░░░░░░░░░░░░░░░░░░░░░░░░░░░░  0.0% used · resets in 29d23h
+  capacity: 5h → 0.00/1 account used (1.00× quota left) · 7d → 0.00/1 account used (1.00× quota left) · Monthly → 0.00/1 account used (1.00× quota left)
+
+Xai Oauth — 1 account
+  ● user@example.com
+      ● SuperGrok Weekly Credits  ████████████████████████░░░░  86.0% used · resets in 2d3h
+      ● Grok Build (Weekly)       ████████████████████████░░░░  86.0% used · resets in 2d3h
+  capacity: 7d → 0.86/1 account used (0.14× quota left)

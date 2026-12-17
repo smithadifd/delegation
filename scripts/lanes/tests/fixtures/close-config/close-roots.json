@@ -1,0 +1,4 @@
+{
+  "primary_session": [".claude", "projects"],
+  "secondary_session": [".omp", "agent", "sessions"]
+}

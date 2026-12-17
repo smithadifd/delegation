@@ -1,0 +1,1 @@
+{"version":1,"rules":[{"kind":"retired","patterns":["opencode-go","opencode-go/*"],"refusal":"pool_config_retired_pool"},{"kind":"forbidden","patterns":["google-antigravity/gemini-*-pro*","gemini-*-pro*"],"refusal":"gemini_pro_refused"}]}

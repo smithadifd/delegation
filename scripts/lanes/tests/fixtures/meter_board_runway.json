@@ -1,0 +1,56 @@
+{
+  "omp_usage_text": "Usage · fetched 2s ago\nOpenai Codex — 1 account\n  7 days  0.0% used · resets in 6d",
+  "binding_windows_omp_usage": "Usage · fetched 2s ago\nOpenai Codex — 1 account\n  capacity: 2 seats\n  ● 7 days  0.0% used · resets in 6d\nXai OAuth — 1 account\n  capacity: 2 seats\n  ● Weekly limit  80.0% used · resets in 6d\nGoogle Antigravity — 1 account\n  ● account@example.com\n      ● Gemini (5 Hour)  80.0% used · resets in 4h\n      ● Gemini (Weekly)  5.0% used · resets in 2d\n      ● Claude & GPT (shared) (5 Hour)  0.0% used · resets in 1h\n      ● Claude & GPT (shared) (Weekly)  0.0% used · resets in 1d\n  capacity: 2 seats",
+  "reference_tight": {
+    "status": "ok",
+    "checked_at": "2026-09-21T00:00:00Z",
+    "raw": {
+      "five_hour": {
+        "utilization": 10.0,
+        "resets_at": "2026-09-21T02:30:00Z"
+      },
+      "seven_day": {
+        "utilization": 76.0,
+        "resets_at": "2026-09-24T07:00:00Z"
+      },
+      "limits": []
+    }
+  },
+  "healthy": {
+    "status": "ok",
+    "checked_at": "2026-09-21T00:00:00Z",
+    "raw": {
+      "five_hour": {
+        "utilization": 10.0,
+        "resets_at": "2026-09-21T02:30:00Z"
+      },
+      "seven_day": {
+        "utilization": 40.0,
+        "resets_at": "2026-09-24T07:00:00Z"
+      },
+      "limits": []
+    }
+  },
+  "boundary": {
+    "status": "ok",
+    "checked_at": "2026-09-21T00:00:00Z",
+    "raw": {
+      "five_hour": {
+        "utilization": 50.0,
+        "resets_at": "2026-09-21T02:30:00Z"
+      },
+      "seven_day": {
+        "utilization": 50.0,
+        "resets_at": "2026-09-24T12:00:00Z"
+      },
+      "limits": []
+    }
+  },
+  "unavailable": {
+    "status": "UNAVAILABLE",
+    "checked_at": "2026-09-21T00:00:00Z",
+    "refusal": "anthropic_usage_network_error",
+    "detail": "usage endpoint request failed: timed out",
+    "last_reading_age": "2026-09-20T22:00:00Z"
+  }
+}

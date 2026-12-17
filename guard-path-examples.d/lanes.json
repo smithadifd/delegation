@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "examples": [
+    ["scripts/lane-launch.sh", "scripts/lane-launch.sh"],
+    ["scripts/model-selection.sh", "scripts/model-selection.sh"],
+    ["scripts/lane-stop.sh", "scripts/lane-stop.sh"],
+    ["scripts/lane_*.py", "scripts/lane_result.py"],
+    ["scripts/claude-lane.sh", "scripts/claude-lane.sh"],
+    ["scripts/claude_lane.py", "scripts/claude_lane.py"],
+    ["scripts/wait-lane", "scripts/wait-lane"],
+    ["scripts/pool-gate.sh", "scripts/pool-gate.sh"],
+    ["skills/_lib/model-windows.tsv", "skills/_lib/model-windows.tsv"],
+    ["skills/_lib/model-registry.json", "skills/_lib/model-registry.json"],
+    ["scripts/work_kind_model.py", "scripts/work_kind_model.py"],
+    ["skills/_lib/model_registry.py", "skills/_lib/model_registry.py"],
+    ["skills/_lib/pool_config.py", "skills/_lib/pool_config.py"],
+    ["skills/_lib/pool-defaults.json", "skills/_lib/pool-defaults.json"],
+    ["skills/_lib/overrides.py", "skills/_lib/overrides.py"],
+    ["scripts/lib/sandbox-envelope.sh", "scripts/lib/sandbox-envelope.sh"],
+    ["scripts/lib/lane-launch-op.sh", "scripts/lib/lane-launch-op.sh"],
+    ["skills/orchestrate/confinement_probe.py", "skills/orchestrate/confinement_probe.py"],
+    ["skills/orchestrate/envelope_preflight.py", "skills/orchestrate/envelope_preflight.py"],
+    ["skills/orchestrate/managed_hook_prereq.py", "skills/orchestrate/managed_hook_prereq.py"],
+    ["scripts/managed_hook_policy.json", "scripts/managed_hook_policy.json"],
+    ["scripts/lanes/close_paths_meter_contract.py", "scripts/lanes/close_paths_meter_contract.py"],
+    ["**/*guard*", "skills/orchestrate/git_state_guard.py"],
+    ["scripts/model-identity.sh", "scripts/model-identity.sh"]
+  ]
+}

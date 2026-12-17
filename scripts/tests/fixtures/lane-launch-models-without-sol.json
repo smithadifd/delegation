@@ -1,0 +1,10 @@
+{
+  "models": [
+    {
+      "provider": "xai-oauth",
+      "id": "grok-4.6",
+      "selector": "xai-oauth/grok-4.6",
+      "contextWindow": 262144
+    }
+  ]
+}

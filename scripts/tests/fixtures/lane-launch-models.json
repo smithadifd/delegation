@@ -1,0 +1,51 @@
+{
+  "models": [
+    {
+      "provider": "opencode-go",
+      "id": "grok-4.6",
+      "selector": "opencode-go/grok-4.6",
+      "contextWindow": 131072
+    },
+    {
+      "provider": "xai-oauth",
+      "id": "grok-4.6",
+      "selector": "xai-oauth/grok-4.6",
+      "contextWindow": 262144
+    },
+    {
+      "provider": "openai-codex",
+      "id": "gpt-5.6-sol",
+      "selector": "openai-codex/gpt-5.6-sol",
+      "contextWindow": 1000000
+    },
+    {
+      "provider": "fixture",
+      "id": "missing-window",
+      "selector": "fixture/missing-window"
+    },
+    {
+      "provider": "fixture",
+      "id": "null-window",
+      "selector": "fixture/null-window",
+      "contextWindow": null
+    },
+    {
+      "provider": "fixture",
+      "id": "zero-window",
+      "selector": "fixture/zero-window",
+      "contextWindow": 0
+    },
+    {
+      "provider": "fixture",
+      "id": "string-window",
+      "selector": "fixture/string-window",
+      "contextWindow": "262144"
+    },
+    {
+      "provider": "fixture",
+      "id": "bool-window",
+      "selector": "fixture/bool-window",
+      "contextWindow": true
+    }
+  ]
+}

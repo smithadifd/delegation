@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "note": "Sparse overlay for defaults.json: only the first primary pool is enabled.",
+  "disabled_pools": ["p2", "s1", "s2"]
+}

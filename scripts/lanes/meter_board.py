@@ -30,8 +30,9 @@ it changes no model order and no review requirement.  A burn on a pool with no
 qualified model is reported as ignored, with the reason.
 
 Root selection uses HARNESS_ROOT or the external user override at
-``~/.claude/skill-config/session-handoff.json``. Packaged skill config is
-ignored. Supplying both pool paths bypasses root and override discovery.
+``skill-config/session-handoff.json`` in the home folder's ``.claude``.
+Packaged skill config is ignored. Supplying both pool paths bypasses root and
+override discovery.
 """
 
 from __future__ import annotations

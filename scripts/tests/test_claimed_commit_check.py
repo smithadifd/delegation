@@ -383,7 +383,7 @@ def test_foreign_sha_unlisted_words_before_a_citation_tail_are_a_claim(
 RANGE_CITATION_LINES = (
     pytest.param(
         "Delta: git diff {a}..{b} = one line, README.md:69 (step 2 now "
-        "\"From the clone (`cd ~/claude-toolkit`), run `./install.sh --loop`\").",
+        "\"From the clone (`cd <checkout>`), run `./install.sh --loop`\").",
         id="delta-git-diff-range",
     ),
     pytest.param("`{a}..{b}`", id="range-alone"),

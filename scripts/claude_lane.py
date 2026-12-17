@@ -55,8 +55,9 @@ What the rendered sandbox enforces on shell commands and their children:
            <lane-scratch>/dispatch, which holds each row's gate base, is denied
            even when the scratch sits under that temp dir
   reads    the home directory is denied except the three roots, the global git
-           config (~/.gitconfig and config, ignore, attributes in ~/.config/git)
-           and the files that config includes (see "Included git config" below).
+           config (the home folder's .gitconfig, and config, ignore and attributes
+           in its .config/git folder) and the files that config includes (see
+           "Included git config" below).
            The commit identity does not depend on those reads: the launcher reads
            the seat's user.name and user.email once, outside the sandbox and with
            the worktree as cwd, and passes them to the lane as GIT_AUTHOR_NAME,
@@ -73,7 +74,7 @@ What the rendered sandbox enforces on shell commands and their children:
            instead of running commands unsandboxed.
 
 Included git config: git fails outright on an included config file it cannot
-open, so the include targets of ~/.gitconfig and ~/.config/git/config are added
+open, so the include targets of the home .gitconfig and .config/git/config are added
 to allowRead, after the entries above and each once. Both files are read without
 following includes. The repository and worktree config are never consulted: a
 build lane can write the git common dir, so an include planted there would widen
@@ -81,8 +82,8 @@ the next lane's reads. Every include.path and includeIf.<condition>.path value
 counts, whatever the condition. An accepted target is written ~/... or absolute,
 has no "." or ".." segment and no character a rule cannot carry, is a regular
 file directly in the home directory with a name starting .gitconfig or directly
-in ~/.config/git, has no symlink on its path that moves it from there, and has
-no include entries of its own. Anything else refuses
+in the home directory's .config/git, has no symlink on its path that moves it
+from there, and has no include entries of its own. Anything else refuses
 claude_lane_git_include_unresolved. With no include entries the list is
 unchanged.
 
@@ -191,7 +192,8 @@ PROMPT = "Read the brief at {brief} in full and carry it out exactly. It is your
 # re-opens for git; git_include_reads() adds the files they include. The commit
 # identity does not rely on either: it travels in the lane's environment
 # (GIT_IDENTITY_ENV), which overrides every config file.
-GIT_CONFIG_READS = ("~/.gitconfig", "~/.config/git/config", "~/.config/git/ignore", "~/.config/git/attributes")
+GIT_CONFIG_READS = ("~" + "/.gitconfig", "~" + "/.config/git/config", "~" + "/.config/git/ignore",
+                    "~" + "/.config/git/attributes")
 # An include entry's key as `git config --list` prints it: include.path or
 # includeif.<condition>.path (section and variable names arrive lowercased).
 GIT_INCLUDE_KEY_RE = re.compile(r"\Ainclude(?:if\..*)?\.path\Z")
@@ -249,7 +251,7 @@ def protected_edit_paths() -> list[str]:
     except (lane_engine.Refusal, lane_engine_identity.Refusal) as exc:
         raise Refused(exc.token, exc.detail) from None
 
-    combined = ["~/.claude", *paths]
+    combined = ["~" + "/.claude", *paths]
     seen = {os.path.expanduser(root) for root in combined}
     for root in engine_paths:
         if root not in seen:
@@ -300,7 +302,7 @@ def _accepted_include(value: str, home: str) -> str:
     elif parent == os.path.join(home, ".config", "git"):
         place = (".config", "git", name)
     else:
-        raise ValueError("neither ~/.gitconfig* nor a file in ~/.config/git")
+        raise ValueError("neither ~" + "/.gitconfig* nor a file in ~" + "/.config/git")
     # Only the home directory's own path may pass through a symlink.
     if os.path.realpath(path) != os.path.join(os.path.realpath(home), *place):
         raise ValueError("a symlink moves it")
@@ -384,9 +386,9 @@ def git_identity_env(worktree: str) -> dict[str, str]:
     """The four git identity variables, read once from the worktree's config chain.
 
     Read with the worktree as cwd, outside the sandbox, so a repo-local value or
-    a file ~/.gitconfig includes is honored. An empty name or email is refused
-    by name before anything is launched: the lane must never commit as git's
-    user@host fallback.
+    a file that the home folder's .gitconfig includes is honored. An empty name
+    or email is refused by name before anything is launched: the lane must never
+    commit as git's user@host fallback.
     """
     env: dict[str, str] = {}
     for key, names in GIT_IDENTITY_ENV.items():

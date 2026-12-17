@@ -146,8 +146,9 @@ is still owed.
 
 With `--harness claude`, context is the LAST assistant record's
 `input_tokens + cache_read_input_tokens + cache_creation_input_tokens` from
-the seat's own `~/.claude/projects/<cwd-slug>/<session-id>.jsonl`. With a
-resolved seat id, a complete `CLAUDE_TRANSCRIPT_PATH` override is accepted
+the seat's own `projects/<cwd-slug>/<session-id>.jsonl` in the home folder's
+`.claude`. With a resolved seat id, a complete `CLAUDE_TRANSCRIPT_PATH`
+override is accepted
 only when its filename UUID matches that id; otherwise the UUID finds the one
 matching transcript across the projects root. Legacy callers without a seat
 id resolve `CLAUDE_TRANSCRIPT_PATH`, then `CLAUDE_SESSION_ID`, then
@@ -166,13 +167,14 @@ against a live session (`input 45881 + cacheRead 21632 == promptTokens 67513`).
 Turns are assistant messages: one model response, one turn.
 
 An OMP `--seat-id <uuid>` resolves only timestamp-prefixed transcripts named
-`~/.omp/agent/sessions/*/<timestamp>_<uuid>.jsonl`, then verifies that the
-transcript's leading `session.id` is the same UUID. A malformed id, no match,
-duplicate matches, an unsafe path, or an identity mismatch is a named refusal.
+`agent/sessions/*/<timestamp>_<uuid>.jsonl` in the home folder's `.omp`, then
+verifies that the transcript's leading `session.id` is the same UUID. A
+malformed id, no match, duplicate matches, an unsafe path, or an identity
+mismatch is a named refusal.
 When `--seat-id` is omitted, field 2 of `<scratch>/watcher.ready` supplies the
 same UUID. Claude resolution uses that UUID to find its one transcript across
-`~/.claude/projects/*/`, independent of the process cwd. An explicit id wins
-over the receipt; neither harness falls back to cwd or mtime.
+the home folder's `.claude/projects/*/`, independent of the process cwd. An
+explicit id wins over the receipt; neither harness falls back to cwd or mtime.
 
 The older explicit OMP `--session` path remains for compatibility and fixtures.
 When supplied with `--seat-id`, both inputs must name the same transcript.
@@ -181,10 +183,11 @@ containment checks; with `--allow-path`, it records `bound=unverified`.
 Ordinary context checks use the seat-id path above and record `bound=match`.
 
 The session path is resolved exactly ONCE, strictly, and containment-checked
-against `~/.omp/agent/sessions/` — the same guard, and the same reasons, as
-`omp_error_ledger.py` (CM9's D1/D3; see that module's docstring for why
-`strict=True` is load-bearing and why a `HOME`-derived boundary is intentional
-rather than a security control). `--allow-path` is the explicit escape for
+against the home folder's `.omp/agent/sessions/` — the same guard, and the
+same reasons, as `omp_error_ledger.py` (CM9's D1/D3; see that module's
+docstring for why `strict=True` is load-bearing and why a `HOME`-derived
+boundary is intentional rather than a security control). `--allow-path` is
+the explicit escape for
 fixtures and tests; it skips the containment check AND the identity check, so
 it always records `bound=unverified`.
 

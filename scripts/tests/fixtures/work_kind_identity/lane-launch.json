@@ -12,7 +12,7 @@
         "LANE_RESULT_PATH=<FIXTURE-ROOT>/result.json\n",
         "LANE_RAW_OUTPUT_PATH=<FIXTURE-ROOT>/result.events.jsonl\n",
         "LANE_OUTPUT_PATH=<FIXTURE-ROOT>/result.output.md\n",
-        "DRY-RUN codex sandbox -C <REPOSITORY-ROOT> --permission-profile lane -c permissions.lane.extends=\\\":workspace\\\" -c permissions.lane.filesystem=\\{\\ \\\"<FIXTURE-ROOT>/common\\\"=\\\"write\\\"\\,\\ \\\"<FIXTURE-ROOT>/home/.omp\\\"=\\\"write\\\"\\,\\ \\\"<FIXTURE-ROOT>/scratch/handback/ID1-r1\\\"=\\\"write\\\"\\ \\} -c permissions.lane.network=\\{\\ enabled=true\\ \\} -- omp -p --model xai-oauth/grok-4.6 --thinking high --no-session --mode json --cwd <REPOSITORY-ROOT> --tools=bash\\,edit\\,glob\\,grep\\,read\\,write <FIXTURE-ROOT>/brief.md\n",
+        "DRY-RUN codex sandbox -C <REPOSITORY-ROOT> --permission-profile lane -c permissions.lane.extends=\\\":workspace\\\" -c permissions.lane.filesystem=\\{\\ \\\"<FIXTURE-ROOT>/common\\\"=\\\"write\\\"\\,\\ \\\"<FIXTURE-ROOT>\u002fhome/.omp\\\"=\\\"write\\\"\\,\\ \\\"<FIXTURE-ROOT>/scratch/handback/ID1-r1\\\"=\\\"write\\\"\\ \\} -c permissions.lane.network=\\{\\ enabled=true\\ \\} -- omp -p --model xai-oauth/grok-4.6 --thinking high --no-session --mode json --cwd <REPOSITORY-ROOT> --tools=bash\\,edit\\,glob\\,grep\\,read\\,write <FIXTURE-ROOT>/brief.md\n",
         "DRY-RUN ledger <UTC-TIMESTAMP>\treview-empirical:ID1 r1\txai-oauth/grok-4.6\tkind=review(omp -p --thinking high)\t<FIXTURE-ROOT>/result.json\texit=0\n"
       ],
       "stderr": []
@@ -24,7 +24,7 @@
         "LANE_RESULT_PATH=<FIXTURE-ROOT>/result.json\n",
         "LANE_RAW_OUTPUT_PATH=<FIXTURE-ROOT>/result.events.jsonl\n",
         "LANE_OUTPUT_PATH=<FIXTURE-ROOT>/result.output.md\n",
-        "DRY-RUN codex sandbox -C <REPOSITORY-ROOT> --permission-profile lane -c permissions.lane.extends=\\\":workspace\\\" -c permissions.lane.filesystem=\\{\\ \\\"<FIXTURE-ROOT>/common\\\"=\\\"write\\\"\\,\\ \\\"<FIXTURE-ROOT>/home/.omp\\\"=\\\"write\\\"\\,\\ \\\"<FIXTURE-ROOT>/scratch/handback/ID1-r1\\\"=\\\"write\\\"\\ \\} -c permissions.lane.network=\\{\\ enabled=true\\ \\} -- omp -p --model openai-codex/gpt-5.6-sol --thinking medium --no-session --mode json --cwd <REPOSITORY-ROOT> --tools=bash\\,edit\\,glob\\,grep\\,read\\,write <FIXTURE-ROOT>/brief.md\n",
+        "DRY-RUN codex sandbox -C <REPOSITORY-ROOT> --permission-profile lane -c permissions.lane.extends=\\\":workspace\\\" -c permissions.lane.filesystem=\\{\\ \\\"<FIXTURE-ROOT>/common\\\"=\\\"write\\\"\\,\\ \\\"<FIXTURE-ROOT>\u002fhome/.omp\\\"=\\\"write\\\"\\,\\ \\\"<FIXTURE-ROOT>/scratch/handback/ID1-r1\\\"=\\\"write\\\"\\ \\} -c permissions.lane.network=\\{\\ enabled=true\\ \\} -- omp -p --model openai-codex/gpt-5.6-sol --thinking medium --no-session --mode json --cwd <REPOSITORY-ROOT> --tools=bash\\,edit\\,glob\\,grep\\,read\\,write <FIXTURE-ROOT>/brief.md\n",
         "DRY-RUN ledger <UTC-TIMESTAMP>\tbuild:ID1 r1\topenai-codex/gpt-5.6-sol\tkind=build(omp -p --thinking medium)\t<FIXTURE-ROOT>/result.json\texit=0\n"
       ],
       "stderr": []

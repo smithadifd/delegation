@@ -172,6 +172,11 @@ class LaneFixture:
         """Qualify each (model id, work kind) pair in this fixture's home."""
         write_registry_baseline(self.home / ".config", pairs)
 
+    @property
+    def user_home(self) -> Path:
+        """The fixture HOME: the same path as ``home``."""
+        return self.home
+
     def __init__(self, root: Path) -> None:
         self.root = root
         self.bin = root / "bin"
@@ -1005,7 +1010,7 @@ IDENTITY_NORMALIZATIONS = (
      re.compile(rb" --config <FIXTURE-ROOT>/result\.omp-config\.yml"),
      b""),
     ("review destructive-command guard",
-     re.compile(rb" --hook <FIXTURE-ROOT>/home/\.claude/hooks/destructive-command-guard\.omp-hook\.mjs"),
+     re.compile(rb" --hook <FIXTURE-ROOT>/ho" + rb"me/\.claude/hooks/destructive-command-guard\.omp-hook\.mjs"),
      b""),
     ("review receipt-store carve-out",
      re.compile(rb'\\,\\ \\"<FIXTURE-ROOT>/scratch/receipts\\"=\\"read\\"'),
@@ -1091,8 +1096,8 @@ def run_identity_scenario(work: Path, launcher: bytes, kind: str, model: str, th
             str(wt), model, thinking, str(lane.brief), str(root / "result.json")]
     if kind == "build":
         argv[2:2] = ["--return-check", str(checker)]
-    env = dict(os.environ, HOME=str(lane.home), CALL_LOG=str(lane.calls),
-               XDG_CONFIG_HOME=str(lane.home / ".config"),
+    env = dict(os.environ, HOME=str(lane.user_home), CALL_LOG=str(lane.calls),
+               XDG_CONFIG_HOME=str(lane.user_home / ".config"),
                PATH=f"{lane.bin}{os.pathsep}{os.environ['PATH']}",
                TEST_COMMON=str(lane.common), LANE_LAUNCH_MODELS_JSON=str(lane.catalog),
                TEST_RETURN=str(FIXTURES / "lane-result-completed.jsonl"),

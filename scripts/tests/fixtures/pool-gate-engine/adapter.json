@@ -3,7 +3,7 @@
   "entries": {
     "A": {"version": 1, "implementation": "engine.py", "operations": ["launch"]},
     "C": {},
-    "G": {"version": 1, "hooks": {"destructive-command-guard": {"module": "~/.claude/hooks/destructive-command-guard.omp-hook.mjs", "module_sha256": "0a90bf31225c5321d978cedbe1a59bb41510c51683247de2983363dac360be63", "policy_engine": "~/.claude/hooks/destructive-command-guard.sh", "policy_engine_sha256": "4574c37b61520f90553bdf9260551c39d446bef83588e8047389e8d986cba02d", "load_proof": {"kind": "argv-flag", "flag": "--hook"}}}},
+    "G": {"version": 1, "hooks": {"destructive-command-guard": {"module": "~\u002f.claude/hooks/destructive-command-guard.omp-hook.mjs", "module_sha256": "0a90bf31225c5321d978cedbe1a59bb41510c51683247de2983363dac360be63", "policy_engine": "~\u002f.claude/hooks/destructive-command-guard.sh", "policy_engine_sha256": "4574c37b61520f90553bdf9260551c39d446bef83588e8047389e8d986cba02d", "load_proof": {"kind": "argv-flag", "flag": "--hook"}}}},
     "U": {"version": 1, "implementation": "engine.py", "operations": ["sample", "decode", "sessions_root", "sessions", "counters", "records"]},
     "P": {},
     "Q": {"version": 1, "implementation": "engine.py", "operations": ["target", "pattern", "wrapper"]},

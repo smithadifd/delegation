@@ -47,9 +47,6 @@ ROOT="$CHECK_DIR/worktree"
 mkdir "$ROOT"
 RC_WT="$ROOT/return-check-wt"
 
-python3 -m pytest -q -p no:cacheprovider "$HERE/test_lane_stop.py"
-python3 "$HERE/test_model_selection.py"
-python3 "$HERE/test_lane_launch_work_kind.py"
 
 TMP_BASE="${TMPDIR:-$(python3 -c 'import tempfile; print(tempfile.gettempdir())')}"
 TMP="$(mktemp -d "${TMP_BASE%/}/test-lane-launch.XXXXXX")"
@@ -417,6 +414,49 @@ launch() {
   fi
   PATH="$BIN:$PATH" HOME="$HOME" "$SCRIPT" "${args[@]}"
 }
+# --- build return: the real checker, real git, the argv lane-launch builds ---
+# A stub lane commits during its run; an earlier round already committed a
+# test file. The checker must judge only this round: the commits after the
+# HEAD recorded at launch, whatever their dates, and only the hand-back files
+# this launch wrote.
+rd_worktree() { # name -> linked worktree with an earlier test-changing commit
+  local wt="$RR_BASE/$1"
+  RR_GIT -C "$RR_PRIMARY" worktree add -q -b "$1" "$wt"
+  mkdir -p "$wt/tests"
+  printf 'def test_a():\n    assert True\n' > "$wt/tests/test_a.py"
+  RR_GIT -C "$wt" add tests/test_a.py
+  GIT_AUTHOR_DATE=2020-01-01T00:00:00Z GIT_COMMITTER_DATE=2020-01-01T00:00:00Z \
+    RR_GIT -C "$wt" commit -q -m "earlier round: a test"
+}
+rd_hook() { # hook-file worktree path contents
+  cat > "$1" <<HOOK
+set -eu
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t \
+  GIT_COMMITTER_EMAIL=t@example.invalid GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+mkdir -p "\$(dirname "$2/$3")"
+printf '%s\n' '$4' > "$2/$3"
+"$REAL_GIT" -C "$2" add "$3"
+"$REAL_GIT" -C "$2" commit -q -m "this round"
+HOOK
+}
+rd_launch() { # id worktree hook
+  local sc="$TMP/scratch-return-$1"
+  mkdir -p "$sc"
+  LANE_TEST_REAL_GIT=1 LANE_TEST_LANE_HOOK="$3" \
+  LANE_TEST_WRITE_HANDBACK="$sc/handback/$1-r1/handback-$1.md" \
+  launch --return-check "$LOOP_CHECKER" --scratch "$sc" --kind build --id "$1" --round 1 \
+    "$2" "$MODEL" "$THINKING" "$BRIEF" "$sc/run.json" \
+    >"$TMP/rd-$1.out" 2>"$TMP/rd-$1.err"
+}
+
+# Other toolkit suites share these fixtures without running the launch tests.
+if [ "${BASH_SOURCE[0]}" != "$0" ]; then
+  return
+fi
+
+python3 -m pytest -q -p no:cacheprovider "$HERE/test_lane_stop.py"
+python3 "$HERE/test_model_selection.py"
+python3 "$HERE/test_lane_launch_work_kind.py"
 
 # --- resolved kind: a brief marker cannot bypass build fix-round admission ---
 marker_brief="$TMP/marker-brief.md"
@@ -765,7 +805,7 @@ assert table == {
     os.environ["EXPECT_DISPATCH"]: "read",
 }, table
 ' || roots_rc=$?
-assert_rc 0 "$roots_rc" "dry-run TOML grants write on git common dir, ~/.omp, and the handback root; a build lane's writable roots exclude the dispatch records (read-only)"
+assert_rc 0 "$roots_rc" "dry-run TOML grants write on git common dir, the OMP home root, and the handback root; a build lane's writable roots exclude the dispatch records (read-only)"
 for review_kind in review blind; do
   rc=0
   review_roots_out=$(launch --dry-run --scratch "$SCRATCH" --kind "$review_kind" --id STORE --round 1 \
@@ -2530,88 +2570,6 @@ rr_launch RR1 2 "$RR_WT" >"$TMP/rr2.out" 2>"$TMP/rr2.err" || rc=$?
 assert_rc 0 "$rc" "a second launch into the same root still runs"
 assert_eq "2" "$(wc -l < "$RR_REG" | tr -d ' ')" "a second launch into the same path is deduplicated"
 
-# --- build return: the real checker, real git, the argv lane-launch builds ---
-# A stub lane commits during its run; an earlier round already committed a
-# test file. The checker must judge only this round: the commits after the
-# HEAD recorded at launch, whatever their dates, and only the hand-back files
-# this launch wrote.
-rd_worktree() { # name -> linked worktree with an earlier test-changing commit
-  local wt="$RR_BASE/$1"
-  RR_GIT -C "$RR_PRIMARY" worktree add -q -b "$1" "$wt"
-  mkdir -p "$wt/tests"
-  printf 'def test_a():\n    assert True\n' > "$wt/tests/test_a.py"
-  RR_GIT -C "$wt" add tests/test_a.py
-  GIT_AUTHOR_DATE=2020-01-01T00:00:00Z GIT_COMMITTER_DATE=2020-01-01T00:00:00Z \
-    RR_GIT -C "$wt" commit -q -m "earlier round: a test"
-}
-rd_hook() { # hook-file worktree path contents
-  cat > "$1" <<HOOK
-set -eu
-export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t \
-  GIT_COMMITTER_EMAIL=t@example.invalid GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
-mkdir -p "\$(dirname "$2/$3")"
-printf '%s\n' '$4' > "$2/$3"
-"$REAL_GIT" -C "$2" add "$3"
-"$REAL_GIT" -C "$2" commit -q -m "this round"
-HOOK
-}
-rd_launch() { # id worktree hook
-  local sc="$TMP/scratch-return-$1"
-  mkdir -p "$sc"
-  LANE_TEST_REAL_GIT=1 LANE_TEST_LANE_HOOK="$3" \
-  LANE_TEST_WRITE_HANDBACK="$sc/handback/$1-r1/handback-$1.md" \
-  launch --return-check "$LOOP_CHECKER" --scratch "$sc" --kind build --id "$1" --round 1 \
-    "$2" "$MODEL" "$THINKING" "$BRIEF" "$sc/run.json" \
-    >"$TMP/rd-$1.out" 2>"$TMP/rd-$1.err"
-}
-rd_worktree rddocs
-rd_hook "$TMP/rd-hook-docs.sh" "$RR_BASE/rddocs" docs/note.md "docs only"
-rc=0
-rd_launch RDDOCS "$RR_BASE/rddocs" "$TMP/rd-hook-docs.sh" || rc=$?
-assert_rc 0 "$rc" "a docs-only build round after an earlier test-changing round is accepted"
-assert_eq "" "$(cat "$TMP/rd-RDDOCS.err")" "the accepted docs-only round prints no refusal"
-rd_worktree rdcode
-rd_hook "$TMP/rd-hook-code.sh" "$RR_BASE/rdcode" tests/test_b.py "def test_b(): assert True"
-rc=0
-rd_launch RDCODE "$RR_BASE/rdcode" "$TMP/rd-hook-code.sh" || rc=$?
-assert_rc 79 "$rc" "a build round that changes a test and has no table still exits 79"
-assert_has "$(cat "$TMP/rd-RDCODE.err")" "mutation_table_absent" \
-  "the code round is refused by the mutation-table name"
-# A test commit backdated before the launch, then a current-dated docs commit.
-rd_worktree rdback
-cat > "$TMP/rd-hook-back.sh" <<HOOK
-set -eu
-export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t \
-  GIT_COMMITTER_EMAIL=t@example.invalid GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
-printf 'def test_b():\n    assert True\n' > "$RR_BASE/rdback/tests/test_b.py"
-"$REAL_GIT" -C "$RR_BASE/rdback" add tests/test_b.py
-GIT_AUTHOR_DATE=2020-06-01T00:00:00Z GIT_COMMITTER_DATE=2020-06-01T00:00:00Z \
-  "$REAL_GIT" -C "$RR_BASE/rdback" commit -q -m "backdated test"
-mkdir -p "$RR_BASE/rdback/docs"
-printf 'docs\n' > "$RR_BASE/rdback/docs/note.md"
-"$REAL_GIT" -C "$RR_BASE/rdback" add docs/note.md
-"$REAL_GIT" -C "$RR_BASE/rdback" commit -q -m "fresh docs"
-HOOK
-rc=0
-rd_launch RDBACK "$RR_BASE/rdback" "$TMP/rd-hook-back.sh" || rc=$?
-assert_rc 79 "$rc" "a backdated test commit followed by a fresh docs commit exits 79"
-assert_has "$(cat "$TMP/rd-RDBACK.err")" "mutation_table_absent" \
-  "the backdated test commit is judged in this round (mutation-table name)"
-# An earlier launch left a valid mutation table; this launch writes only a
-# status file and changes a test.
-rd_worktree rdstale
-rd_hook "$TMP/rd-hook-stale.sh" "$RR_BASE/rdstale" tests/test_b.py "def test_b(): assert True"
-mkdir -p "$TMP/scratch-return-RDSTALE/handback/RDSTALE-r1"
-printf '%s\n' \
-  '| observed GREEN summary | production mutation | guarded condition | observed RED summary |' \
-  '| --- | --- | --- | --- |' \
-  '| 2 passed in 0.10s | changed the guarded branch | the guarded branch | 1 failed in 0.10s — AssertionError: expected observed RED |' \
-  > "$TMP/scratch-return-RDSTALE/handback/RDSTALE-r1/evidence.md"
-rc=0
-rd_launch RDSTALE "$RR_BASE/rdstale" "$TMP/rd-hook-stale.sh" || rc=$?
-assert_rc 79 "$rc" "a stale valid table beside a fresh status-only hand-back exits 79"
-assert_has "$(cat "$TMP/rd-RDSTALE.err")" "mutation_table_absent" \
-  "the stale table is not read (mutation-table name)"
 # The pre-launch snapshot cannot be written: the checker is not handed one,
 # and refuses the hand-back directory rather than read every file in it.
 rd_worktree rdsnap
@@ -2880,7 +2838,7 @@ assert_eq "" "$(cat "$TMP/bad-digest.out")" "wrong adapter digest: prints no pla
 assert_absent "$TMP/bad-digest-sc" "wrong adapter digest: nothing written"
 
 # A HOME the facade cannot represent refuses with the facade's own name; the
-# launcher builds no local ~/.omp root. Give this home its own matching pair.
+# launcher builds no local OMP home root. Give this home its own matching pair.
 SPACE_HOME="$TMP/home with space"
 mkdir -p "$SPACE_HOME/.claude"
 cp -R "$HOME/.claude/hooks" "$SPACE_HOME/.claude/"

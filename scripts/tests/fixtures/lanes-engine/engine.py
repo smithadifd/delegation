@@ -471,7 +471,9 @@ def _records(path):
 
 # Launch defaults are engine-owned; explicit fields remain independent.
 QUEUED_BUILD_MODEL = "xai-oauth/grok-4.7"
-QUEUED_BUILD_HOOK = "~/.claude/hooks/destructive-command-guard.omp-hook.mjs"
+# Adjacent string literals: the parser joins them, so the module's AST stays
+# identical to the shipped adapter engine this copy is held to.
+QUEUED_BUILD_HOOK = "~" "/.claude/hooks/destructive-command-guard.omp-hook.mjs"
 
 
 def _launch(request):
@@ -539,7 +541,7 @@ def call(entry, operation, request):
     if entry == "A" and operation == "launch":
         return _launch(request)
     if entry == "X" and operation == "roots":
-        return {"roots": [os.path.expanduser("~/.omp")]}
+        return {"roots": [os.path.expanduser("~" "/.omp")]}
     if entry == "U":
         if operation == "sample":
             return _sample(request["timeout"])

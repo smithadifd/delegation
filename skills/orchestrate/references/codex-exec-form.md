@@ -1,8 +1,8 @@
 # Canonical `codex exec` forms
 
 The one copy to cite from kickoff prose and operator guidance. The builder form
-was executed end to end on 2026-08-21 against codex-cli 0.147.0 on a ChatGPT
-Plus account; every option in the second-review form was confirmed in that
+was executed end to end on 2026-08-21 against codex-cli 0.147.0 on a paid
+account; every option in the second-review form was confirmed in that
 version's help. Copy the matching form; do not reconstruct it from memory.
 
 ## Worktree builder
@@ -72,7 +72,7 @@ outright, rails or not. `--source` wins and leaves the setting unread.
 With `--harness claude`, the harness-core `rails` plugin's destructive guard
 also satisfies the check when the private guard above is not installed and
 wired. It needs exactly one `rails@<marketplace>` set to `true` in
-`~/.claude/settings.json` `enabledPlugins`, and no value but `true` for that
+`enabledPlugins` of the home folder's `.claude/settings.json`, and no value but `true` for that
 key in any `<folder>/.claude/settings.json` or `<folder>/.claude/settings.local.json`
 it reads; a `false` there leaves rails not enabled, and a project `true` does
 not enable a plugin user settings leave off. Claude Code applies project
@@ -104,14 +104,14 @@ reason. The private guard's path does not read `CLAUDE_CODE_PLUGIN_DIRS`. On
 either guard's path, and before it, the session environment is checked: a name
 present refuses whatever its value, empty and `0` included.
 `CLAUDE_CONFIG_DIR` moves the user settings and plugins the checker reads from
-`~/.claude`, and `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` removes `CLAUDE_CONFIG_DIR`
+the home folder's `.claude`, and `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` removes `CLAUDE_CONFIG_DIR`
 from Bash commands so the checker could not see it; either refuses
 `managed_hook_config_dir_override`. `CLAUDE_CODE_SAFE_MODE` loads no hooks or
 plugins and `CLAUDE_CODE_SIMPLE` is the same as `--bare`; either refuses
 `managed_hook_hooks_disabled`. Neither reason can be covered by an attended
 override, and `--harness omp` reads none of these names. It also needs exactly one user-scope entry for it
-in `~/.claude/plugins/installed_plugins.json` (version 2) whose absolute
-`installPath` is a directory inside `~/.claude/plugins`; a parseable
+in the home folder's `.claude/plugins/installed_plugins.json` (version 2) whose absolute
+`installPath` is a directory inside the home folder's `.claude/plugins`; a parseable
 `hooks/hooks.json` there that wires
 `${CLAUDE_PLUGIN_ROOT}/hooks/destructive-command-guard.sh` as a `PreToolUse`
 hook with matcher exactly `Bash`, either as the bare command or in the
@@ -183,7 +183,7 @@ field, the Claude Code version, which marketplace the plugin came from beyond
 its name, or the guard's content beyond its being non-empty. This toolkit
 checker only reads and verifies policy and contains no destructive-command parser.
 
-With `--harness omp`, `~/.claude/settings.json` is not read for the verdict:
+With `--harness omp`, the home folder's `.claude/settings.json` is not read for the verdict:
 OMP never reads it, so its wiring cannot show what an OMP lane runs.
 Guard entry G of the pinned second-family engine's adapter
 (selected by `scripts/lane_engine.py`) supplies, as data only, the module and
@@ -240,7 +240,7 @@ was supplied, the refusal says so explicitly.
 Normal/attended mode preserves the prior checks and exit semantics with one
 intentional compatibility change: both the resolved absolute applied path and
 the exact elected-template literal
-`~/.claude/hooks/destructive-command-guard.sh` count as wired. No `$HOME`
+(a tilde, then `/.claude/hooks/destructive-command-guard.sh`) count as wired. No `$HOME`
 form, relative path, symlinked-directory spelling, or other representation is
 accepted.
 
@@ -261,7 +261,7 @@ argv-derived. The passing form is
 Use this conditional form:
 
 ```sh
-python3 ~/claude-toolkit/skills/orchestrate/managed_hook_prereq.py --harness claude --project-dir "<session project root>" --attended-override <token> --row <ROW> &&
+python3 <checkout>/skills/orchestrate/managed_hook_prereq.py --harness claude --project-dir "<session project root>" --attended-override <token> --row <ROW> &&
 codex exec -C "<worktree>" -s workspace-write \
   --add-dir "$(git -C '<worktree>' rev-parse --git-common-dir)" \
   --json --output-schema "<schema.json>" -o "<result.json>" \
@@ -296,7 +296,7 @@ non-regular, non-executable, unreadable, race, stat, unparseable, and all
 other tamper/malformed prerequisite refusals remain non-overridable.
 
 ```sh
-python3 ~/claude-toolkit/skills/orchestrate/managed_hook_prereq.py --harness claude --project-dir "<session project root>" &&
+python3 <checkout>/skills/orchestrate/managed_hook_prereq.py --harness claude --project-dir "<session project root>" &&
 codex exec -C "<worktree>" -s workspace-write \
   --add-dir "$(git -C '<worktree>' rev-parse --git-common-dir)" \
   --json --output-schema "<schema.json>" -o "<result.json>" \
@@ -312,7 +312,7 @@ confinement producer's JSONL artifact. Proceed only when the checker exits 0
 and the printed state says `unattended=ready`:
 
 ```sh
-python3 ~/claude-toolkit/skills/orchestrate/managed_hook_prereq.py --harness claude --project-dir "<session project root>" --unattended --confinement-evidence "<path>" &&
+python3 <checkout>/skills/orchestrate/managed_hook_prereq.py --harness claude --project-dir "<session project root>" --unattended --confinement-evidence "<path>" &&
 codex exec -C "<worktree>" -s workspace-write \
   --add-dir "$(git -C '<worktree>' rev-parse --git-common-dir)" \
   --json --output-schema "<schema.json>" -o "<result.json>" \
@@ -322,9 +322,10 @@ codex exec -C "<worktree>" -s workspace-write \
 
 For an OMP orchestrator seat, replace the checker invocation with
 `--harness omp --running-argv-json '<actual running OMP argv as JSON>' --unattended --confinement-evidence '<path>'`.
-Layer 1 defaults to
-`~/.claude/logs/portfolio-health/layer1-evidence.json`, the output seam reserved
-for portfolio-health's dead-man, and may be overridden only for fixtures with
+Layer 1 defaults to `layer1-evidence.json` in the health monitor's log folder
+under `.claude/logs` in the home folder (the checker's `LAYER1_EVIDENCE`
+constant), the output seam reserved for the health monitor's dead-man check,
+and may be overridden only for fixtures with
 `--layer1-evidence <path>`. Its consumed JSON shape is
 `{"dead_man_ok":true,"checked_at":"YYYY-MM-DDTHH:MM:SSZ"}`; false or malformed
 status refuses as `layer1_evidence_failing`, an unavailable file as

@@ -276,14 +276,14 @@ def lane_fixture(tmp_path):
 
 def test_c63_the_launchers_map_a_failed_pool_load_and_a_failed_pick_differently(tmp_path, isolated_environment):
     lane = lane_fixture(tmp_path)
-    declaration = lane.home / ".config" / "harness-core" / "second-family-engine.json"
+    declaration = lane.user_home / ".config" / "harness-core" / "second-family-engine.json"
     saved = declaration.read_text()
     declaration.unlink()
     undeclared = lane.run("--work-kind", "review")
     assert undeclared.returncode == 2 and "lane_launch_pool_config_invalid" in undeclared.stderr, undeclared.stderr
     assert "lane_engine_unconfigured" in undeclared.stderr
     declaration.write_text(saved)
-    EngineRepo(tmp_path / "failing", config_home=lane.home / ".config",
+    EngineRepo(tmp_path / "failing", config_home=lane.user_home / ".config",
                source=FIXTURE_ENGINE.replace('return {"surfaces": ["quartz"], "driving_surface": "quartz"}',
                                              'raise ValueError("surfaces down")'))
     failing = lane.run("--work-kind", "review")

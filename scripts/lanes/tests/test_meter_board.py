@@ -305,8 +305,8 @@ def test_real_omp_sample_routes_antigravity_bullets_to_both_sub_pools():
     ), "google-antigravity-shared must be available with its own 0.0% weekly usage"
     assert (
         gemini.status != au.UNAVAILABLE
-        and gemini.remaining_quota_share == Decimal("0.783")
-    ), "google-antigravity-gemini must retain its own 21.7% weekly usage"
+        and gemini.remaining_quota_share == Decimal("0.68")
+    ), "google-antigravity-gemini must retain its own 32.0% weekly usage"
 
 
 def test_high_shared_bullet_does_not_tighten_gemini_pool():
@@ -338,8 +338,8 @@ def test_real_omp_sample_preserves_other_provider_values():
         for item in assessments
     }
 
-    assert remaining[("openai-codex", "7d")] == Decimal("0.98")
-    assert remaining[("xai-grok", "7d")] == Decimal("0.14")
+    assert remaining[("openai-codex", "7d")] == Decimal("0.94")
+    assert remaining[("xai-grok", "7d")] == Decimal("0.29")
 
 
 def test_retired_opencode_block_in_a_dated_sample_prints_no_line_and_leaks_nowhere():
@@ -353,7 +353,7 @@ def test_retired_opencode_block_in_a_dated_sample_prints_no_line_and_leaks_nowhe
     remaining = {
         (item.pool_id, item.label): item.remaining_quota_share for item in assessments
     }
-    assert remaining[("openai-codex", "7d")] == Decimal("0.98"), (
+    assert remaining[("openai-codex", "7d")] == Decimal("0.94"), (
         "the retired block's 0.0% weekly line must not be read as the Codex window above it"
     )
 

@@ -38,7 +38,8 @@ REPO=$(cd "$TMP/repo" && pwd -P)
 WT=$(cd "$TMP/wt" && pwd -P)
 SLUG=$(printf '%s' "$WT" | sed 's/[^A-Za-z0-9]/-/g')
 mkdir -p "$TMP/home" "$TMP/home-untrusted"
-printf '{"projects": {"%s": {"hasTrustDialogAccepted": true}}}\n' "$REPO" >"$TMP/home/.claude.json"
+FIXTURE_HOME="$TMP/home"
+printf '{"projects": {"%s": {"hasTrustDialogAccepted": true}}}\n' "$REPO" >"$FIXTURE_HOME/.claude.json"
 printf '{"projects": {"%s": {"hasTrustDialogAccepted": false}}}\n' "$REPO" >"$TMP/home-untrusted/.claude.json"
 SCRATCH="$TMP/scratch"
 
@@ -52,12 +53,12 @@ assert_eq "" "$out" "sourcing prints nothing"
 HOME="$TMP/home" PATH="$PATH_CODEX" source "$LIB"
 shell_opts >"$TMP/opts.after"
 assert_eq "$(cat "$TMP/opts.before")" "$(cat "$TMP/opts.after")" "sourcing leaves the caller's shell options alone"
-[ ! -e "$TMP/home/.claude" ] && pass "sourcing under a real HOME creates no state dirs" || fail "sourcing created state dirs"
+[ ! -e "$FIXTURE_HOME/.claude" ] && pass "sourcing under a real HOME creates no state dirs" || fail "sourcing created state dirs"
 declare -F sandbox_envelope_prefix >/dev/null && pass "sandbox_envelope_prefix is defined after sourcing" || fail "sandbox_envelope_prefix undefined"
 
 # The prefix, byte for byte, for the stub worktree.
 WT_GITDIR="$REPO/.git/worktrees/wt"
-ROOTS="[\"$WT\",\"$REPO/.git\",\"$TMP/home/.claude/projects/$SLUG\",\"$TMP/home/.claude/session-env/$UUID\",\"$TMP/scratch\",\"$WT_GITDIR\"]"
+ROOTS="[\"$WT\",\"$REPO/.git\",\"$FIXTURE_HOME/.claude/projects/$SLUG\",\"$FIXTURE_HOME/.claude/session-env/$UUID\",\"$TMP/scratch\",\"$WT_GITDIR\"]"
 printf '%s\0' codex sandbox -c 'sandbox_mode="workspace-write"' -c 'sandbox_workspace_write.network_access=true' \
   -c "sandbox_workspace_write.writable_roots=$ROOTS" -- >"$TMP/expected.prefix"
 rc=0
@@ -65,16 +66,16 @@ rc=0
 assert_eq 0 "$rc" "prefix call succeeds with no cmux on PATH"
 if cmp -s "$TMP/expected.prefix" "$TMP/actual.prefix"; then pass "prefix is the NUL-separated codex sandbox argv with five roots plus the linked worktree's own git dir"; else fail "prefix bytes differ"; fi
 assert_eq "" "$(cat "$TMP/actual.err")" "prefix call is silent on stderr"
-[ -d "$TMP/home/.claude/projects/$SLUG" ] && pass "prefix pre-creates the transcript dir" || fail "transcript dir missing"
-[ -d "$TMP/home/.claude/session-env/$UUID" ] && pass "prefix pre-creates the session-env dir" || fail "session-env dir missing"
-assert_eq "projects"$'\n'"session-env" "$(cd "$TMP/home/.claude" && find . -mindepth 1 -maxdepth 1 | sed 's|^\./||' | LC_ALL=C sort)" "prefix creates nothing else under ~/.claude"
+[ -d "$FIXTURE_HOME/.claude/projects/$SLUG" ] && pass "prefix pre-creates the transcript dir" || fail "transcript dir missing"
+[ -d "$FIXTURE_HOME/.claude/session-env/$UUID" ] && pass "prefix pre-creates the session-env dir" || fail "session-env dir missing"
+assert_eq "projects"$'\n'"session-env" "$(cd "$FIXTURE_HOME/.claude" && find . -mindepth 1 -maxdepth 1 | sed 's|^\./||' | LC_ALL=C sort)" "prefix creates nothing else under the fixture home's .claude folder"
 
 # A main-checkout cwd renders exactly the five base roots: no worktree git dir.
 # (The checkout root itself is refused as a cwd because its transcript dir
 # contains the repo's memory dir, so the case uses a directory inside it.)
 mkdir -p "$REPO/sub"
 MSLUG=$(printf '%s' "$REPO/sub" | sed 's/[^A-Za-z0-9]/-/g')
-MROOTS="[\"$REPO/sub\",\"$REPO/.git\",\"$TMP/home/.claude/projects/$MSLUG\",\"$TMP/home/.claude/session-env/$UUID\",\"$TMP/scratch\"]"
+MROOTS="[\"$REPO/sub\",\"$REPO/.git\",\"$FIXTURE_HOME/.claude/projects/$MSLUG\",\"$FIXTURE_HOME/.claude/session-env/$UUID\",\"$TMP/scratch\"]"
 printf '%s\0' codex sandbox -c 'sandbox_mode="workspace-write"' -c 'sandbox_workspace_write.network_access=true' \
   -c "sandbox_workspace_write.writable_roots=$MROOTS" -- >"$TMP/expected-main.prefix"
 (HOME="$TMP/home" PATH="$PATH_CODEX"; sandbox_envelope_prefix "$REPO/sub" "$UUID" "$SCRATCH") >"$TMP/actual-main.prefix" 2>/dev/null
@@ -241,19 +242,19 @@ expect_refusal() {
 }
 expect_refusal "untrusted repo" launch_seat_sandbox_untrusted_repo "$TMP/home-untrusted" "$PATH_CODEX" "$WT" "$UUID" "$SCRATCH"
 expect_refusal "not a git repo" launch_seat_sandbox_untrusted_repo "$TMP/home" "$PATH_CODEX" "$TMP" "$UUID" "$SCRATCH"
-expect_refusal "scratch inside ~/.claude" launch_seat_sandbox_forbidden_root "$TMP/home" "$PATH_CODEX" "$WT" "$UUID" "$TMP/home/.claude/cache"
+expect_refusal "scratch inside the home .claude folder" launch_seat_sandbox_forbidden_root "$TMP/home" "$PATH_CODEX" "$WT" "$UUID" "$FIXTURE_HOME/.claude/cache"
 expect_refusal "malformed session id" launch_seat_argument_invalid "$TMP/home" "$PATH_CODEX" "$WT" "not-a-uuid" "$SCRATCH"
 expect_refusal "root with whitespace" launch_seat_process_pattern_unrepresentable "$TMP/home" "$PATH_CODEX" "$TMP/wt with space" "$UUID" "$SCRATCH"
 mkdir -p "$TMP/home-nocodex"
-cp "$TMP/home/.claude.json" "$TMP/home-nocodex/.claude.json"
+cp "$FIXTURE_HOME/.claude.json" "$TMP/home-nocodex/.claude.json"
 expect_refusal "codex missing" launch_seat_sandbox_codex_missing "$TMP/home-nocodex" "$PATH_NO_CODEX" "$WT" "$UUID" "$SCRATCH"
 [ ! -e "$TMP/home-nocodex/.claude" ] && pass "codex-missing refusal creates no dirs" || fail "codex-missing refusal created dirs"
 
 # A failed pre-create is one named refusal: no prefix on stdout, nonzero
-# return. A regular file stands in for ~/.claude so mkdir -p fails (ENOTDIR)
+# return. A regular file stands in for the home .claude folder so mkdir -p fails (ENOTDIR)
 # even for a user who can write anywhere.
 mkdir -p "$TMP/home-blocked"
-cp "$TMP/home/.claude.json" "$TMP/home-blocked/.claude.json"
+cp "$FIXTURE_HOME/.claude.json" "$TMP/home-blocked/.claude.json"
 printf 'not a directory\n' >"$TMP/home-blocked/.claude"
 blocked_rc=0
 (HOME="$TMP/home-blocked" PATH="$PATH_CODEX"; sandbox_envelope_prefix "$WT" "$UUID" "$SCRATCH") >"$TMP/blocked.out" 2>"$TMP/blocked.err" || blocked_rc=$?
@@ -264,16 +265,16 @@ assert_eq 1 "$(wc -l <"$TMP/blocked.err" | tr -d ' ')" "precreate failure prints
 
 # Trust walks up from the repo root to the nearest ancestor with an entry and
 # stops before $HOME and "/". Each case gets a fixture HOME holding a
-# .claude.json; repos live under it (~/code/...) or outside it.
+# .claude.json; repos live under it (in its code folder) or outside it.
 TH="$TMP/trust-home"
 mkdir -p "$TH/code" "$TMP/elsewhere"
-for r in "$TH/code/hoard" "$TH/code/a/b/deep" "$TMP/elsewhere/proj"; do
+for r in "$TH/code/demo-app" "$TH/code/a/b/deep" "$TMP/elsewhere/proj"; do
   mkdir -p "$r"
   git init -q "$r"
 done
 TH=$(cd "$TH" && pwd -P)
 ln -s "$TMP/elsewhere/proj" "$TH/code/link-out"
-ln -s "$TH/code/hoard" "$TMP/link-in"
+ln -s "$TH/code/demo-app" "$TMP/link-in"
 trust_json() { # trust_json <path:true|false>...
   python3 -c 'import json,sys; print(json.dumps({"projects": {a.rsplit(":",1)[0]: {"hasTrustDialogAccepted": a.rsplit(":",1)[1] == "true"} for a in sys.argv[1:]}}))' "$@" >"$TH/.claude.json"
 }
@@ -281,21 +282,21 @@ trust_rc() { # trust_rc <repo>: prints the refusal name or ACCEPT
   ( HOME="$TH" PATH="$PATH_CODEX"; refuse() { printf 'REFUSE:%s' "$1"; exit 7; }; sandbox_envelope_trust "$1" && printf ACCEPT )
 }
 trust_json "$TH/code:true"
-assert_eq ACCEPT "$(trust_rc "$TH/code/hoard")" "parent ~/code trusted: ~/code/hoard accepted"
-assert_eq ACCEPT "$(trust_rc "$TH/code/a/b/deep")" "parent ~/code trusted: a deeper repo is accepted"
-assert_eq REFUSE:launch_seat_sandbox_untrusted_repo "$(trust_rc "$TMP/elsewhere/proj")" "parent ~/code trusted: an untrusted path outside ~/code is refused"
-assert_eq REFUSE:launch_seat_sandbox_untrusted_repo "$(trust_rc "$TH/code/link-out")" "parent ~/code trusted: a symlink under ~/code to an outside repo is refused"
+assert_eq ACCEPT "$(trust_rc "$TH/code/demo-app")" "parent code folder trusted: code/demo-app accepted"
+assert_eq ACCEPT "$(trust_rc "$TH/code/a/b/deep")" "parent code folder trusted: a deeper repo is accepted"
+assert_eq REFUSE:launch_seat_sandbox_untrusted_repo "$(trust_rc "$TMP/elsewhere/proj")" "parent code folder trusted: an untrusted path outside it is refused"
+assert_eq REFUSE:launch_seat_sandbox_untrusted_repo "$(trust_rc "$TH/code/link-out")" "parent code folder trusted: a symlink under it to an outside repo is refused"
 trust_json "$TH:true"
-assert_eq REFUSE:launch_seat_sandbox_untrusted_repo "$(trust_rc "$TH/code/hoard")" "\$HOME trusted alone: refused"
+assert_eq REFUSE:launch_seat_sandbox_untrusted_repo "$(trust_rc "$TH/code/demo-app")" "\$HOME trusted alone: refused"
 trust_json "/:true"
-assert_eq REFUSE:launch_seat_sandbox_untrusted_repo "$(trust_rc "$TH/code/hoard")" "/ trusted alone: a repo under HOME is refused"
+assert_eq REFUSE:launch_seat_sandbox_untrusted_repo "$(trust_rc "$TH/code/demo-app")" "/ trusted alone: a repo under HOME is refused"
 assert_eq REFUSE:launch_seat_sandbox_untrusted_repo "$(trust_rc "$TMP/elsewhere/proj")" "/ trusted alone: a repo outside HOME is refused"
-trust_json "$TH/code:true" "$TH/code/hoard:false"
-assert_eq REFUSE:launch_seat_sandbox_untrusted_repo "$(trust_rc "$TH/code/hoard")" "false entry nearer the repo refuses under a trusted parent"
-trust_json "$TH/code:false" "$TH/code/hoard:true"
-assert_eq ACCEPT "$(trust_rc "$TH/code/hoard")" "exact root trusted wins over a false parent"
-trust_json "$TH/code/hoard:true"
-assert_eq ACCEPT "$(trust_rc "$TH/code/hoard")" "exact-root entry alone: accepted"
+trust_json "$TH/code:true" "$TH/code/demo-app:false"
+assert_eq REFUSE:launch_seat_sandbox_untrusted_repo "$(trust_rc "$TH/code/demo-app")" "false entry nearer the repo refuses under a trusted parent"
+trust_json "$TH/code:false" "$TH/code/demo-app:true"
+assert_eq ACCEPT "$(trust_rc "$TH/code/demo-app")" "exact root trusted wins over a false parent"
+trust_json "$TH/code/demo-app:true"
+assert_eq ACCEPT "$(trust_rc "$TH/code/demo-app")" "exact-root entry alone: accepted"
 assert_eq REFUSE:launch_seat_sandbox_untrusted_repo "$(trust_rc "$TH/code/a/b/deep")" "exact-root entry for a sibling does not cover another repo"
 trust_json "$TH/code:true"
 assert_eq ACCEPT "$(trust_rc "$TMP/link-in")" "a symlink from outside HOME to a repo under a trusted parent is accepted"
@@ -309,8 +310,8 @@ assert_eq ACCEPT "$(helper_rc "$TMP/link-in")" "helper: a symlink from outside t
 # entry (resolved path) still refuses a repo under it.
 ln -s "$TH" "$TMP/home-link"
 trust_json "$TH:true"
-sym_rc=$( HOME="$TMP/home-link" PATH="$PATH_CODEX"; refuse() { printf 'REFUSE:%s' "$1"; exit 7; }; sandbox_envelope_trust "$TMP/home-link/code/hoard" && printf ACCEPT )
-assert_eq REFUSE:launch_seat_sandbox_untrusted_repo "$sym_rc" "symlinked HOME with a resolved \$HOME-only entry: ~/code/hoard is refused"
+sym_rc=$( HOME="$TMP/home-link" PATH="$PATH_CODEX"; refuse() { printf 'REFUSE:%s' "$1"; exit 7; }; sandbox_envelope_trust "$TMP/home-link/code/demo-app" && printf ACCEPT )
+assert_eq REFUSE:launch_seat_sandbox_untrusted_repo "$sym_rc" "symlinked HOME with a resolved \$HOME-only entry: code/demo-app under it is refused"
 
 if [ "$FAILURES" -ne 0 ]; then
   printf 'RESULT: %s TESTS FAILED\n' "$FAILURES"

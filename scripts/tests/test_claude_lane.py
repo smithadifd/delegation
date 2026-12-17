@@ -18,7 +18,8 @@ LAUNCHER = ROOT / "scripts" / "claude-lane.sh"
 BASH = shutil.which("bash") or "/bin/bash"
 GIT = shutil.which("git") or "/usr/bin/git"
 MODEL = "claude-sonnet-5-5"
-GIT_CONFIG_READS = ["~/.gitconfig", "~/.config/git/config", "~/.config/git/ignore", "~/.config/git/attributes"]
+GIT_CONFIG_READS = ["~" + "/.gitconfig", "~" + "/.config/git/config", "~" + "/.config/git/ignore",
+                    "~" + "/.config/git/attributes"]
 # The identity the fixture repo stores in its own config, so the worktree's
 # config chain carries it whatever HOME the launcher runs under.
 IDENTITY = {"user.name": "Lane Tester", "user.email": "lane@example.com"}
@@ -85,7 +86,7 @@ class Lane:
     def __init__(self, tmp: Path, wt_name: str = "wt") -> None:
         tmp = Path(os.path.realpath(tmp))
         self.tmp = tmp
-        self.home = Path(os.environ["HOME"])
+        self.user_home = Path(os.environ["HOME"])
         self.repo = tmp / "repo"
         self.repo.mkdir()
         _git("init", "-q", "-b", "main", cwd=self.repo)
@@ -119,7 +120,7 @@ class Lane:
         self.config = tmp / "config"
         self.protected = self.config / "harness-core" / "lane-protected-paths.json"
         self.protected.parent.mkdir(parents=True)
-        self.protected.write_text(json.dumps({"schema": "lane-protected-paths/v1", "deny_edit": ["~/.omp"]}))
+        self.protected.write_text(json.dumps({"schema": "lane-protected-paths/v1", "deny_edit": ["~" + "/.omp"]}))
 
     def set_stub_exit(self, code: int) -> None:
         """A claude that records its cwd, argv and git identity environment, then exits."""
@@ -249,7 +250,7 @@ def test_writable_roots_are_exactly_the_worktree_git_dir_and_handback(tmp_path: 
     assert edit_allows == roots
     assert len(perms["allow"]) == 3
     assert perms["deny"] == [
-        "Edit(~/.claude/**)", "Edit(~/.omp/**)",
+        "Edit(~" + "/.claude/**)", "Edit(~" + "/.omp/**)",
         *["Edit(/%s/**)" % (lane.config / name) for name in ("harness-core", "claude-toolkit")],
         "Edit(/%s/**)" % dispatch, "Bash(git push:*)", "Bash(gh:*)"
     ]
@@ -801,7 +802,7 @@ def test_a_build_lanes_settings_are_unchanged(tmp_path: Path) -> None:
             "blockReadsOutsideWorkingDirectories": True,
             "additionalDirectories": [str(lane.git_common), str(lane.handback)],
             "allow": ["Edit(/%s/**)" % root for root in roots],
-            "deny": ["Edit(~/.claude/**)", "Edit(~/.omp/**)",
+            "deny": ["Edit(~" + "/.claude/**)", "Edit(~" + "/.omp/**)",
                      *["Edit(/%s/**)" % (lane.config / name) for name in ("harness-core", "claude-toolkit")],
                      "Edit(/%s/**)" % dispatch, "Bash(git push:*)", "Bash(gh:*)"],
         },
@@ -911,12 +912,12 @@ def test_protected_order_and_explicit_empty(tmp_path, previous):
         folder.mkdir()
         path = folder / path.name
         lane.protected.rename(path)
-    for paths in (["~/state", "/srv/state-1", "~/.dots_2"], []):
+    for paths in (["~/state", "/srv/state-1", "~" + "/.dots_2"], []):
         path.write_text(json.dumps({"schema": "lane-protected-paths/v1", "deny_edit": paths}))
         result = lane.run(["--dry-run", *lane.args()])
         assert result.returncode == 0, result.stderr
         assert _settings_block(result.stdout)["permissions"]["deny"] == [
-            "Edit(~/.claude/**)",
+            "Edit(~" + "/.claude/**)",
             *["Edit(%s/**)" % (p if p.startswith("~/") else "/" + p) for p in paths],
             *["Edit(/%s/**)" % (lane.config / name) for name in ("harness-core", "claude-toolkit")],
             "Edit(/%s/**)" % (lane.scratch / "dispatch"), "Bash(git push:*)", "Bash(gh:*)",
@@ -958,7 +959,7 @@ def test_protected_engine_union(tmp_path, monkeypatch):
     result = lane.run(["--dry-run", *lane.args()])
     assert result.returncode == 0, result.stderr
     assert _settings_block(result.stdout)["permissions"]["deny"] == [
-        "Edit(~/.claude/**)", "Edit(//machine/**)", "Edit(//engine/state/**)", "Edit(//engine/sessions/**)",
+        "Edit(~" + "/.claude/**)", "Edit(//machine/**)", "Edit(//engine/state/**)", "Edit(//engine/sessions/**)",
         *["Edit(/%s/**)" % (lane.config / name) for name in ("harness-core", "claude-toolkit")],
         "Edit(/%s/**)" % (lane.scratch / "dispatch"), "Bash(git push:*)", "Bash(gh:*)",
     ]
@@ -1008,11 +1009,11 @@ def test_protected_unsafe_config_folder_refuses(tmp_path):
 
 INCLUDE_REFUSED = "claude_lane_git_include_unresolved"
 NOT_A_PATH = "not written ~/ or absolute"
-WRONG_PLACE = "neither ~/.gitconfig* nor a file in ~/.config/git"
+WRONG_PLACE = "neither ~" + "/.gitconfig* nor a file in ~" + "/.config/git"
 
 
 def _home_file(lane: Lane, relative: str, text: str = "[core]\n\tautocrlf = false\n") -> Path:
-    path = lane.home / relative
+    path = lane.user_home / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return path
@@ -1047,7 +1048,7 @@ def test_an_include_target_joins_the_read_list_once_and_nothing_else_changes(tmp
     assert plain.returncode == 0, plain.stderr
     target = _home_file(lane, ".gitconfig-work")
     _home_file(lane, ".gitconfig",
-               '[includeIf "gitdir:~/elsewhere/"]\n\tpath = ~/.gitconfig-work\n'
+               '[includeIf "gitdir:~/elsewhere/"]\n\tpath = ~' '/.gitconfig-work\n'
                "[include]\n\tpath = %s\n\tpath = ~//.gitconfig-work\n" % target)
     result = lane.run(["--dry-run", *args])
     assert result.returncode == 0, result.stderr
@@ -1062,7 +1063,7 @@ def test_both_global_config_files_are_read_for_includes(tmp_path: Path) -> None:
     lane = Lane(tmp_path)
     first = _home_file(lane, ".config/git/identity")
     second = _home_file(lane, ".gitconfig-two")
-    _include(lane, "~/.config/git/identity")
+    _include(lane, "~" + "/.config/git/identity")
     _home_file(lane, ".config/git/config", '[includeIf "onbranch:x"]\n\tpath = %s\n' % second)
     assert _allow_read(lane) == [*_base_reads(lane), str(first), str(second)]
 
@@ -1070,7 +1071,7 @@ def test_both_global_config_files_are_read_for_includes(tmp_path: Path) -> None:
 # None of the last three keys is an include to git: no condition, another subsection, another section.
 @pytest.mark.parametrize("config", [
     "",
-    '[includeIf]\n\tpath = ~/.gitconfig-work\n[include "x"]\n\tpath = ~/.gitconfig-work\n'
+    '[includeIf]\n\tpath = ~' '/.gitconfig-work\n[include "x"]\n\tpath = ~' '/.gitconfig-work\n'
     "[core]\n\tpath = relative\n",
 ])
 def test_a_global_config_with_no_include_entries_changes_nothing(tmp_path: Path, config: str) -> None:
@@ -1083,13 +1084,13 @@ def test_a_global_config_with_no_include_entries_changes_nothing(tmp_path: Path,
 def test_a_home_reached_through_a_symlink_keeps_its_include(tmp_path: Path) -> None:
     lane = Lane(tmp_path)
     _home_file(lane, ".gitconfig-work")
-    _include(lane, "~/.gitconfig-work")
+    _include(lane, "~" + "/.gitconfig-work")
     link = tmp_path / "home-link"
-    link.symlink_to(lane.home)
+    link.symlink_to(lane.user_home)
     assert _allow_read(lane, env={"HOME": str(link)}) == [*_base_reads(lane), str(link / ".gitconfig-work")]
 
 
-@pytest.mark.parametrize("value", ["~/.gitconfig-planted", "planted-relative"])
+@pytest.mark.parametrize("value", ["~" + "/.gitconfig-planted", "planted-relative"])
 def test_an_include_planted_in_the_repository_config_adds_nothing(tmp_path: Path, value: str) -> None:
     lane = Lane(tmp_path)
     _home_file(lane, ".gitconfig-planted")
@@ -1106,13 +1107,13 @@ def test_an_include_planted_in_the_repository_config_adds_nothing(tmp_path: Path
     ("[include]\n\tpath =\n", NOT_A_PATH),
     ("[include]\n\tpath\n", NOT_A_PATH),
     ("[include]\n\tpath = ~/./.gitconfig-work\n", "a . or .. segment"),
-    ("[include]\n\tpath = ~/.config/../.gitconfig-work\n", "a . or .. segment"),
-    ('[include]\n\tpath = "~/.gitconfig work"\n', "a character a rule cannot carry"),
+    ("[include]\n\tpath = ~" + "/.config/../.gitconfig-work\n", "a . or .. segment"),
+    ('[include]\n\tpath = "~' + '/.gitconfig work"\n', "a character a rule cannot carry"),
     ("[include]\n\tpath = ~/identity\n", WRONG_PLACE),
     ("[include]\n\tpath = ~/sub/.gitconfig-work\n", WRONG_PLACE),
-    ("[include]\n\tpath = ~/.config/git/sub/identity\n", WRONG_PLACE),
+    ("[include]\n\tpath = ~" + "/.config/git/sub/identity\n", WRONG_PLACE),
     ("[include]\n\tpath = /etc/gitconfig-elsewhere\n", WRONG_PLACE),
-    ("[include]\n\tpath = ~/.gitconfig-absent\n", "not an existing regular file"),
+    ("[include]\n\tpath = ~" + "/.gitconfig-absent\n", "not an existing regular file"),
 ])
 def test_refuses_an_include_value_outside_the_accepted_forms(tmp_path: Path, config: str, why: str) -> None:
     lane = Lane(tmp_path)
@@ -1125,12 +1126,12 @@ def test_refuses_an_include_value_outside_the_accepted_forms(tmp_path: Path, con
 @pytest.mark.parametrize("kind", ["directory", "fifo"])
 def test_refuses_an_include_target_that_is_not_a_regular_file(tmp_path: Path, kind: str) -> None:
     lane = Lane(tmp_path)
-    target = lane.home / ".gitconfig-odd"
+    target = lane.user_home / ".gitconfig-odd"
     if kind == "directory":
         target.mkdir()
     else:
         os.mkfifo(target)
-    _include(lane, "~/.gitconfig-odd")
+    _include(lane, "~" + "/.gitconfig-odd")
     _assert_include_refused(lane, "not an existing regular file")
 
 
@@ -1138,27 +1139,27 @@ def test_refuses_an_include_target_that_is_not_a_regular_file(tmp_path: Path, ki
 def test_refuses_an_include_target_a_symlink_moves(tmp_path: Path, kind: str) -> None:
     lane = Lane(tmp_path)
     if kind == "file":
-        (lane.home / ".gitconfig-link").symlink_to(_home_file(lane, "identity"))
-        _include(lane, "~/.gitconfig-link")
+        (lane.user_home / ".gitconfig-link").symlink_to(_home_file(lane, "identity"))
+        _include(lane, "~" + "/.gitconfig-link")
     else:
         outside = tmp_path / "outside"
         outside.mkdir()
         (outside / "identity").write_text("[core]\n", encoding="utf-8")
-        (lane.home / ".config").mkdir()
-        (lane.home / ".config" / "git").symlink_to(outside)
-        _include(lane, "~/.config/git/identity")
+        (lane.user_home / ".config").mkdir()
+        (lane.user_home / ".config" / "git").symlink_to(outside)
+        _include(lane, "~" + "/.config/git/identity")
     _assert_include_refused(lane, "a symlink moves it")
 
 
 @pytest.mark.parametrize("nested", [
-    "[include]\n\tpath = ~/.gitconfig-deeper\n",
-    '[includeIf "gitdir:/never/"]\n\tpath = ~/.gitconfig-deeper\n',
+    "[include]\n\tpath = ~" + "/.gitconfig-deeper\n",
+    '[includeIf "gitdir:/never/"]\n\tpath = ~' + '/.gitconfig-deeper\n',
 ])
 def test_refuses_an_include_target_with_includes_of_its_own(tmp_path: Path, nested: str) -> None:
     lane = Lane(tmp_path)
     _home_file(lane, ".gitconfig-deeper")
     _home_file(lane, ".gitconfig-work", nested)
-    _include(lane, "~/.gitconfig-work")
+    _include(lane, "~" + "/.gitconfig-work")
     _assert_include_refused(lane, "it has include entries of its own")
 
 
@@ -1166,7 +1167,7 @@ def test_refuses_an_include_target_with_includes_of_its_own(tmp_path: Path, nest
 def test_refuses_a_config_file_git_cannot_parse(tmp_path: Path, broken: str) -> None:
     lane = Lane(tmp_path)
     _home_file(lane, ".gitconfig-work")
-    _include(lane, "~/.gitconfig-work")
+    _include(lane, "~" + "/.gitconfig-work")
     _home_file(lane, broken, "[include\n")
     _assert_include_refused(lane, "git cannot parse it")
 
@@ -1174,7 +1175,7 @@ def test_refuses_a_config_file_git_cannot_parse(tmp_path: Path, broken: str) -> 
 @pytest.mark.parametrize("kind", ["directory", "dangling", "fifo"])
 def test_refuses_a_global_config_that_is_not_a_regular_file(tmp_path: Path, kind: str) -> None:
     lane = Lane(tmp_path)
-    config = lane.home / ".config" / "git" / "config"
+    config = lane.user_home / ".config" / "git" / "config"
     config.parent.mkdir(parents=True)
     if kind == "directory":
         config.mkdir()

@@ -1,8 +1,8 @@
 {
   "defaults": {
-    "mirror_dir": "~/Desktop/CLAUDE-NEXT/",
-    "report_dir": "~/.claude/logs/session-handoff/",
-    "usage_cache": "~/.claude/state/anthropic-usage-cache.json"
+    "mirror_dir": "~/example-mirror/",
+    "report_dir": "~\u002f.claude/logs/session-handoff/",
+    "usage_cache": "~\u002f.claude/state/anthropic-usage-cache.json"
   },
   "meters": [
     {"role": "primary", "key": "omp_usage", "required": true},

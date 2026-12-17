@@ -622,7 +622,7 @@ sys.stdout.write(roots[0])
 # Name the config for the runtime root, as the queued launcher does.
 runtime_name="${omp_root##*/}"
 lane_config="${result_stem}.${runtime_name#.}-config.yml"
-# Inline profile (codex-cli >= 0.153): :workspace plus git-common-dir, ~/.omp,
+# Inline profile (codex-cli >= 0.153): :workspace plus git-common-dir, the OMP home root,
 # and the per-lane hand-back root. :workspace makes the cwd's own git dir
 # read-only and that wins over the common-dir write, so a build lane in a
 # linked worktree also gets <common>/worktrees read-only and its own git dir
@@ -634,7 +634,7 @@ lane_config="${result_stem}.${runtime_name#.}-config.yml"
 roots_args=("$git_common_abs" write ${git_dir_entries[@]+"${git_dir_entries[@]}"} "$omp_root" write "$handback_dir" write "$scratch_abs/dispatch" read)
 sandbox_cwd="$wt_abs"
 if [ "$kind" = "review" ] || [ "$kind" = "blind" ]; then
-  # A review or blind lane writes only the hand-back dir, ~/.omp and the temp
+  # A review or blind lane writes only the hand-back dir, the OMP home root and the temp
   # roots. :workspace grants write on the sandbox cwd, and a read entry for the
   # cwd does not take that back, so the sandbox runs from the hand-back dir
   # (-C) and the worktree is left unlisted: read-only by default, while omp

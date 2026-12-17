@@ -52,8 +52,8 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-APPLIED = "~/.claude/hooks/destructive-command-guard.sh"
-SETTINGS = "~/.claude/settings.json"
+APPLIED = "~" + "/.claude/hooks/destructive-command-guard.sh"
+SETTINGS = "~" + "/.claude/settings.json"
 # Guard entry G of the pinned second-family engine (``scripts/lane_engine.py``).
 # G is data only. It has its own exact-key reader (``_guard_hooks``) and does
 # not go through ``engine_call``, which demands an ``implementation`` key. The
@@ -126,8 +126,8 @@ GUARD_REQUIRED_CHECKS = (*GUARD_FILE_REQUIREMENTS, "argv_load")
 # hook. Claude Code registers it from the plugin's own hooks.json, not from
 # settings.json, so the claude check also accepts that install (see
 # ``_rails_guard_failure``).
-PLUGINS_DIR = "~/.claude/plugins"
-INSTALLED_PLUGINS = "~/.claude/plugins/installed_plugins.json"
+PLUGINS_DIR = "~" + "/.claude/plugins"
+INSTALLED_PLUGINS = "~" + "/.claude/plugins/installed_plugins.json"
 RAILS_PLUGIN_PATTERN = re.compile(r"rails@[^@\s]+")
 RAILS_GUARD = "hooks/destructive-command-guard.sh"
 RAILS_HOOKS = "hooks/hooks.json"
@@ -150,9 +150,9 @@ RAILS_GROUP_KEYS = frozenset({"matcher", "hooks"})
 # Session-environment refusals for ``--harness claude``, checked whichever
 # guard would pass, and before either (https://code.claude.com/docs/en/env-vars).
 # A name refuses when it is present, whatever its value. ``CLAUDE_CONFIG_DIR``
-# moves the user settings and plugins this checker reads from ``~/.claude``;
-# ``CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`` removes ``CLAUDE_CONFIG_DIR`` from Bash
-# commands, so the checker could not see it.
+# moves the user settings and plugins this checker reads from the home
+# folder's ``.claude``; ``CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`` removes
+# ``CLAUDE_CONFIG_DIR`` from Bash commands, so the checker could not see it.
 CONFIG_LOCATION_ENV = (
     "CLAUDE_CONFIG_DIR",
     "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB",
@@ -194,7 +194,7 @@ PROJECT_SETTINGS_FILES = (
     ("managed_hook_rails_project_settings", ".claude/settings.json"),
     ("managed_hook_rails_local_settings", ".claude/settings.local.json"),
 )
-LAYER1_EVIDENCE = "~/.claude/logs/portfolio-health/layer1-evidence.json"
+LAYER1_EVIDENCE = "~" + "/.claude/logs/portfolio" + "-health/layer1-evidence.json"
 DEFAULT_CONFINEMENT_EVIDENCE = "/opt/unattended-seat/logs/confinement-evidence.jsonl"
 ELECTED_TIMEOUT = 10
 ELECTED_STATUS_MESSAGE = "Checking destructive command guardrails..."

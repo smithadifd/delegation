@@ -1,3 +1,4 @@
+.github/workflows/ci.yml
 .github/workflows/commit-identity.yml
 .github/workflows/no-person.yml
 .lanes-executables
@@ -15,6 +16,7 @@ lanes.manifest
 scripts/check-lanes-core.py
 scripts/check-no-person.py
 scripts/ci/check-commit-identity.sh
+scripts/ci/min-tests.sh
 scripts/claude-lane.sh
 scripts/claude_lane.py
 scripts/lane-launch.sh
@@ -54,7 +56,6 @@ scripts/model-selection.sh
 scripts/no-person-allowance.tsv
 scripts/pool-gate.sh
 scripts/row_base.py
-scripts/run-package-tests.py
 scripts/tests/conftest.py
 scripts/tests/fixtures/lane-launch-models-without-sol.json
 scripts/tests/fixtures/lane-launch-models.json
@@ -132,6 +133,7 @@ skills/_lib/tests/test_overrides_toolkit.py
 skills/_lib/tests/test_pool_config_assurance_toolkit.py
 skills/_lib/tests/test_pool_config_billing_toolkit.py
 skills/_lib/tests/test_pool_config_toolkit.py
+skills/orchestrate/builder_return_check.py
 skills/orchestrate/confinement_probe.py
 skills/orchestrate/envelope_preflight.py
 skills/orchestrate/git_state_guard.py
@@ -143,7 +145,6 @@ skills/orchestrate/tests/test_confinement_probe.py
 skills/orchestrate/tests/test_envelope_preflight.py
 skills/orchestrate/tests/test_git_state_guard.py
 skills/orchestrate/tests/test_managed_hook_prereq.py
-test-commands.json
 test-pool-gate.sh
 tests/fixtures/spawn_ledger/claude_corrupt_redacted.jsonl
 tests/fixtures/spawn_ledger/claude_over_redacted.jsonl

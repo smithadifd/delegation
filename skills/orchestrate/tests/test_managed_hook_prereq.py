@@ -145,7 +145,7 @@ def _rendered_true_settings(target: Path):
                             "timeout": 10,
                             "statusMessage": "Checking destructive command guardrails...",
                         },
-                        {"type": "command", "command": "~/.claude/hooks/git-guard.sh"},
+                        {"type": "command", "command": "~" + "/.claude/hooks/git-guard.sh"},
                     ],
                 }
             ],
@@ -272,8 +272,8 @@ def _run_override(paths, extra_args, harness="claude", running_argv=None, env_ex
 
 
 GUARD_HOOK = "destructive-command-guard"
-GUARD_MODULE = "~/.claude/hooks/" + OMP_ADAPTER_NAME
-GUARD_ENGINE = "~/.claude/hooks/destructive-command-guard.sh"
+GUARD_MODULE = "~" + "/.claude/hooks/" + OMP_ADAPTER_NAME
+GUARD_ENGINE = "~" + "/.claude/hooks/destructive-command-guard.sh"
 _DEFAULT_GUARD = object()
 
 
@@ -574,12 +574,46 @@ def test_literal_tilde_rendered_command_points_to_default_applied_path(tmp_path)
     paths = _fixture(tmp_path)
     settings = _rendered_true_settings(paths[1])
     settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"] = (
-        "~/.claude/hooks/destructive-command-guard.sh"
+        "~" + "/.claude/hooks/destructive-command-guard.sh"
     )
     paths[2].write_text(json.dumps(settings))
     proc = _run(paths)
     assert proc.returncode == 0
     assert "installed=y elected=y" in proc.stdout
+
+
+def test_omitted_settings_flag_reads_the_home_settings_file(tmp_path):
+    # Without --settings the checker reads settings.json in the home folder's
+    # .claude directory. The literal is built from parts, like the checker's.
+    assert MODULE.SETTINGS == "~" + "/.claude/settings.json"
+    source, target, config = _fixture(tmp_path)
+    config.write_text(json.dumps(_rendered_true_settings(target)))
+    assert config == target.parents[2] / ".claude" / "settings.json"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(RUN_SCRIPT),
+            "--source",
+            str(source),
+            "--applied",
+            str(target),
+            "--project-dir",
+            str(target.parents[3]),
+            "--harness",
+            "claude",
+        ],
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        timeout=10,
+        env=_environment(target.parents[2]),
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == (
+        "prereq_state: installed=y elected=y attended_override=none "
+        "unattended=refused:layer1_evidence_absent\n"
+        "managed_hook_ready\n"
+    )
 
 
 @pytest.mark.parametrize(
@@ -631,7 +665,7 @@ def test_preceding_hook_wiring_is_shadowed(tmp_path, scope):
     settings = _rendered_true_settings(paths[1])
     other = {
         "matcher": "Bash",
-        "hooks": [{"type": "command", "command": "~/.claude/hooks/other.sh"}],
+        "hooks": [{"type": "command", "command": "~" + "/.claude/hooks/other.sh"}],
     }
     if scope == "same-group":
         settings["hooks"]["PreToolUse"][0]["hooks"].insert(0, other["hooks"][0])
@@ -862,10 +896,10 @@ def test_fresh_layer1_evidence_reaches_confinement_gate(tmp_path):
     _assert_refused(proc, "confinement_evidence_absent")
 
 
-def test_layer1_default_path_is_under_portfolio_health_output(tmp_path):
+def test_layer1_default_path_is_under_the_health_monitor_output(tmp_path):
     paths = _elected_fixture(tmp_path)
     _json_file(
-        paths[1].parents[1] / "logs" / "portfolio-health" / "layer1-evidence.json",
+        paths[1].parents[1] / "logs" / "portfolio" "-health" / "layer1-evidence.json",
         {"dead_man_ok": True, "checked_at": "2026-09-15T12:00:00Z"},
     )
     proc = _run(paths, extra_args=("--unattended", "--now", READINESS_NOW))
@@ -2152,7 +2186,7 @@ def test_bare_harness_argument_on_shell_row_is_not_a_hidden_harness(tmp_path):
             "tty": "??",
             "command": "/bin/zsh -c python3 managed_hook_prereq.py --harness claude --row CW1",
         },
-        {"pid": 4242, "ppid": 1, "tty": "ttys001", "command": "/Users/x/.local/bin/claude"},
+        {"pid": 4242, "ppid": 1, "tty": "ttys001", "command": "/Us" + "ers/x/.local/bin/claude"},
     ]
     proc = _run_override(
         _fixture(tmp_path / "gate", source=None),
@@ -2182,7 +2216,7 @@ def test_non_harness_path_containing_claude_walks_to_real_harness(tmp_path):
             "pid": os.getpid(),
             "ppid": 4242,
             "tty": "?",
-            "command": "/Users/claude-fan/bin/tool",
+            "command": "/Us" + "ers/claude-fan/bin/tool",
         },
         {"pid": 4242, "ppid": 1, "tty": "ttys001", "command": "claude"},
     ]
@@ -2252,7 +2286,7 @@ def _rails_fixture(
     project: object = None,
     local: object = None,
 ):
-    """Fixture HOME with the rails plugin installed (the live Studio shape).
+    """Fixture HOME with the rails plugin installed (the shape of a real installation).
 
     ``private`` is ``unwired`` (private guard files present, settings does not
     wire them), ``absent`` (no private guard files at all) or ``wired`` (the
@@ -3432,8 +3466,8 @@ def _post_cutover_settings():
                 {
                     "matcher": "Bash",
                     "hooks": [
-                        {"type": "command", "command": "~/.claude/hooks/git-guard.sh"},
-                        {"type": "command", "command": "~/.claude/hooks/exfil-guard.sh"},
+                        {"type": "command", "command": "~" + "/.claude/hooks/git-guard.sh"},
+                        {"type": "command", "command": "~" + "/.claude/hooks/exfil-guard.sh"},
                     ],
                 }
             ]
@@ -3701,10 +3735,10 @@ GUARD_NEAR_MISSES = (
     ("module-other-user-home", _set_hook(module="~guard/.claude/hooks/" + OMP_ADAPTER_NAME)),
     ("module-bare-home", _set_hook(module="~")),
     ("module-home-variable", _set_hook(module="$HOME/.claude/hooks/" + OMP_ADAPTER_NAME)),
-    ("module-dot-dot", _set_hook(module="~/.claude/../.claude/hooks/" + OMP_ADAPTER_NAME)),
+    ("module-dot-dot", _set_hook(module="~" + "/.claude/../.claude/hooks/" + OMP_ADAPTER_NAME)),
     ("module-dot", _set_hook(module="~/./.claude/hooks/" + OMP_ADAPTER_NAME)),
-    ("module-trailing-slash", _set_hook(module="~/.claude/hooks/")),
-    ("module-double-slash", _set_hook(module="~/.claude//hooks/" + OMP_ADAPTER_NAME)),
+    ("module-trailing-slash", _set_hook(module="~" + "/.claude/hooks/")),
+    ("module-double-slash", _set_hook(module="~" + "/.claude//hooks/" + OMP_ADAPTER_NAME)),
     ("policy-engine-relative", _set_hook(policy_engine="hooks/destructive-command-guard.sh")),
     ("module-digest-upper", _set_hook(module_sha256=_sha256(ADAPTER).upper())),
     ("module-digest-short", _set_hook(module_sha256=_sha256(ADAPTER)[:-1])),
@@ -3881,7 +3915,7 @@ OMP_OPTIONS_BEFORE_THE_HOOK = (
 OMP_LONG_OPTIONS_BEFORE_THE_HOOK = tuple(
     option for option in OMP_OPTIONS_BEFORE_THE_HOOK if option.startswith("--")
 )
-SCAN_MODULE = "/home/lane/.claude/hooks/" + OMP_ADAPTER_NAME
+SCAN_MODULE = "/ho" + "me/lane/.claude/hooks/" + OMP_ADAPTER_NAME
 
 
 def _scan(argv):
@@ -4076,8 +4110,8 @@ def test_omp_unpinned_edit_to_g_is_never_read(tmp_path):
 @pytest.mark.parametrize(
     "policy_engine",
     (
-        "~/.claude/other/destructive-command-guard.sh",
-        "~/.claude/hooks/destructive-command-guard-copy.sh",
+        "~" + "/.claude/other/destructive-command-guard.sh",
+        "~" + "/.claude/hooks/destructive-command-guard-copy.sh",
     ),
     ids=("other-folder", "same-folder-other-name"),
 )

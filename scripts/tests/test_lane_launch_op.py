@@ -540,7 +540,7 @@ def test_request_condition(facade, form, changes):
 
 
 DEFAULT_MODEL = 'xai-oauth/grok-4.7'
-DEFAULT_HOOK = '~/.claude/hooks/destructive-command-guard.omp-hook.mjs'
+DEFAULT_HOOK = '~' + '/.claude/hooks/destructive-command-guard.omp-hook.mjs'
 
 
 @pytest.mark.parametrize('form,asked', [

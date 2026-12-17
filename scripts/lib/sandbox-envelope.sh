@@ -7,7 +7,7 @@
 # writable roots (the worktree, the git common dir, the per-cwd transcript
 # dir, the per-session env dir and the scratch), plus a sixth when the cwd is
 # a linked worktree (that worktree's own git dir), and two child env vars.
-# The envelope never names ~/.claude as a whole, ~/.claude.json or the
+# The envelope never names $HOME/.claude as a whole, $HOME/.claude.json or the
 # project memory dir.
 #
 # A launch that works on other repos than the cwd repo names them, and each
@@ -213,7 +213,7 @@ sandbox_envelope_roots() {
   # Five base roots: the worktree (workspace-write also grants the process cwd, but
   # naming it keeps the envelope explicit and the argv self-describing), the
   # git common dir, the per-cwd transcript dir, the per-session env dir, and
-  # the scratch. Never ~/.claude as a whole, ~/.claude.json or the memory dir.
+  # the scratch. Never $HOME/.claude as a whole, $HOME/.claude.json or the memory dir.
   sandbox_roots=("$sandbox_cwd" "$sandbox_common" "$sandbox_slug_dir" "$sandbox_env_dir" "$sandbox_scratch")
   # A linked-worktree cwd has a top-level .git pointer file. The sandbox
   # protects the resolved target of that pointer inside a writable root, so
@@ -232,8 +232,8 @@ sandbox_envelope_roots() {
     sandbox_roots+=("${sandbox_extra_roots[@]}" "$sandbox_scratch/lanes")
   fi
   # No root may be, contain, or sit inside what the seat must never write:
-  # ~/.claude, ~/.claude.json, or this project's memory dir. The slug and
-  # session-env dirs are strict descendants of ~/.claude and stay allowed.
+  # $HOME/.claude, $HOME/.claude.json, or this project's memory dir. The slug
+  # and session-env dirs are strict descendants of $HOME/.claude and stay allowed.
   sandbox_home=$(resolve_abs "$HOME")
   sandbox_memory=$(resolve_abs "$HOME/.claude/projects/$(printf '%s' "$sandbox_repo_root" | sed 's/[^A-Za-z0-9]/-/g')/memory")
   sandbox_extra_protected=()
@@ -251,7 +251,7 @@ sandbox_envelope_roots() {
     for sandbox_protected in ${sandbox_extra_protected[@]+"${sandbox_extra_protected[@]}"}; do
       case "$sandbox_root_abs/" in "$sandbox_protected/"*) refuse "launch_seat_sandbox_forbidden_root" ;; esac
     done
-    # A root strictly inside ~/.claude is refused unless it is exactly the
+    # A root strictly inside $HOME/.claude is refused unless it is exactly the
     # slug dir or the session-env dir (both already checked against the
     # memory dir above).
     case "$sandbox_root_abs/" in

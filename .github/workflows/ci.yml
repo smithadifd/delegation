@@ -1,0 +1,354 @@
+name: Tests
+"on":
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+# Each job runs one plain command on both runners, in parallel. Test jobs run
+# through scripts/ci/min-tests.sh, so a run that passed fewer tests than its
+# pinned floor (none at all included) fails. The copied ledger's own tests
+# belong to the public ledger repository: the ownership job checks the
+# copied core and ledger files byte for byte against core-vendor.pin instead.
+# Every job is gated off while this repository is private, so nothing is
+# billed; GitHub then shows the jobs as skipped, which is not a pass.
+jobs:
+  ownership:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Python
+        uses: actions/setup-python@v6
+        with:
+          # scripts/lane_process.py calls os.waitid, which macOS Python 3.12 lacks.
+          python-version: '3.13'
+      - name: Byte check against the pin
+        run: python3 -B scripts/check-lanes-core.py
+  launch-kind:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Python
+        uses: actions/setup-python@v6
+        with:
+          # scripts/lane_process.py calls os.waitid, which macOS Python 3.12 lacks.
+          python-version: '3.13'
+      - name: Node for the credential-free sandbox CLI
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Test dependencies
+        run: python3 -m pip install pytest
+      - name: Shells
+        shell: bash
+        # macOS ships zsh and dash; the Ubuntu image lacks zsh.
+        run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y zsh dash; fi
+      - name: Sandbox CLI
+        run: npm install --global @openai/codex
+      - name: Test
+        run: bash scripts/ci/min-tests.sh --pytest 83 -- python3 -m pytest -q -p no:cacheprovider scripts/tests/test_lane_launch_work_kind.py
+  scripts-tests:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Python
+        uses: actions/setup-python@v6
+        with:
+          # scripts/lane_process.py calls os.waitid, which macOS Python 3.12 lacks.
+          python-version: '3.13'
+      - name: Node for the credential-free sandbox CLI
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Test dependencies
+        run: python3 -m pip install pytest
+      - name: Shells
+        shell: bash
+        # macOS ships zsh and dash; the Ubuntu image lacks zsh.
+        run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y zsh dash; fi
+      - name: Sandbox CLI
+        run: npm install --global @openai/codex
+      - name: Test
+        run: bash scripts/ci/min-tests.sh --pytest 1285 -- python3 -m pytest -q -p no:cacheprovider scripts/tests --ignore=scripts/tests/test_lane_launch_work_kind.py
+  lanes-tests:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Python
+        uses: actions/setup-python@v6
+        with:
+          # scripts/lane_process.py calls os.waitid, which macOS Python 3.12 lacks.
+          python-version: '3.13'
+      - name: Node for the credential-free sandbox CLI
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Test dependencies
+        run: python3 -m pip install pytest
+      - name: Shells
+        shell: bash
+        # macOS ships zsh and dash; the Ubuntu image lacks zsh.
+        run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y zsh dash; fi
+      - name: Sandbox CLI
+        run: npm install --global @openai/codex
+      - name: Test
+        run: bash scripts/ci/min-tests.sh --pytest 402 -- python3 -m pytest -q -p no:cacheprovider scripts/lanes/tests
+  lib-tests:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Python
+        uses: actions/setup-python@v6
+        with:
+          # scripts/lane_process.py calls os.waitid, which macOS Python 3.12 lacks.
+          python-version: '3.13'
+      - name: Node for the credential-free sandbox CLI
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Test dependencies
+        run: python3 -m pip install pytest
+      - name: Shells
+        shell: bash
+        # macOS ships zsh and dash; the Ubuntu image lacks zsh.
+        run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y zsh dash; fi
+      - name: Sandbox CLI
+        run: npm install --global @openai/codex
+      - name: Test
+        run: bash scripts/ci/min-tests.sh --pytest 843 -- python3 -m pytest -q -p no:cacheprovider skills/_lib/tests
+  orchestrate-tests:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Python
+        uses: actions/setup-python@v6
+        with:
+          # scripts/lane_process.py calls os.waitid, which macOS Python 3.12 lacks.
+          python-version: '3.13'
+      - name: Node for the credential-free sandbox CLI
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Test dependencies
+        run: python3 -m pip install pytest
+      - name: Shells
+        shell: bash
+        # macOS ships zsh and dash; the Ubuntu image lacks zsh.
+        run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y zsh dash; fi
+      - name: Sandbox CLI
+        run: npm install --global @openai/codex
+      - name: Test
+        run: bash scripts/ci/min-tests.sh --pytest 997 -- python3 -m pytest -q -p no:cacheprovider skills/orchestrate/tests
+  launch-suite:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Python
+        uses: actions/setup-python@v6
+        with:
+          # scripts/lane_process.py calls os.waitid, which macOS Python 3.12 lacks.
+          python-version: '3.13'
+      - name: Node for the credential-free sandbox CLI
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Test dependencies
+        run: python3 -m pip install pytest
+      - name: Shells
+        shell: bash
+        # macOS ships zsh and dash; the Ubuntu image lacks zsh.
+        run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y zsh dash; fi
+      - name: Sandbox CLI
+        run: npm install --global @openai/codex
+      - name: Test
+        run: bash scripts/ci/min-tests.sh --shell 826 -- bash scripts/tests/test-lane-launch.sh
+  gitdir-suite:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Python
+        uses: actions/setup-python@v6
+        with:
+          # scripts/lane_process.py calls os.waitid, which macOS Python 3.12 lacks.
+          python-version: '3.13'
+      - name: Node for the credential-free sandbox CLI
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Test dependencies
+        run: python3 -m pip install pytest
+      - name: Shells
+        shell: bash
+        # macOS ships zsh and dash; the Ubuntu image lacks zsh.
+        run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y zsh dash; fi
+      - name: Sandbox CLI
+        run: npm install --global @openai/codex
+      - name: Test
+        run: bash scripts/ci/min-tests.sh --shell 22 -- bash scripts/tests/test-lane-gitdir-envelope.sh
+  sandbox-suite:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Python
+        uses: actions/setup-python@v6
+        with:
+          # scripts/lane_process.py calls os.waitid, which macOS Python 3.12 lacks.
+          python-version: '3.13'
+      - name: Node for the credential-free sandbox CLI
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Test dependencies
+        run: python3 -m pip install pytest
+      - name: Shells
+        shell: bash
+        # macOS ships zsh and dash; the Ubuntu image lacks zsh.
+        run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y zsh dash; fi
+      - name: Sandbox CLI
+        run: npm install --global @openai/codex
+      - name: Test
+        run: bash scripts/ci/min-tests.sh --shell 72 -- bash scripts/tests/test-sandbox-envelope.sh
+  pool-sandbox-suite:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Python
+        uses: actions/setup-python@v6
+        with:
+          # scripts/lane_process.py calls os.waitid, which macOS Python 3.12 lacks.
+          python-version: '3.13'
+      - name: Node for the credential-free sandbox CLI
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Test dependencies
+        run: python3 -m pip install pytest
+      - name: Shells
+        shell: bash
+        # macOS ships zsh and dash; the Ubuntu image lacks zsh.
+        run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y zsh dash; fi
+      - name: Sandbox CLI
+        run: npm install --global @openai/codex
+      - name: Test
+        run: bash scripts/ci/min-tests.sh --shell 148 -- bash scripts/tests/test-pool-gate-sandbox-tree.sh
+  pool-gate-suite:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Python
+        uses: actions/setup-python@v6
+        with:
+          # scripts/lane_process.py calls os.waitid, which macOS Python 3.12 lacks.
+          python-version: '3.13'
+      - name: Node for the credential-free sandbox CLI
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Test dependencies
+        run: python3 -m pip install pytest
+      - name: Shells
+        shell: bash
+        # macOS ships zsh and dash; the Ubuntu image lacks zsh.
+        run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y zsh dash; fi
+      - name: Sandbox CLI
+        run: npm install --global @openai/codex
+      - name: Test
+        run: bash scripts/ci/min-tests.sh --shell 142 -- bash test-pool-gate.sh

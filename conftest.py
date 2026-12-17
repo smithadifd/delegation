@@ -10,6 +10,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent
 _SESSION = uuid.uuid4().hex
+# Bound at import: a test that patches os.open, os.write or os.close never
+# reaches a lifecycle record write.
+_OPEN, _WRITE, _CLOSE = os.open, os.write, os.close
 
 
 def _event(stage, **values):
@@ -17,12 +20,12 @@ def _event(stage, **values):
     if channel:
         record = dict(event=stage, session=_SESSION, kind="pytest", **values)
         data = (json.dumps(record, separators=(",", ":")) + "\n").encode()
-        fd = os.open(channel, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        fd = _OPEN(channel, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         try:
-            if os.write(fd, data) != len(data):
+            if _WRITE(fd, data) != len(data):
                 raise OSError("short lifecycle write")
         finally:
-            os.close(fd)
+            _CLOSE(fd)
 
 
 def pytest_configure(config):

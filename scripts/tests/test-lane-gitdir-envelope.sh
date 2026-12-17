@@ -76,13 +76,14 @@ assert_eq "$COMMON" "$(cd "$(git -C "$FIX/wt3" rev-parse --git-common-dir)" && p
 
 # Dry runs: a stub codex (a dry run never calls it), a fixture HOME and scratch.
 STUB="$FIX/stub-bin"
-mkdir -p "$STUB" "$FIX/home/.omp" "$FIX/scratch/dispatch"
+FIX_HOME="$FIX/home"
+mkdir -p "$STUB" "$FIX_HOME/.omp" "$FIX/scratch/dispatch"
 printf '#!/bin/sh\necho "stub codex called: $*" >&2\nexit 97\n' > "$STUB/codex"
 chmod +x "$STUB/codex"
 # The lane's pin is not a Claude id, so the model guard needs a declared engine
 # under the fixture's own config home.
-export XDG_CONFIG_HOME="$FIX/home/.config"
-python3 "$ROOT/scripts/lanes/tests/usage_engine_setup.py" "$FIX/engine" "$XDG_CONFIG_HOME" "$FIX/home" \
+export XDG_CONFIG_HOME="$FIX_HOME/.config"
+python3 "$ROOT/scripts/lanes/tests/usage_engine_setup.py" "$FIX/engine" "$XDG_CONFIG_HOME" "$FIX_HOME" \
   || { echo "FAIL: engine fixture could not be built" >&2; exit 1; }
 SCRATCH="$FIX/scratch"
 : > "$FIX/brief.md"
@@ -94,7 +95,7 @@ lane_dry() { # kind row worktree [VAR=value...] -> DRY_OUT, DRY_RC
   local checker_args=()
   if [ "$kind" = build ]; then checker_args=(--return-check "$CHECKER"); fi
   DRY_RC=0
-  DRY_OUT=$(env ${1+"$@"} HOME="$FIX/home" XDG_CONFIG_HOME="$FIX/home/.config" PATH="$STUB:$PATH" \
+  DRY_OUT=$(env ${1+"$@"} HOME="$FIX_HOME" XDG_CONFIG_HOME="$FIX_HOME/.config" PATH="$STUB:$PATH" \
     bash "$LANE" --dry-run --scratch "$SCRATCH" --kind "$kind" ${checker_args[@]+"${checker_args[@]}"} --id "$row" --round 1 \
     "$wt" xai-oauth/grok-4.6 high "$FIX/brief.md" "$SCRATCH/$row-$kind.json" 2>&1) || DRY_RC=$?
 }
@@ -137,7 +138,7 @@ print("ok" if table == want else "differs: %r" % (table,))
 }
 
 HB="$SCRATCH/handback"
-OMP="$FIX/home/.omp"
+OMP="$FIX_HOME/.omp"
 DISPATCH="$SCRATCH/dispatch"
 
 # --- Render: linked worktree ---

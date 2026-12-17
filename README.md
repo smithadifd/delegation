@@ -72,18 +72,21 @@ Clone onto a normal persistent filesystem, outside the operating system's
 temporary folders: the confinement tests deliberately reject a checkout under
 a temporary folder. Run as a non-root user.
 
-Offline tests require Python 3.12, Git, bash, sh, zsh, dash, pytest and
-pytest-timeout. The confinement suite also requires a real `codex sandbox`
-that works on this OS; it makes no model or credential call. `codex` is the
+Offline tests require Python 3.13, Git, bash, sh, zsh, dash and pytest. The
+hosted workflow, `.github/workflows/ci.yml`, pins Python 3.13 on both of its
+runners, Ubuntu 24.04 and macOS 15, because `scripts/lane_process.py` calls
+`os.waitid`, which Python 3.12 on macOS lacks; the workflow runs no other
+version. The confinement suite also requires a real `codex sandbox` that works
+on this OS; it makes no model or credential call. `codex` is the
 OpenAI Codex command-line tool; install it with npm
 (`npm install --global @openai/codex`, which needs Node.js).
 
 Create a virtual environment outside the checkout, then activate it:
 
 ```sh
-python3.12 -m venv ../lanes-venv
+python3.13 -m venv ../lanes-venv
 . ../lanes-venv/bin/activate
-python3 -m pip install pytest pytest-timeout
+python3 -m pip install pytest
 ```
 
 Running a real lane needs files the offline tests do not. Both go in the
@@ -93,62 +96,76 @@ is there; the top of `scripts/claude_lane.py` describes its format.
 `scripts/lane-launch.sh` refuses every launch, `--dry-run` included, until
 `second-family-engine.json` declares an installed engine adapter that
 verifies; `scripts/lane_engine.py` reads it. That adapter may also need its
-provider's credentials. Those live integrations are separate from offline
-package acceptance. No personal
-settings, credential store, database or model service is required by the
-offline inventory.
+provider's credentials. Those live integrations are separate from the offline
+tests. No personal settings, credential store, database or model service is
+required by the offline tests.
 
-## Offline install, complete tests, uninstall
+## Offline check and tests
 
-From the checkout, set `DEST` to a new absolute folder with an existing parent,
-outside temporary roots, in the same shell: for example
-`DEST="$HOME/lanes-installed"`. The installer verifies ownership before writing,
-creates the folder exclusively and preserves the declared file bytes and modes.
-It creates no home links or scheduled jobs and never fetches dependencies.
+Run these from a git checkout of this repository, with the virtual environment
+above active. This repository ships no package test runner and no test
+inventory: the commands below are the ones the hosted workflow runs, and
+`scripts/ci/min-tests.sh`, described after them, only counts the passed tests
+of one command.
 
-These steps do not run yet: scripts/check-lanes-core.py is not in this
-repository yet, and both the first command below and `install.sh` call it, so
-the first command fails and the install refuses with
-`install: offline ownership verification failed`.
+What works today and what does not: the first command below,
+`python3 -B scripts/check-lanes-core.py`, runs in a git checkout of this
+repository. `install.sh` does not work yet: it copies the files, then its own
+ownership check of the installed folder fails with
+`install: installed ownership verification failed`, because that check needs a
+git checkout and an installed folder has none. It leaves an incomplete folder
+and says so, so run the tests from the checkout, not from an installed folder.
+Some of the offline test commands also fail on a clean machine today. A hosted
+workflow is included, `.github/workflows/ci.yml`, but its jobs run only while
+the repository is public, and none of them has run yet.
 
 ```sh
 # Offline acceptance
 python3 -B scripts/check-lanes-core.py
-bash install.sh "$DEST"
-python3 -B "$DEST/scripts/run-package-tests.py" --commands "$DEST/test-commands.json"
-rm -r -- "$DEST"
+python3 -m pytest -q -p no:cacheprovider scripts/tests/test_lane_launch_work_kind.py
+python3 -m pytest -q -p no:cacheprovider scripts/tests --ignore=scripts/tests/test_lane_launch_work_kind.py
+python3 -m pytest -q -p no:cacheprovider scripts/lanes/tests
+python3 -m pytest -q -p no:cacheprovider skills/_lib/tests
+python3 -m pytest -q -p no:cacheprovider skills/orchestrate/tests
+bash scripts/tests/test-lane-launch.sh
+bash scripts/tests/test-lane-gitdir-envelope.sh
+bash scripts/tests/test-sandbox-envelope.sh
+bash scripts/tests/test-pool-gate-sandbox-tree.sh
+bash test-pool-gate.sh
 ```
 
-The runner discovers test files independently, including ledger tests, before
-executing the entire inventory. A missing owner, empty collection, skipped test,
-missing completion event or ignored failing nested command makes acceptance
-fail. Each command receives a fresh HOME/XDG environment; test diagnostics go to
-stderr, command records and the final JSON summary to stdout.
+The workflow runs each of these commands as one job, on both Ubuntu 24.04 and
+macOS 15. It runs the first command as it is. It runs every test command
+through `scripts/ci/min-tests.sh`, which shows the command's output and fails
+the job unless the command exits 0 and passes at least the number of tests the
+job pins: for pytest, the last summary line must count at least that many
+passed and no failed or error; for a shell suite, at least that many lines must
+begin with `PASS: ` and one line must be exactly `ALL TESTS PASSED`. To apply
+the same minimum locally, run a job's `Test` line from the workflow as it is.
+The tests of the copied ledger, under `skills/_lib/ledger/`, are not run here:
+the first command checks the copied core and ledger files byte for byte
+against `core-vendor.pin` instead.
 
-Shell suites use `python3` with no prefix, `-B`, `-u`, `-B -u` or `-u -B`:
+## Offline install and uninstall
 
-- `SCRIPT [ARGS...]` runs a package unittest file.
-- `-m unittest` accepts native selectors, default discovery or `discover` arguments.
-- `-m pytest` takes one package test file and supports `-q`, `-v`, `-s`,
-  `-p no:cacheprovider` and `--timeout=300`.
+`install.sh` does not pass yet (see above); this is what it does. Set `DEST` to
+a new absolute folder with an existing parent, outside temporary roots, in the
+same shell: for example `DEST="$HOME/lanes-installed"`. The installer verifies
+ownership before writing, creates the folder exclusively and preserves the
+declared file bytes and modes. It creates no home links or scheduled jobs and
+never fetches dependencies.
 
-Each declared file must run once and in full. Unittest loader cases must be
-distinguishable by case ID, wrapped callable or doctest name within their file.
-Both the loaded suite and finished cases must match independent collection.
-
-Helpers run unchanged without test credit: `--version`, `-V`, `--help`, `-h`,
-`-m json.tool --help`, `-c CODE [ARGS...]`, `- [ARGS...]` and ordinary
-non-test scripts with arguments. Helpers may also use `-I`; each prefix flag
-may appear once. Other forms, including other modules and isolated tests,
-invalidate the suite even if the shell ignores the exit status. This checks
-invocations reaching the wrapper, not what trusted helper code does internally.
+```sh
+bash install.sh "$DEST"
+rm -r -- "$DEST"
+```
 
 Uninstall deletes only the installed folder. Inspect `DEST` before deletion.
 A failed copy leaves an explicitly reported incomplete folder for inspection;
 a rerun refuses that folder rather than overwriting it. Remove it deliberately
-before retrying. Do not run acceptance concurrently with edits to the source or
-installed tree. Concurrent installers at one destination have one exclusive
-winner; neither installation writes outside that destination.
+before retrying. Do not run the installer concurrently with edits to the
+checkout. Concurrent installers at one destination have one exclusive winner;
+neither installation writes outside that destination.
 
 See [VENDORING.md](VENDORING.md) for provenance and ownership, and
 [SECURITY.md](SECURITY.md) for reporting guidance.

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Shipped defaults for the provider-pool inventory and the work-kind fit table. They reproduce a measured subscription set (readings taken 2026-09-25) so that a user with the same subscriptions gets a working configuration with no setup. Every entry is overridable per id, and a pool a user does not have is named in disabled_pools. No protected_headroom_percent is set anywhere here on purpose: a protected amount exists only where a user's own configuration sets one.",
+  "note": "An invented example pool list for the provider-pool inventory and the work-kind fit table. It is not a copy of anyone's real or measured subscriptions; it shows the shape a user's own list takes. Every entry is overridable per id, and a pool a user does not have is named in disabled_pools. No protected_headroom_percent is set anywhere here on purpose: a protected amount exists only where a user's own configuration sets one.",
   "pools": [
     {"id":"claude","tier":"primary","billing":"quota","policy":"pace","windows":["5h","7d","fable-weekly"],"note":"Anthropic plan. Two rolling windows over one quota, plus a third window scoped to the Fable-tier models within the same pool. The windows are percentages over different denominators and different periods; they are inventory here, never summed."},
     {"id":"openai-codex","tier":"primary","billing":"quota","policy":"pace","windows":["7d"],"note":"The OpenAI plan pool. One window."},

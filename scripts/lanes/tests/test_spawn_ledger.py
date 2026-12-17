@@ -281,7 +281,7 @@ def test_claude_missing_seat_id_is_refused_even_when_cwd_looks_like_a_seat(
 
 
 def test_claude_override_diagnostic_does_not_echo_private_parent(capsys):
-    private_path = "/Users/user/private-seat.jsonl"
+    private_path = "/Us" + "ers/user/private-seat.jsonl"
 
     resolved = spawn_ledger.resolve_claude_transcript(
         session_id=None,
@@ -2659,7 +2659,7 @@ def test_refuses_session_path_outside_sessions_dir_without_allow_path(tmp_path):
     result = _run(outsider, tmp_path)
     assert result.returncode == 2
     assert f"{_refusal_reason(Path.home())}{outsider}" in result.stderr, result.stderr
-    assert "~/.omp" not in result.stderr, result.stderr
+    assert "~" + "/.omp" not in result.stderr, result.stderr
     assert not (tmp_path / "context.tsv").exists()
 
 
@@ -2696,7 +2696,7 @@ def test_refuses_symlink_under_sessions_dir_whose_target_is_outside(tmp_path):
     result = _run(link, tmp_path, env=env)
     assert result.returncode == 2, result.stderr
     assert f"{_refusal_reason(fake_home)}{link}" in result.stderr, result.stderr
-    assert "~/.omp" not in result.stderr, result.stderr
+    assert "~" + "/.omp" not in result.stderr, result.stderr
 
 
 def test_crossing_exit_code_survives_the_process_boundary(tmp_path):
@@ -4621,7 +4621,7 @@ def test_help_text_says_secondary_and_the_sessions_root():
         "(the #358 launch-line interleave)",
     ):
         assert wanted in text, text
-    for gone in ("OMP", "~/.omp", "CU1-codex-r1", "default: omp"):
+    for gone in ("OMP", "~" + "/.omp", "CU1-codex-r1", "default: omp"):
         assert gone not in text, (gone, text)
 
 

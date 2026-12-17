@@ -270,6 +270,8 @@ jobs:
             test "$(printf '%s\n' "$found" | grep -c .)" = 1
             bwrap_bin=$(readlink -f "$found")
             test -x "$bwrap_bin"
+            # AppArmor reads a path as a pattern, so refuse any character that could broaden it.
+            test -z "$(printf '%s' "$bwrap_bin" | LC_ALL=C tr -d 'A-Za-z0-9/._@+-')"
             printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile lanes-ci-bwrap %s flags=(unconfined) {\n  userns,\n}\n' "$bwrap_bin" | sudo tee /etc/apparmor.d/lanes-ci-bwrap > /dev/null
             sudo apparmor_parser -r /etc/apparmor.d/lanes-ci-bwrap
           fi

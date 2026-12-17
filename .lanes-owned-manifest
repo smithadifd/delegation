@@ -1,3 +1,5 @@
+.github/workflows/commit-identity.yml
+.github/workflows/no-person.yml
 .lanes-executables
 .lanes-owned-manifest
 CHANGELOG.md
@@ -11,6 +13,8 @@ guard-path-examples.d/lanes.json
 install.sh
 lanes.manifest
 scripts/check-lanes-core.py
+scripts/check-no-person.py
+scripts/ci/check-commit-identity.sh
 scripts/claude-lane.sh
 scripts/claude_lane.py
 scripts/lane-launch.sh
@@ -47,6 +51,7 @@ scripts/lib/sandbox-envelope.sh
 scripts/managed_hook_policy.json
 scripts/model-identity.sh
 scripts/model-selection.sh
+scripts/no-person-allowance.tsv
 scripts/pool-gate.sh
 scripts/row_base.py
 scripts/run-package-tests.py

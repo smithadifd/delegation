@@ -1,5 +1,7 @@
 install.sh
 scripts/check-lanes-core.py
+scripts/check-no-person.py
+scripts/ci/check-commit-identity.sh
 scripts/claude-lane.sh
 scripts/claude_lane.py
 scripts/lane-launch.sh

@@ -1,0 +1,29 @@
+name: No person
+
+# The no-person check from harness-core, run alone. NO_PERSON_DENY is a
+# repository secret holding the deny list; with it unset the job fails in CI.
+# The job runs on the runner named by the repository variable CORE_CI_RUNNER
+# when it is set, and on the GitHub-hosted ubuntu-latest runner otherwise.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  no-person:
+    name: no person
+    runs-on: ${{ fromJSON(vars.CORE_CI_RUNNER || '["ubuntu-latest"]') }}
+    timeout-minutes: 5
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: No tracked file names a person, a machine, a home path or a private host
+        env:
+          NO_PERSON_DENY: ${{ secrets.NO_PERSON_DENY }}
+        run: python3 -I scripts/check-no-person.py

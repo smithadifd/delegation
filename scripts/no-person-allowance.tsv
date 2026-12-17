@@ -1,0 +1,1 @@
+# path	sha256 of the lowercased matched text (hashes only; the deny list comes from the environment variable NO_PERSON_DENY, which CI fills from the repository secret of that name)	reason

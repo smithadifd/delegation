@@ -25,6 +25,8 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: '22'
+      - name: Test dependencies
+        run: python3 -m pip install pytest
       - name: Shells
         run: sudo apt-get update && sudo apt-get install -y zsh dash
       - name: Sandbox CLI

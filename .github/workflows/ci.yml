@@ -256,6 +256,23 @@ jobs:
         run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y zsh dash; fi
       - name: Sandbox CLI
         run: npm install --global @openai/codex
+      - name: Allow user namespaces for the sandbox binary only
+        shell: bash
+        # The hosted ubuntu-24.04 image denies unprivileged user namespaces
+        # through AppArmor, so the sandbox CLI's own bwrap cannot start and the
+        # confined checks cannot run. Grant them to that one binary: no sysctl
+        # change, no profile for any other program. A missing or ambiguous
+        # binary fails this step, and a sandbox that still cannot start fails
+        # the preflight check in the test below.
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            found=$(find "$(npm root --global)/@openai/codex" -type f -name bwrap)
+            test "$(printf '%s\n' "$found" | grep -c .)" = 1
+            bwrap_bin=$(readlink -f "$found")
+            test -x "$bwrap_bin"
+            printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile lanes-ci-bwrap %s flags=(unconfined) {\n  userns,\n}\n' "$bwrap_bin" | sudo tee /etc/apparmor.d/lanes-ci-bwrap > /dev/null
+            sudo apparmor_parser -r /etc/apparmor.d/lanes-ci-bwrap
+          fi
       - name: Test
         run: bash scripts/ci/min-tests.sh --shell 22 -- bash scripts/tests/test-lane-gitdir-envelope.sh
   sandbox-suite:

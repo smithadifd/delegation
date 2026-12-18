@@ -1,8 +1,3 @@
-install.sh
-scripts/check-lanes-core.py
-scripts/check-no-person.py
-scripts/ci/check-commit-identity.sh
-scripts/ci/min-tests.sh
 scripts/claude-lane.sh
 scripts/claude_lane.py
 scripts/lane-launch.sh
@@ -27,5 +22,4 @@ scripts/tests/test_lane_launch_work_kind.py
 scripts/tests/test_model_selection.py
 scripts/wait-lane
 scripts/work_kind_model.py
-skills/orchestrate/builder_return_check.py
 test-pool-gate.sh

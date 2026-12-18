@@ -728,10 +728,10 @@ def test_unattended_requires_layer1_evidence(tmp_path):
                 "dead_man_ok": False,
                 "checked_at": "2026-09-15T12:00:00Z",
                 "unverified": [
-                    "studio_backup_fresh"
+                    "host_backup_fresh"
                 ],
                 "checks": {
-                    "studio_backup_fresh": {
+                    "host_backup_fresh": {
                         "pass": False,
                         "verified": False,
                         "detail": "x"
@@ -750,10 +750,10 @@ def test_unattended_requires_layer1_evidence(tmp_path):
                 "dead_man_ok": False,
                 "checked_at": "2026-09-15T12:00:00Z",
                 "unverified": [
-                    "studio_backup_fresh"
+                    "host_backup_fresh"
                 ],
                 "checks": {
-                    "studio_backup_fresh": {
+                    "host_backup_fresh": {
                         "pass": False,
                         "verified": False,
                         "detail": "x"
@@ -773,7 +773,7 @@ def test_unattended_requires_layer1_evidence(tmp_path):
                 "checked_at": "2026-09-15T12:00:00Z",
                 "unverified": [],
                 "checks": {
-                    "studio_backup_fresh": {
+                    "host_backup_fresh": {
                         "pass": False,
                         "verified": False,
                         "detail": "x"
@@ -791,9 +791,9 @@ def test_unattended_requires_layer1_evidence(tmp_path):
             {
                 "dead_man_ok": False,
                 "checked_at": "2026-09-15T12:00:00Z",
-                "unverified": "studio_backup_fresh",
+                "unverified": "host_backup_fresh",
                 "checks": {
-                    "studio_backup_fresh": {
+                    "host_backup_fresh": {
                         "pass": False,
                         "verified": False,
                         "detail": "x"
@@ -815,7 +815,7 @@ def test_unattended_requires_layer1_evidence(tmp_path):
                     1
                 ],
                 "checks": {
-                    "studio_backup_fresh": {
+                    "host_backup_fresh": {
                         "pass": False,
                         "verified": False,
                         "detail": "x"

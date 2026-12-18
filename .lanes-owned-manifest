@@ -2,6 +2,7 @@
 .github/workflows/commit-identity.yml
 .github/workflows/no-person.yml
 .lanes-executables
+.lanes-manifest
 .lanes-owned-manifest
 CHANGELOG.md
 LICENSE

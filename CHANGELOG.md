@@ -2,7 +2,7 @@
 
 ## Initial extraction
 
-- Extracted the lanes package from source commit `d256e0417a8372d614782de114d3e232e71ec0a6`.
+- Extracted the lanes package from source commit `1bfece2136f6917a172e4b52843e7ba82c83173c`.
 - Added projected core ownership, checked by `scripts/check-lanes-core.py`; an
   offline folder installer, `install.sh`, that does not pass its own check of
   the installed folder yet; and a hosted Linux and macOS test workflow,

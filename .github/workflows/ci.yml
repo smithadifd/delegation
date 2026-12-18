@@ -1,5 +1,7 @@
 name: Tests
 "on":
+  push:
+    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
@@ -94,6 +96,9 @@ jobs:
         run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y zsh dash; fi
       - name: Sandbox CLI
         run: npm install --global @openai/codex
+      - name: Coreutils
+        shell: bash
+        run: if [ "$RUNNER_OS" = macOS ]; then brew install coreutils; fi
       - name: Test
         run: bash scripts/ci/min-tests.sh --pytest 1285 -- python3 -m pytest -q -p no:cacheprovider scripts/tests --ignore=scripts/tests/test_lane_launch_work_kind.py
   lanes-tests:
@@ -254,6 +259,25 @@ jobs:
         run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y zsh dash; fi
       - name: Sandbox CLI
         run: npm install --global @openai/codex
+      - name: Allow user namespaces for the sandbox binary only
+        shell: bash
+        # The hosted ubuntu-24.04 image denies unprivileged user namespaces
+        # through AppArmor, so the sandbox CLI's own bwrap cannot start and the
+        # confined checks cannot run. Grant them to that one binary: no sysctl
+        # change, no profile for any other program. A missing or ambiguous
+        # binary fails this step, and a sandbox that still cannot start fails
+        # the preflight check in the test below.
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            found=$(find "$(npm root --global)/@openai/codex" -type f -name bwrap)
+            test "$(printf '%s\n' "$found" | grep -c .)" = 1
+            bwrap_bin=$(readlink -f "$found")
+            test -x "$bwrap_bin"
+            # AppArmor reads a path as a pattern, so refuse any character that could broaden it.
+            test -z "$(printf '%s' "$bwrap_bin" | LC_ALL=C tr -d 'A-Za-z0-9/._@+-')"
+            printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile lanes-ci-bwrap %s flags=(unconfined) {\n  userns,\n}\n' "$bwrap_bin" | sudo tee /etc/apparmor.d/lanes-ci-bwrap > /dev/null
+            sudo apparmor_parser -r /etc/apparmor.d/lanes-ci-bwrap
+          fi
       - name: Test
         run: bash scripts/ci/min-tests.sh --shell 22 -- bash scripts/tests/test-lane-gitdir-envelope.sh
   sandbox-suite:
@@ -318,6 +342,9 @@ jobs:
         run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y zsh dash; fi
       - name: Sandbox CLI
         run: npm install --global @openai/codex
+      - name: Coreutils
+        shell: bash
+        run: if [ "$RUNNER_OS" = macOS ]; then brew install coreutils; fi
       - name: Test
         run: bash scripts/ci/min-tests.sh --shell 148 -- bash scripts/tests/test-pool-gate-sandbox-tree.sh
   pool-gate-suite:
@@ -350,5 +377,8 @@ jobs:
         run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y zsh dash; fi
       - name: Sandbox CLI
         run: npm install --global @openai/codex
+      - name: Coreutils
+        shell: bash
+        run: if [ "$RUNNER_OS" = macOS ]; then brew install coreutils; fi
       - name: Test
         run: bash scripts/ci/min-tests.sh --shell 142 -- bash test-pool-gate.sh

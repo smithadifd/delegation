@@ -98,6 +98,7 @@ usage_error() {
 }
 
 resolve_timeout() {
+  local gtimeout_bin
   if [ -x /opt/homebrew/bin/timeout ]; then
     printf '%s\n' /opt/homebrew/bin/timeout
     return 0
@@ -110,6 +111,20 @@ resolve_timeout() {
     command -v timeout
     return 0
   fi
+  # GNU coreutils can install timeout only as gtimeout. It is checked last, so a
+  # host with any timeout above resolves exactly as before. Only an absolute
+  # path to an executable regular file found by the PATH search counts: type -P
+  # never returns a function, alias or builtin, and a relative PATH entry or a
+  # directory falls through to the refusal.
+  gtimeout_bin=$(type -P gtimeout 2>/dev/null || true)
+  case "$gtimeout_bin" in
+    /*)
+      if [ -f "$gtimeout_bin" ] && [ -x "$gtimeout_bin" ]; then
+        printf '%s\n' "$gtimeout_bin"
+        return 0
+      fi
+      ;;
+  esac
   usage_error "timeout not found (expected /opt/homebrew/bin/timeout or timeout on PATH)"
 }
 

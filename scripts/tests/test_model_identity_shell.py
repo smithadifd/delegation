@@ -18,8 +18,21 @@ def guard(function, model):
 
 def test_source_inert():
     # Capture shell state before and after, excluding dynamic interpreter counters.
+    # bash 3.2, the system bash on macOS, prints a bare `declare -p` in the `set` form:
+    # NAME=value lines with no `declare` prefix, then every function body. The filter
+    # below never matched that form, so the counters it names (BASH_LINENO, PIPESTATUS,
+    # _) and the two function bodies the source defines, which `declare -F` checks
+    # below, read as a change. Under bash 3 each variable is listed by name instead:
+    # `declare -p NAME` prints the declare form, attributes included, that the filter
+    # expects. There `compgen -v` also names three counters the bare `declare -p`
+    # leaves out (HISTCMD, RANDOM, SECONDS); only those are dropped, by exact name.
+    # bash 4 and later keep the bare `declare -p`.
     script = '''snapshot() {
-    declare -p | grep -vE '^declare .* (BASH_|EPOCH|LINENO|PIPESTATUS|_|FUNCNAME|BASH_SOURCE|BASH_LINENO)'
+    if [ "${BASH_VERSINFO[0]}" -ge 4 ]; then
+        declare -p
+    else
+        declare -p $(compgen -v | grep -vxE 'HISTCMD|RANDOM|SECONDS')
+    fi | grep -vE '^declare .* (BASH_|EPOCH|LINENO|PIPESTATUS|_|FUNCNAME|BASH_SOURCE|BASH_LINENO)'
     alias -p
     set +o
     shopt -p

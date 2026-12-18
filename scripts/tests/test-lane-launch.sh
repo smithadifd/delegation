@@ -789,7 +789,7 @@ roots_value=$(
   eval "set -- $roots_line"
   for arg in "$@"; do
     case "$arg" in
-      permissions.lane.filesystem=*) printf '%s\n' "${arg#*=}" ;;
+      (permissions.lane.filesystem=*) printf '%s\n' "${arg#*=}" ;;
     esac
   done
 )
@@ -816,7 +816,7 @@ for review_kind in review blind; do
     eval "set -- $review_roots_line"
     for arg in "$@"; do
       case "$arg" in
-        permissions.lane.filesystem=*) printf '%s\n' "${arg#*=}" ;;
+        (permissions.lane.filesystem=*) printf '%s\n' "${arg#*=}" ;;
       esac
     done
   )
@@ -849,7 +849,7 @@ profile_value() { # dry-run stdout -> the permissions.lane.filesystem value
     eval "set -- $line"
     for arg in "$@"; do
       case "$arg" in
-        permissions.lane.filesystem=*) printf '%s\n' "${arg#*=}" ;;
+        (permissions.lane.filesystem=*) printf '%s\n' "${arg#*=}" ;;
       esac
     done
   )

@@ -1,6 +1,6 @@
 # Provenance and ownership
 
-Extraction source commit: `d256e0417a8372d614782de114d3e232e71ec0a6`.
+Extraction source commit: `1bfece2136f6917a172e4b52843e7ba82c83173c`.
 
 At that commit S, P is the lanes part, the ledger mirror restricted to
 `skills/_lib/ledger`, and three support files: `skills/_lib/harness_root.py`,
@@ -12,10 +12,15 @@ the source's validated longest-prefix parts map, not recursive import guessing.
 
 R is the repository shell: README.md, VENDORING.md, SECURITY.md, CHANGELOG.md,
 LICENSE, install.sh, conftest.py, .github/workflows/ci.yml,
-scripts/ci/min-tests.sh, scripts/check-lanes-core.py, core-vendor.pin,
-.lanes-owned-manifest and .lanes-executables, which lists every exported file
-with mode 100755, one sorted path per line. The exact export is P union R plus
-lanes.manifest.
+scripts/ci/min-tests.sh, scripts/check-lanes-core.py, core-vendor.pin, this
+repository's own checks (.github/workflows/commit-identity.yml,
+.github/workflows/no-person.yml, scripts/ci/check-commit-identity.sh,
+scripts/check-no-person.py and scripts/no-person-allowance.tsv),
+.lanes-owned-manifest, .lanes-manifest, which lists the lanes members (the
+lanes part's files in P that the core pin does not own, and
+.lanes-executables), and .lanes-executables, which lists the members with
+mode 100755, each one sorted path per line. The exact export is P union R
+plus lanes.manifest.
 
 `core-vendor.pin` owns only the projected core set C within P, not the complete
 upstream core repository. Core-owned bytes change upstream first, then arrive

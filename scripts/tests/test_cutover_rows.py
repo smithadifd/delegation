@@ -239,6 +239,79 @@ def test_c34_the_deadline_range_and_leading_zeros(real_engine, tmp_path, deadlin
     assert result.returncode == code, result.stderr
 
 
+TIMEOUT_REFUSAL = "error: timeout not found (expected /opt/homebrew/bin/timeout or timeout on PATH)\n"
+
+
+def resolve_timeout(tmp_path, path_entries, cwd=None):
+    """Run the gate's own resolve_timeout, and the usage_error it refuses through, cut from a
+    scratch copy whose two absolute probes point into tmp_path, where nothing exists: a host
+    with neither file, whatever this machine has. PATH is exactly path_entries; the function
+    runs only builtins, so it needs nothing else on PATH."""
+    text = (ROOT / "scripts/pool-gate.sh").read_text()
+    body = ""
+    for name in ("usage_error", "resolve_timeout"):
+        start = text.index(f"\n{name}() {{\n") + 1
+        body += text[start:text.index("\n}\n", start) + 3]
+    for index, absolute in enumerate(("/opt/homebrew/bin/timeout", "/usr/local/bin/timeout")):
+        absent = str(tmp_path / f"absent-{index}" / "timeout")
+        for form in (f"[ -x {absolute} ]", f"printf '%s\\n' {absolute}\n"):
+            assert body.count(form) == 1, form
+            body = body.replace(form, form.replace(absolute, absent))
+    script = tmp_path / "resolve-timeout.sh"
+    script.write_text("set -euo pipefail\n" + body + "resolve_timeout\n")
+    return subprocess.run([shutil.which("bash"), str(script)], capture_output=True, text=True, timeout=30,
+                          cwd=cwd, env={"PATH": os.pathsep.join(str(entry) for entry in path_entries)})
+
+
+def stub(directory, name, body="#!/bin/sh\nexit 0\n", mode=0o755):
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / name
+    path.write_text(body)
+    path.chmod(mode)
+    return path
+
+
+def test_gate_timeout_gtimeout_alone_on_path_is_the_timeout(tmp_path):
+    only = stub(tmp_path / "gnu", "gtimeout")
+    result = resolve_timeout(tmp_path, [tmp_path / "gnu"])
+    assert (result.returncode, result.stdout, result.stderr) == (0, f"{only}\n", ""), result.stderr
+
+
+def test_gate_timeout_no_timeout_of_any_name_keeps_the_refusal(tmp_path):
+    (tmp_path / "empty").mkdir()
+    result = resolve_timeout(tmp_path, [tmp_path / "empty"])
+    assert result.returncode == 2 and result.stdout == "" and result.stderr.startswith(TIMEOUT_REFUSAL), result.stderr
+
+
+def test_gate_timeout_timeout_on_path_still_wins_over_gtimeout(tmp_path):
+    stub(tmp_path / "gnu", "gtimeout")
+    plain = stub(tmp_path / "plain", "timeout")
+    result = resolve_timeout(tmp_path, [tmp_path / "gnu", tmp_path / "plain"])
+    assert (result.returncode, result.stdout) == (0, f"{plain}\n"), result.stderr
+
+
+def test_gate_timeout_a_relative_path_entry_never_supplies_gtimeout(tmp_path):
+    stub(tmp_path / "rel", "gtimeout")
+    result = resolve_timeout(tmp_path, ["rel"], cwd=tmp_path)
+    assert result.returncode == 2 and result.stdout == "" and result.stderr.startswith(TIMEOUT_REFUSAL), result.stderr
+
+
+@pytest.mark.parametrize("shape", ["directory", "not-executable", "executable-fifo"])
+def test_gate_timeout_a_gtimeout_that_is_not_an_executable_file_refuses(tmp_path, shape):
+    if shape == "directory":
+        (tmp_path / "gnu" / "gtimeout").mkdir(parents=True)
+    elif shape == "executable-fifo":
+        # type -P skips a directory on its own, but returns an executable FIFO; only the
+        # gate's regular-file check refuses this shape.
+        (tmp_path / "gnu").mkdir()
+        os.mkfifo(tmp_path / "gnu" / "gtimeout")
+        (tmp_path / "gnu" / "gtimeout").chmod(0o755)
+    else:
+        stub(tmp_path / "gnu", "gtimeout", mode=0o644)
+    result = resolve_timeout(tmp_path, [tmp_path / "gnu"])
+    assert result.returncode == 2 and result.stdout == "" and result.stderr.startswith(TIMEOUT_REFUSAL), result.stderr
+
+
 def test_c45_the_git_stand_in_forwards_exactly_the_three_read_forms(tmp_path):
     real_git = shutil.which("git")
     repo = tmp_path / "repo"

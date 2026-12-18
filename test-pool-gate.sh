@@ -59,7 +59,7 @@ make_engine_fixture() {
   cp "$source_dir/adapter.json" "$source_dir/engine.py" "$source_dir/model-policy.json" "$repo/" || return 1
   revision=$(
     for name in $(compgen -e); do
-      case "$name" in GIT_*) unset "$name" ;; esac
+      case "$name" in (GIT_*) unset "$name" ;; esac
     done
     export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
     git -C "$repo" -c init.defaultBranch=main init -q &&

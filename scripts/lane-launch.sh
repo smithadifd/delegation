@@ -85,6 +85,10 @@ the --cwd value. Refusals, exit 2 unless noted:
   lane_launch_response_changed             a later answer differs beyond --cwd
   lane_launch_engine_roots_invalid         the engine named other than exactly
                                            one home root
+  lane_launch_blind_engine_rejects_no_tools_with_hook
+      The engine rejects --no-tools with --hook or support is unknown.
+      A live blind launch refuses before the probe. A dry run reports the
+      same diagnostic but still prints the guarded argv for inspection.
 
 Every launch, --dry-run included, prints one LANE_PICK= line: the model and
 whether it was resolved from the work kind or caller-pinned, the job, the quota
@@ -821,6 +825,24 @@ if [ "$filesystem_tokens" -ne 1 ] || [ "$filesystem_equal" -ne 1 ]; then
   echo "lane_launch_response_filesystem_mismatch" >&2
   exit 2
 fi
+
+# launch/v1 binds both flags for blind lanes but has no capability field.
+# Classify the verified agent, not its sandbox wrapper or the model provider.
+if [ "$kind" = blind ]; then
+  readonly blind_incompatible_engine=omp
+  blind_engine="${agent_argv[0]}"
+  if [ "$blind_engine" = "$blind_incompatible_engine" ]; then
+    reason="cannot combine"
+  else
+    reason="has no verified support for"
+  fi
+  printf 'lane_launch_blind_engine_rejects_no_tools_with_hook: %q %s --no-tools with --hook\n' \
+    "$blind_engine" "$reason" >&2
+  if [ "$dry_run" -eq 0 ]; then
+    exit 2
+  fi
+fi
+
 # Later answers (a review or blind lane's real start directory, each capacity
 # retry) change the --cwd value only. Anything else refuses through the EXIT
 # path and launches nothing; the start directory this launch made is removed.

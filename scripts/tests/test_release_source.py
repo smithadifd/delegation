@@ -405,6 +405,14 @@ def test_a_record_list_that_differs_alone_is_refused_by_name(released, listed):
     assert findings(release_source(clone(released), 'check')) == expected
 
 
+def test_a_package_file_missing_from_the_tree_is_refused_by_name(released):
+    # Every list and record still names it; only the file is gone.
+    (released / 'lanes/b.txt').unlink()
+    commit(released, 'deleted')
+    assert findings(release_source(clone(released), 'check')) == ['removed lanes/b.txt']
+    assert findings(release_source(released, 'refresh')) == ['removed lanes/b.txt']
+
+
 def test_a_shallow_clone_is_refused(released):
     # Deep enough to hold the tag, S and R: only the cut history is wrong.
     copy = clone(released, 'shallow', '--depth', '3')

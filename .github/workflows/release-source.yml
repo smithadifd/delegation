@@ -2,7 +2,8 @@ name: Release source
 
 # The public record that a published tag's package records match the commit
 # they name. It starts only after the tag exists, so the refusal is the same
-# command run before tagging. The previous tag is the nearest earlier v* tag.
+# command run before tagging. The previous tag is the nearest earlier tag whose
+# name the checker accepts as a release, so a tag such as v1 is passed over.
 # Gated off while this repository is private, like the test jobs.
 on:
   push:
@@ -29,5 +30,9 @@ jobs:
       - name: Check the recorded source
         run: |
           commit=$(git rev-parse --verify 'HEAD^{commit}')
-          previous=$(git describe --tags --abbrev=0 --match 'v*' "$commit^")
+          releases=$(git tag | python3 -B -c '
+          import runpy, sys
+          TAG = runpy.run_path("scripts/check-lanes-core.py")["TAG"]
+          print(*("--match=" + name for name in sys.stdin.read().split() if TAG.fullmatch(name)))')
+          previous=$(git describe --tags --abbrev=0 $releases "$commit^")
           python3 -B scripts/release-source.py check --previous "$previous" "$commit"

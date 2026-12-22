@@ -7,6 +7,7 @@ file:// so that it holds only what a branch or tag still reaches.
 """
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import textwrap
@@ -95,6 +96,7 @@ def records(repo, sha, paths):
 def record_by_hand(repo, sha, paths=FILES):
     write(repo, PKG, records(repo, sha, paths))
     write(repo, PIN, f'repo smithadifd/delegation\nsha {sha}\n')
+    own(repo, PIN)
 
 
 def swap(repo, path, old, new):
@@ -413,6 +415,36 @@ def test_a_package_file_missing_from_the_tree_is_refused_by_name(released):
     assert findings(release_source(released, 'refresh')) == ['removed lanes/b.txt']
 
 
+def test_a_file_that_the_candidate_does_not_own_is_refused_by_name(released):
+    verified(release_source(clone(released, 'before'), 'check'))
+    write(released, 'gate/new.py', 'added, on no list\n')
+    write(released, 'README.md', 'changed, and dropped from the list\n')
+    swap(released, OWN, 'README.md\n', '')
+    (released / 'link').symlink_to('README.md')
+    own(released, 'link')
+    commit(released, 'outside every list')
+    assert findings(release_source(clone(released), 'check')) == [
+        'unowned README.md', 'unowned gate/new.py', 'unowned link']
+
+
+def test_owned_shell_changes_between_releases_pass(released):
+    # One file added, one changed, one changed in mode, and the list itself.
+    write(released, '.github/workflows/new.yml', 'name: new\n')
+    write(released, 'README.md', 'changed\n')
+    (released / SCRIPTS[1]).chmod(0o755)
+    own(released, '.github/workflows/new.yml')
+    commit(released, 'shell')
+    copy = clone(released)
+    assert run(copy, SCRIPTS[0]) == (0, 'lanes ownership: ok\n', '')
+    verified(release_source(copy, 'check'))
+
+
+def test_a_candidate_without_its_ownership_list_is_refused(released):
+    (released / OWN).unlink()
+    commit(released, 'no ownership list')
+    assert refusal(release_source(clone(released), 'check')) == 'control_missing'
+
+
 def test_a_shallow_clone_is_refused(released):
     # Deep enough to hold the tag, S and R: only the cut history is wrong.
     copy = clone(released, 'shallow', '--depth', '3')
@@ -473,15 +505,26 @@ def test_a_lanes_only_release_has_no_loop_seats_lists(hub):
     git(hub, 'tag', 'v0.2.0')
     edit(hub, 'lanes/b.txt')
     verified(release_source(hub, 'refresh', previous='v0.2.0'))
+    own(hub, PIN)
     commit(hub, 'records')
     verified(release_source(clone(hub), 'check', previous='v0.2.0'))
     edit(hub, 'seats/c.py')
     assert findings(release_source(hub, 'refresh', previous='v0.2.0')) == ['not-owned seats/c.py']
 
 
-def test_the_tag_workflow_checks_against_the_tag_before(released):
-    text = (ROOT / '.github/workflows/release-source.yml').read_text()
-    script = textwrap.dedent(text.partition('        run: |\n')[2])
+WORKFLOW = '.github/workflows/release-source.yml'
+
+
+def test_the_tag_workflow_fetches_the_full_history():
+    text = (ROOT / WORKFLOW).read_text()
+    assert re.findall(r'uses: actions/checkout@\S+\n +with:\n +fetch-depth: (.*)\n', text) == ['0']
+
+
+@pytest.mark.parametrize('passed_over', [None, 'v1', 'v0.1.1.1', 'v0.01.1', 'v0.1.1+build'])
+def test_the_tag_workflow_checks_against_the_release_before(released, passed_over):
+    script = textwrap.dedent((ROOT / WORKFLOW).read_text().partition('        run: |\n')[2])
+    if passed_over:
+        git(released, 'tag', passed_over, 'HEAD^')
     git(released, 'tag', 'v0.2.0')
     copy = clone(released)
     done = subprocess.run(['bash', '-e', '-c', script], cwd=copy, env=env(), capture_output=True, text=True)

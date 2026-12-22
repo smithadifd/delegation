@@ -16,10 +16,12 @@ byte for byte, and no package blob or mode differs between S and COMMIT.
 TAG is the last checked release. Its own lists say which files are the package
 and which may change: the paths, modes, executable lists and core pin must
 equal TAG's, and a changed package file must be a lanes or loop-seats member.
+check also refuses any other file added or changed since TAG unless it is a
+regular file that COMMIT's own ownership list names.
 
 Everything is read from committed objects, never the working tree or the index.
 Nothing is fetched: fetch origin first. An origin/main that is behind can only
-refuse. check-lanes-core.py separately finds files that no list names.
+refuse. refresh does not look at files outside the package.
 
 Exit 0 means done or verified, 1 means findings (one `kind detail` line each),
 and 2 means refused or unverifiable. refresh writes nothing unless it exits 0,
@@ -125,6 +127,15 @@ def _scope(root, tag, commit, tree):
     return package, findings
 
 
+def _unowned(root, tag, commit, tree, package):
+    """Name every file outside the package that differs from TAG's and that COMMIT does not own."""
+    before = core._entries(root, tag)
+    owned = core._body(core._lines(_control(root, tree, commit, core.OWN), core.OWN), core.OWN)
+    return [('unowned', path) for path, entry in tree.items()
+            if before.get(path) != entry and path not in package
+            and (path not in owned or entry[0] not in (core.REG, core.EXE))]
+
+
 def refresh(root, previous):
     tag = _previous(root, previous)
     head = core._git(root, 'rev-parse', '--verify', 'HEAD^{commit}').decode().strip()
@@ -152,6 +163,7 @@ def check(root, previous, commit):
     if commit is not None and not core.OID.fullmatch(commit):
         _refuse('commit_invalid', commit)
     commit = core._git(root, 'rev-parse', '--verify', (commit or 'HEAD') + '^{commit}').decode().strip()
+    # Keep this refusal: a tag compared with itself has no differences, so any change would pass.
     if commit == tag:
         _refuse('previous_is_commit', previous)
     main = _ref(root, core.MAIN)
@@ -165,6 +177,7 @@ def check(root, previous, commit):
     if core._git(root, 'cat-file', '--batch-check=%(objecttype)', stdin=source.encode() + b'\n') != b'commit\n':
         _refuse('source_absent', source)
     package, findings = _scope(root, tag, commit, tree)
+    findings.extend(_unowned(root, tag, commit, tree, package))
     for old, new in (((previous, tag), ('commit', commit)), (('source', source), ('commit', commit)),
                      (('source', source), ('origin/main', main)), (('commit', commit), ('origin/main', main))):
         findings.extend(_ancestor(root, old, new))

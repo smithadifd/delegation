@@ -133,6 +133,8 @@ def hub(tmp_path):
     repo = tmp_path / 'hub'
     repo.mkdir()
     git(repo, 'init', '-q', '-b', 'main')
+    # Automatic maintenance can pack the loose blob that one test removes.
+    git(repo, 'config', 'maintenance.auto', 'false')
     write(repo, 'README.md', 'shell\n')
     commit(repo, 'root')
     for path in SCRIPTS:

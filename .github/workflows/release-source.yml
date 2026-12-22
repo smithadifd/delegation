@@ -1,0 +1,33 @@
+name: Release source
+
+# The public record that a published tag's package records match the commit
+# they name. It starts only after the tag exists, so the refusal is the same
+# command run before tagging. The previous tag is the nearest earlier v* tag.
+# Gated off while this repository is private, like the test jobs.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  release-source:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the full history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Check the recorded source
+        run: |
+          commit=$(git rev-parse --verify 'HEAD^{commit}')
+          previous=$(git describe --tags --abbrev=0 --match 'v*' "$commit^")
+          python3 -B scripts/release-source.py check --previous "$previous" "$commit"

@@ -11,6 +11,7 @@ the importer design's test matrix: G (id grammar and heading forms), F
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -29,7 +30,7 @@ from ledger_import.importer import (
     also_at_locator, apply_plan, build_plan, scan_roadmap, spec_plan,
 )
 from ledger_import.locator import also_at_locator_text, parse_also_at_locator
-from test_roadmap_import import PARSER, seed_legacy_ticket
+from roadmap_import_helpers import PARSER, seed_legacy_ticket
 
 ROOT = Path(__file__).resolve().parents[3]
 ACTOR = {"actor": "tester", "harness": "pytest", "model": None, "session": None}
@@ -1210,3 +1211,49 @@ def test_parser_and_export_reader_agree_on_every_control_code_point():
 
 def test_parse_also_at_locator_refuses_non_text():
     assert parse_also_at_locator(None) is None  # type: ignore[arg-type]
+
+
+# --- the shared parser's optional settings --------------------------------------
+
+
+def _parser_with(tmp_path: Path, settings: str | None):
+    """The shared parser loaded from a folder holding only it and ``settings``."""
+    folder = tmp_path / "parser"
+    folder.mkdir()
+    (folder / PARSER.name).write_bytes(PARSER.read_bytes())
+    if settings is not None:
+        (folder / "roadmap-parser.json").write_text(settings, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location("roadmap_parser_copy", folder / PARSER.name)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_parser_without_settings_knows_no_home_and_no_repository(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", "/srv/reader")
+    parser = _parser_with(tmp_path, None)
+    assert parser.infer_repo("work in ~/group/project/ today") == "~/group/project"
+    assert parser.infer_repo("work in /srv/work/project on sample-app") == "unspecified"
+    table = "| Item | Who |\n| --- | --- |\n| Fix ~/project | AI-able |\n"
+    [ticket], ambiguous = parser.parse_table_tickets(table, "a.md")
+    assert (ticket["target_repo"], ambiguous) == ("/srv/reader/project", [])
+
+
+def test_the_parser_reads_its_home_and_repository_names_in_order(tmp_path):
+    parser = _parser_with(tmp_path, json.dumps(
+        {"home": "/srv/work", "known_repos": ["sample-app", "sample"]}))
+    assert parser.infer_repo("work in /srv/work/group/project now") == "/srv/work/group/project"
+    assert parser.infer_repo("work in ~/project now") == "/srv/work/project"
+    assert parser.infer_repo("the Sample and the Sample-App") == "sample-app"
+    assert parser.infer_repo("the samples") == "unspecified"
+
+
+@pytest.mark.parametrize("settings, reason", [
+    ("{", "are not JSON"),
+    ('{"home": "/srv/work"}', "need exactly home and known_repos"),
+    ('{"home": "work", "known_repos": []}', "home is not an absolute folder"),
+    ('{"home": "/srv/work", "known_repos": "sample"}', "known_repos is not a list of names"),
+], ids=["not-json", "missing-key", "relative-home", "names-not-a-list"])
+def test_the_parser_refuses_settings_it_cannot_read(tmp_path, settings, reason):
+    with pytest.raises(ValueError, match=reason):
+        _parser_with(tmp_path, settings)

@@ -125,10 +125,74 @@ assert_eq "roll_post_fix_grok_high_no_tools" "$(cat "$TMP/high-thinking.err")" \
 assert_eq "" "$(cat "$SHIM_LOG")" \
   "Grok no-tools HIGH-thinking refusal runs before Git or OMP"
 
+# The engine under this suite is the shipped adapter's. A checkout without that
+# folder gets a made-up engine instead, and the run says so. The cases here hold
+# only what roll-post-fix does with an engine's answer; the shipped adapter's own
+# answers are held in test_roll_post_fix_adapter_toolkit.py.
+write_stand_in_engine() {
+  mkdir -p "$1" || return 1
+  cat > "$1/engine.py" <<'PYEOF' || return 1
+"""A made-up engine: every name and default here is invented."""
+import os
+
+
+class DomainRefusal(ValueError):
+    def __init__(self, token, detail):
+        self.token, self.detail = token, detail
+        super().__init__(f"{token}: {detail}")
+
+
+QUEUED_BUILD_MODEL = "made-up/model-one"
+QUEUED_BUILD_HOOK = os.path.join(os.path.expanduser("~"), ".claude", "hooks", "destructive-command-guard.omp-hook.mjs")
+
+
+def _selector(request):
+    provider, _, model = request["selector"].partition("/")
+    return {"drivable": bool(model), "provider": provider if model else None, "model": model or None}
+
+
+def call(entry, operation, request):
+    if (entry, operation) == ("M", "surfaces"):
+        return {"surfaces": ["workbench"], "driving_surface": "workbench"}
+    if (entry, operation) == ("M", "selector"):
+        return _selector(request)
+    if (entry, operation) == ("M", "identity"):
+        return {"family": "made-up", "provider": None}
+    if (entry, operation) != ("A", "launch") or request["form"] != "delta-check":
+        raise DomainRefusal("lane_engine_request_invalid", "the stand-in engine does not answer this")
+    model = request["model"] or QUEUED_BUILD_MODEL
+    hook = request["hook_path"] or QUEUED_BUILD_HOOK
+    thinking = request["thinking"] or "steady"
+    return {"wrapper": [], "requires": [], "config_text": None, "harness": None, "retry_match": None,
+            "agent": ["omp", "-p", "--model", model, "--hook", hook, "--thinking=" + thinking,
+                      "--no-tools", "--no-session", "--mode", "json"],
+            "model": model, "hook_path": hook, "thinking": thinking, "pool": "made-up-pool", "pool_cap": "2",
+            "label": "kind=review(omp -p --no-tools --mode json)"}
+PYEOF
+  cat > "$1/adapter.json" <<'JSONEOF' || return 1
+{"version": 1, "dependencies": ["engine.py", "model-policy.json"], "entries": {
+  "A": {"version": 1, "implementation": "engine.py", "operations": ["launch"]},
+  "M": {"version": 1, "implementation": "engine.py",
+        "operations": ["surfaces", "selector", "identity", "catalog", "catalog_decode"]},
+  "C": {}, "G": {}, "P": {}, "Q": {}, "R": {}, "U": {}, "X": {}}}
+JSONEOF
+  # scripts/lane_engine_identity.py accepts one policy file, by its digest, so
+  # this one cannot be made up. It is the lanes part's own test copy.
+  cp "$ROOT/scripts/tests/fixtures/lanes-engine/model-policy.json" "$1/" || return 1
+}
+ENGINE_SOURCE="$ROOT/integrations/second-family"
+if [ ! -e "$ENGINE_SOURCE/adapter.json" ] && [ ! -e "$ENGINE_SOURCE/engine.py" ] && [ ! -e "$ENGINE_SOURCE/model-policy.json" ]; then
+  ENGINE_SOURCE="$TMP/stand-in-engine"
+  write_stand_in_engine "$ENGINE_SOURCE" || { echo "FAIL: stand-in engine could not be written"; exit 1; }
+  echo "STAND-IN ENGINE: integrations/second-family is not in this checkout; this run used a made-up engine"
+else
+  echo "SHIPPED ENGINE: this run used integrations/second-family"
+fi
+
 make_engine_fixture() {
   local base repo xdg revision source_dir name
   base=$(cd "$1" && pwd -P) || return 1
-  source_dir="$2/integrations/second-family"
+  source_dir="$2"
   repo="$base/engine-repo"
   xdg="$base/engine-xdg"
   mkdir -p "$repo" "$xdg/harness-core" || return 1
@@ -157,10 +221,29 @@ with open(out, "w", encoding="utf-8") as handle:
   printf '%s\n' "$repo" > "$1/engine-repo-path"
   printf '%s\n' "$xdg"
 }
-ENGINE_XDG=$(make_engine_fixture "$TMP" "$ROOT") || { echo "FAIL: engine fixture could not be built"; exit 1; }
+ENGINE_XDG=$(make_engine_fixture "$TMP" "$ENGINE_SOURCE") || { echo "FAIL: engine fixture could not be built"; exit 1; }
 ENGINE_REPO=$(cat "$TMP/engine-repo-path")
 export ENGINE_REPO
 export XDG_CONFIG_HOME="$ENGINE_XDG"
+
+# engine_says <model or empty> <field>: the declared engine's own delta-check
+# answer, asked with no other default filled in.
+engine_says() {
+  "$REAL_PYTHON3" -I -c '
+import json, subprocess, sys
+facade, model, field = sys.argv[1:]
+request = dict.fromkeys(("thinking", "wrapper_cwd", "config_path", "background_threshold_ms",
+                         "hook_path", "output_schema", "result_path"))
+request.update(form="delta-check", model=model or None, cwd="/", roots=[])
+answer = subprocess.check_output([sys.executable, "-I", facade, "engine", "A", "launch",
+                                  "--request-json", json.dumps(request)])
+print(json.loads(answer)[field])
+' "$ROOT/scripts/lane_engine_identity.py" "$1" "$2"
+}
+ANSWERED_MODEL=$(engine_says "" model)
+ANSWERED_THINKING=$(engine_says "" thinking)
+ANSWERED_POOL=$(engine_says "" pool)
+ANSWERED_CAP=$(engine_says "" pool_cap)
 
 rc=0
 out=$(PATH="$BIN:$PATH" SHIM_LOG="$SHIM_LOG" "$SCRIPT" --dry-run --scratch "$SCRATCH" --repo "$REPO" \
@@ -177,9 +260,9 @@ assert_has "$out" "--wait" "dry-run passes --wait to pool-gate"
 assert_has "$out" "omp -p" "dry-run plans omp -p"
 assert_has "$out" "--no-tools" "dry-run plans a no-tools review"
 assert_has "$out" "--model" "dry-run pins --model"
-assert_has "$out" "--model xai-oauth/grok-4.7" "dry-run default model is xai-oauth/grok-4.7"
-assert_has "$out" "--thinking=medium" "dry-run uses supported Grok no-tools thinking"
-assert_has "$out" "xai --cap 6" "unset XAI_CAP keeps today's delta-check cap"
+assert_has "$out" "--model $ANSWERED_MODEL " "dry-run default model is the engine's answer"
+assert_has "$out" "--thinking=$ANSWERED_THINKING " "dry-run default thinking is the engine's answer"
+assert_has "$out" " $ANSWERED_POOL --cap $ANSWERED_CAP " "dry-run pool and cap are the engine's answer"
 assert_has "$out" "$FORM_A" "dry-run brief points at second-harness-seat-form.md"
 assert_has "$out" "$FORM_B" "dry-run brief points at codex-exec-form.md"
 assert_has "$out" "recheck-r${ROUND}.md" "dry-run names the recheck brief path"
@@ -204,7 +287,7 @@ assert_eq "$BEFORE" "$AFTER" "dry-run writes nothing under scratch"
 # A deliberately different engine answer proves there is no launcher fallback.
 # Re-pin only the scratch adapter; its declaration remains the verification boundary.
 engine_answer() {
-  "$REAL_PYTHON3" - "$ROOT/integrations/second-family/engine.py" "$ENGINE_REPO" "$ENGINE_XDG" "$1" "${2:-}" <<'PY'
+  "$REAL_PYTHON3" - "$ENGINE_SOURCE/engine.py" "$ENGINE_REPO" "$ENGINE_XDG" "$1" "${2:-}" <<'PY'
 import json, os, pathlib, subprocess, sys
 source, repo, xdg, edit, defaults = sys.argv[1:]
 repo = pathlib.Path(repo)
@@ -237,9 +320,9 @@ for override in none model hook thinking all; do
   args=()
   expected_model=openai-codex/gpt-6.1-sol
   expected_hook="$ANSWER_HOOK"
-  expected_thinking=high
+  expected_thinking=$(engine_says "" thinking)
   case "$override" in
-    model) args+=(ROLL_MODEL="$MODEL"); expected_model="$MODEL"; expected_thinking=medium ;;
+    model) args+=(ROLL_MODEL="$MODEL"); expected_model="$MODEL"; expected_thinking=$(engine_says "$MODEL" thinking) ;;
     hook) args+=(ROLL_HOOK="$CALLER_HOOK"); expected_hook="$CALLER_HOOK" ;;
     thinking) args+=(ROLL_THINKING=low); expected_thinking=low ;;
     all) args+=(ROLL_MODEL="$MODEL" ROLL_HOOK="$CALLER_HOOK" ROLL_THINKING=low)
@@ -325,7 +408,7 @@ assert_rc 2 "$rc" "answered hook must name a file"
 assert_has "$(cat "$TMP/answer-no-file.err")" "lane_engine_guard_unverified" "answered hook file refusal is named"
 assert_eq "" "$(cat "$SHIM_LOG")" "missing answered hook file writes nothing remotely"
 assert_eq "$BEFORE" "$(find "$SCRATCH" -print | sort)" "missing answered hook file writes nothing locally"
-engine_answer pass
+engine_answer pass "QUEUED_BUILD_MODEL = '$MODEL'"
 : > "$SHIM_LOG"
 rc=0
 ROLL_THINKING=HIGH PATH="$BIN:$PATH" SHIM_LOG="$SHIM_LOG" "$SCRIPT" \
@@ -337,15 +420,15 @@ assert_eq "roll_post_fix_grok_high_no_tools" "$(cat "$TMP/default-high.err")" \
 assert_eq "" "$(cat "$SHIM_LOG")" "engine-selected Grok HIGH writes nothing remotely"
 assert_eq "$BEFORE" "$(find "$SCRATCH" -print | sort)" "engine-selected Grok HIGH writes nothing locally"
 
-# Only Grok lowers its default to medium; every other model retains high.
+# With a named model the thinking default is still the engine's answer for it.
 rc=0
 non_grok_out=$(ROLL_MODEL=openai-codex/gpt-5.6-sol PATH="$BIN:$PATH" \
   SHIM_LOG="$SHIM_LOG" "$SCRIPT" --dry-run --scratch "$SCRATCH" --repo "$REPO" \
   --since bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb "$JOB" "$ROUND" \
   2>"$TMP/non-grok-default.err") || rc=$?
 assert_rc 0 "$rc" "non-Grok default-thinking dry-run exits 0"
-assert_has "$non_grok_out" "--thinking=high" \
-  "non-Grok review keeps the high thinking default"
+assert_has "$non_grok_out" "--thinking=$(engine_says openai-codex/gpt-5.6-sol thinking) " \
+  "non-Grok review keeps the engine's thinking default"
 
 # A selected prior-findings file is required input to the no-tools review.
 # Fail before emitting any review prompt rather than silently rendering an
@@ -902,7 +985,9 @@ assert_has "$success_out" "post-fix $JOB r$ROUND" \
   "successful post-fix launch reports its round"
 argv_rc=0
 EXECUTION_ARGV="$TMP/success.argv" HOOK="$HOME/.claude/hooks/destructive-command-guard.omp-hook.mjs" \
-  PROMPT="$SCRATCH/$JOB/grok-r$ROUND.prompt.md" MODEL="$MODEL" CAP=3 \
+  PROMPT="$SCRATCH/$JOB/grok-r$ROUND.prompt.md" MODEL="$MODEL" \
+  THINKING="$(engine_says "$MODEL" thinking)" POOL="$(engine_says "$MODEL" pool)" \
+  CAP="$(XAI_CAP=3 engine_says "$MODEL" pool_cap)" \
   python3 -c '
 import os
 
@@ -919,15 +1004,15 @@ while prompt.endswith(b"\n"):
     prompt = prompt[:-1]
 expected = [
     b"omp", b"-p", b"--model", os.environ["MODEL"].encode(), b"--hook",
-    os.environ["HOOK"].encode(), b"--thinking=medium", b"--no-tools",
+    os.environ["HOOK"].encode(), b"--thinking=" + os.environ["THINKING"].encode(), b"--no-tools",
     b"--no-session", b"--mode", b"json", prompt,
 ]
 assert execution == expected, (execution, expected)
-assert argv[0] == b"xai", argv
+assert argv[0] == os.environ["POOL"].encode(), argv
 assert argv[1:3] == [b"--cap", os.environ["CAP"].encode()], argv[:3]
 ' || argv_rc=$?
 assert_rc 0 "$argv_rc" \
-  "delta-check argv, pool and cap equal today's"
+  "delta-check argv, pool and cap are the engine's answer"
 result="$SCRATCH/$JOB/grok-r$ROUND.json"
 raw="$SCRATCH/$JOB/grok-r$ROUND.events.jsonl"
 output="$SCRATCH/$JOB/grok-r$ROUND.output.md"
@@ -1219,13 +1304,14 @@ assert_has "$(cat "$TMP/no-engine.err")" "lane_engine_unconfigured" \
 assert_not_has "$(cat "$SHIM_LOG")" "gh " "no declaration records no gh call"
 assert_not_has "$(cat "$SHIM_LOG")" "push" "no declaration records no push"
 
-# XAI_CAP set: the dry-run print uses the response cap, not a local literal.
+# Another answered cap: the dry-run print uses the response cap, not a local literal.
+engine_answer "response['pool_cap'] = '9'"
 rc=0
-cap_out=$(PATH="$BIN:$PATH" SHIM_LOG="$SHIM_LOG" XAI_CAP=9 "$SCRIPT" --dry-run \
+cap_out=$(PATH="$BIN:$PATH" SHIM_LOG="$SHIM_LOG" "$SCRIPT" --dry-run \
   --scratch "$SCRATCH" --repo "$REPO" \
   --since bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb "$JOB" "$ROUND" 2>"$TMP/cap9.err") || rc=$?
-assert_rc 0 "$rc" "XAI_CAP dry-run exits 0"
-assert_has "$cap_out" "xai --cap 9" "XAI_CAP=9 is the delta-check cap"
+assert_rc 0 "$rc" "answered-cap dry-run exits 0"
+assert_has "$cap_out" " $ANSWERED_POOL --cap 9 " "an answered cap of 9 is the delta-check cap"
 
 [ "$FAILURES" -eq 0 ] || exit 1
 printf 'ALL TESTS PASSED\n'

@@ -64,6 +64,9 @@ the same match is already found in that path name. The secret shapes and the
 deny list still run over the whole row, path field included, and every other
 line of the file is scanned as usual.
 
+A file named in ``STAYS_PRIVATE`` below is a hit wherever it is tracked: it holds
+one person's settings, and its source repository keeps it. No row allows it.
+
 Output, one line per hit, never the matched text and never the variable:
 
 - ``<path>:<line>: no-person shape: <name>`` or ``<path>:<line>: secret
@@ -71,6 +74,7 @@ Output, one line per hit, never the matched text and never the variable:
 - ``<path>:<line>: deny-list`` for a deny-list match the allowance does not
   cover;
 - ``<path>: path name: no-person shape: <name>`` for a shape in a path name;
+- ``<path>: stays private`` for a file that is never published;
 - ``tracked path #<n>: deny-list (path name)`` for a deny-list match in a
   path name, where <n> counts from 1 in ``git ls-files`` order (the path
   itself would print the word);
@@ -189,6 +193,8 @@ SECRET_SHAPES = [
     ("token", re.compile(r"AK" + r"IA[0-9A-Z]{16}")),
     ("private key", re.compile(r"BEGIN [A-Z ]*PRI" + r"VATE KEY")),
 ]
+# File names that are never published, in any folder and any case.
+STAYS_PRIVATE = frozenset({"roadmap-parser.json"})
 SHAPE_NAMES = frozenset(name for name, _ in SHAPES)
 SECRET_NAMES = frozenset(name for name, _ in SECRET_SHAPES)
 _COUNT = re.compile(r"[1-9][0-9]{0,8}")
@@ -483,6 +489,8 @@ def scan_entries(entries: list[tuple[str, str, str]], blobs: dict[str, bytes],
                                      (path, name, PATH_NAME)))
         if deny is not None and not path.startswith(LEDGER_TREE) and deny.search(path):
             found.append(Finding(f"tracked path #{number}: deny-list (path name)"))
+        if path.rsplit("/", 1)[-1].lower() in STAYS_PRIVATE:
+            found.append(Finding(f"{path}: stays private"))
         if mode == "160000":
             found.append(Finding(f"{path}: unreadable (a submodule entry, not a file)"))
             continue

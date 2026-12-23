@@ -228,7 +228,7 @@ three workflows beside it.
 # Offline acceptance
 python3 -B scripts/check-lanes-core.py
 python3 -m pytest -q -p no:cacheprovider scripts/tests/test_lane_launch_work_kind.py
-python3 -m pytest -q -p no:cacheprovider scripts/tests --ignore=scripts/tests/test_lane_launch_work_kind.py
+python3 -m pytest -q -p no:cacheprovider scripts/tests --ignore=scripts/tests/test_lane_launch_work_kind.py --ignore=scripts/tests/test_review_records.py
 python3 -m pytest -q -p no:cacheprovider scripts/lanes/tests
 python3 -m pytest -q -p no:cacheprovider skills/_lib/tests
 python3 -m pytest -q -p no:cacheprovider skills/orchestrate/tests
@@ -251,7 +251,9 @@ the `scripts-tests` line also writes a report, so set `RUNNER_TEMP` to a
 scratch folder first. On Ubuntu that job leaves out
 `scripts/tests/test_receipt_store_aliases_macos.py`, which needs a file system
 that ignores case, and the macOS job runs it; to leave it out of a local run on
-Linux, set `RUNNER_OS=Linux` too.
+Linux, set `RUNNER_OS=Linux` too. `scripts/tests/test_review_records.py` is left
+out everywhere: other suites import its helpers, and its own tests run in the
+toolkit until the review runner moves.
 The tests of the copied ledger, under `skills/_lib/ledger/`, are not run here:
 the first command checks the copied core and ledger files byte for byte
 against `core-vendor.pin` instead.

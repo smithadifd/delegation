@@ -1957,6 +1957,29 @@ RETIRED_ENTRY_INVENTORY = {
 }
 
 
+# The one row whose file an export does not carry.
+TOOLKIT_ONLY_INVENTORY = ("docs/test-coverage-audit.md", "explicit retirement history")
+
+
+def _expected_retired_inventory(root: Path) -> dict:
+    """Every row, less the toolkit-only one in an export that does not list its file.
+
+    Only an export has a package manifest at its root: ``sha <commit>``, then one
+    ``<blob> <path>`` line per file. Without one the row is always expected, so
+    deleting the document is caught. In an export the file is still caught if it
+    is there, as a hit no row explains.
+    """
+    manifest = root / "lanes.manifest"
+    if not manifest.exists():
+        return RETIRED_ENTRY_INVENTORY
+    head, *rows = manifest.read_text(encoding="utf-8").splitlines()
+    assert head.startswith("sha ") and rows, "lanes.manifest is not a package manifest"
+    if TOOLKIT_ONLY_INVENTORY[0] in {row.partition(" ")[2] for row in rows}:
+        return RETIRED_ENTRY_INVENTORY
+    return {key: counts for key, counts in RETIRED_ENTRY_INVENTORY.items()
+            if key != TOOLKIT_ONLY_INVENTORY}
+
+
 def _assert_retired_entry_inventory(root: Path, inventory: dict) -> None:
     classes = {
         "deleted execution", "retained historical data", "explicit retirement history",
@@ -1989,7 +2012,54 @@ def _assert_retired_entry_inventory(root: Path, inventory: dict) -> None:
 
 
 def test_retired_entry_repository_importer_inventory():
-    _assert_retired_entry_inventory(ROOT, RETIRED_ENTRY_INVENTORY)
+    _assert_retired_entry_inventory(ROOT, _expected_retired_inventory(ROOT))
+
+
+def _inventory_tree(root: Path, manifest: str | None, *left_out: str) -> Path:
+    """A tracked tree holding each inventory row's hits, less the files named."""
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    dashed, underscored, prefixed = RETIRED_ENTRY_NAMES
+    for (path, _), (total, other, long) in RETIRED_ENTRY_INVENTORY.items():
+        if path in left_out:
+            continue
+        lines = [prefixed] * long + [dashed] * (total - long) + [underscored] * other
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if manifest is not None:
+        (root / "lanes.manifest").write_text(manifest, encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=root, check=True)
+    return root
+
+
+def test_retired_entry_inventory_wants_the_audit_document_in_the_toolkit(tmp_path: Path):
+    whole = _inventory_tree(tmp_path / "whole", None)
+    _assert_retired_entry_inventory(whole, _expected_retired_inventory(whole))
+    short = _inventory_tree(tmp_path / "short", None, TOOLKIT_ONLY_INVENTORY[0])
+    with pytest.raises(AssertionError, match="retired-entry inventory count mismatch"):
+        _assert_retired_entry_inventory(short, _expected_retired_inventory(short))
+
+
+def test_retired_entry_inventory_in_an_export_leaves_the_audit_document_out(tmp_path: Path):
+    listing = "sha " + "a" * 40 + "\n" + "b" * 40 + " scripts/tests/test_row_item.py\n"
+    export = _inventory_tree(tmp_path / "export", listing, TOOLKIT_ONLY_INVENTORY[0])
+    _assert_retired_entry_inventory(export, _expected_retired_inventory(export))
+    # Present although unlisted: no row explains it.
+    extra = _inventory_tree(tmp_path / "extra", listing)
+    with pytest.raises(AssertionError, match="unclassified retired-entry hit: docs/"):
+        _assert_retired_entry_inventory(extra, _expected_retired_inventory(extra))
+    # Listed but absent: the row is expected again.
+    listed = _inventory_tree(
+        tmp_path / "listed", listing + "c" * 40 + f" {TOOLKIT_ONLY_INVENTORY[0]}\n",
+        TOOLKIT_ONLY_INVENTORY[0],
+    )
+    with pytest.raises(AssertionError, match="retired-entry inventory count mismatch"):
+        _assert_retired_entry_inventory(listed, _expected_retired_inventory(listed))
+    # Any other missing file is caught in an export too.
+    other = _inventory_tree(
+        tmp_path / "other", listing, TOOLKIT_ONLY_INVENTORY[0], "scripts/tests/test_row_item.py")
+    with pytest.raises(AssertionError, match="retired-entry inventory count mismatch"):
+        _assert_retired_entry_inventory(other, _expected_retired_inventory(other))
 
 
 def test_retired_entry_importer_inventory_rejects_legacy_invocation(tmp_path: Path):

@@ -95,7 +95,7 @@ def run_launch(
         command = [
             "bash",
             "-c",
-            'IFS=.; source "$1" "${@:2}"',
+            'IFS=.; script=$1; shift; source "$script" "$@"',
             "launch-seat-test",
             str(LAUNCH),
             *args,

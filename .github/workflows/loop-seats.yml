@@ -13,7 +13,7 @@ jobs:
   loop-merge:
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
         with:
@@ -31,7 +31,7 @@ jobs:
         run: bash scripts/ci/run-suite.sh --min-tests 2617 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-merge-01.xml" scripts/tests/test_merge_pr.py
       - name: Receipt store boundary
         run: |
-          bash scripts/ci/run-suite.sh --min-tests 60 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-merge-02.xml" scripts/tests/test_receipt_store_boundary.py
+          bash scripts/ci/run-suite.sh --min-tests 173 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-merge-02.xml" scripts/tests/test_receipt_store_boundary.py
       - name: Evidence identity and disclosure check
         id: evidence
         if: ${{ !cancelled() }}
@@ -97,7 +97,7 @@ jobs:
   loop-state:
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
         with:
@@ -110,28 +110,28 @@ jobs:
           node-version: '22'
       - name: Test dependencies
         run: |
-          python3 -m pip install pytest pytest-timeout pyyaml
+          python3 -m pip install pytest pytest-timeout pytest-xdist pyyaml
           sudo apt-get update
           sudo apt-get install -y zsh dash jq coreutils
           npm install --global @openai/codex
           codex sandbox --help
       - name: Post-READY
-        run: bash scripts/ci/run-suite.sh --min-tests 710 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-01.xml" scripts/tests/test_roll_land_post_ready.py
+        run: bash scripts/ci/run-suite.sh --min-tests 698 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 4 --junitxml="$RUNNER_TEMP/evidence/loop-state-01.xml" scripts/tests/test_roll_land_post_ready.py
       - name: Adapters and cutover
         run: |
-          bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-02.xml" scripts/tests/test_adapter_registry.py
-          bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-03.xml" scripts/tests/test_review_reader_parity.py
-          bash scripts/ci/run-suite.sh --min-tests 77 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-04.xml" scripts/tests/test_loop_adapter.py
+          bash scripts/ci/run-suite.sh --min-tests 66 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-02.xml" scripts/tests/test_adapter_registry.py
+          bash scripts/ci/run-suite.sh --min-tests 56 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-03.xml" scripts/tests/test_review_reader_parity.py
+          bash scripts/ci/run-suite.sh --min-tests 119 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-04.xml" scripts/tests/test_loop_adapter.py
           bash scripts/ci/run-suite.sh --min-tests 69 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-05.xml" scripts/tests/test_loop_adapter_close.py
           bash scripts/ci/run-suite.sh --min-tests 13 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-06.xml" scripts/tests/test_cutover_loop.py scripts/tests/test_cutover_seats.py
       - name: Review and handoff
         run: |
           bash scripts/ci/run-suite.sh --min-tests 101 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-07.xml" scripts/tests/test_ff_push.py
-          bash scripts/ci/run-suite.sh --min-tests 90 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-08.xml" scripts/tests/test_reviewed_head.py
-          bash scripts/ci/run-suite.sh --min-tests 29 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-09.xml" scripts/tests/test_mk_builder_brief.py
-          bash scripts/ci/run-suite.sh --min-tests 52 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-10.xml" scripts/tests/test_review_migration.py
-          bash scripts/ci/run-suite.sh --min-tests 30 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-11.xml" scripts/tests/test_waste_audit.py
-          bash scripts/ci/run-suite.sh --min-tests 25 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-12.xml" scripts/tests/test_hardening_debt.py
+          bash scripts/ci/run-suite.sh --min-tests 99 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-08.xml" scripts/tests/test_reviewed_head.py
+          bash scripts/ci/run-suite.sh --min-tests 239 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-09.xml" scripts/tests/test_mk_builder_brief.py
+          bash scripts/ci/run-suite.sh --min-tests 145 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-10.xml" scripts/tests/test_review_migration.py
+          bash scripts/ci/run-suite.sh --min-tests 57 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-11.xml" scripts/tests/test_waste_audit.py
+          bash scripts/ci/run-suite.sh --min-tests 127 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-12.xml" scripts/tests/test_hardening_debt.py
       - name: Shell recorder
         # Runs one shell suite and writes its report from that suite's own exit code.
         run: |
@@ -167,15 +167,16 @@ jobs:
           bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-worktree-census.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-worktree-census.sh
           bash "$RUNNER_TEMP/rec.sh" test-mcp-json-rail.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash test-mcp-json-rail.sh
       - name: Dispatch, trains and ledger
+        # One worker per core of the runner.
         run: |
-          bash scripts/ci/run-suite.sh --min-tests 2 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-13.xml" scripts/tests/test_model_selection_dispatchers.py
-          bash scripts/ci/run-suite.sh --min-tests 428 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-14.xml" scripts/tests/test_train_pr.py
-          bash scripts/ci/run-suite.sh --min-tests 229 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-15.xml" scripts/tests/test_train_reader.py
-          bash scripts/ci/run-suite.sh --min-tests 12 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-16.xml" scripts/tests/test_ledger_drift.py
-          bash scripts/ci/run-suite.sh --min-tests 743 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-17.xml" scripts/tests/test_row_item.py
-          bash scripts/ci/run-suite.sh --min-tests 15 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-18.xml" scripts/tests/test_apply_reviewed_patch.py
-          python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-19.xml" scripts/lanes/tests/test_spawn_ledger_loop.py
-          python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-20.xml" scripts/tests/test_review_gate_loader.py
+          bash scripts/ci/run-suite.sh --min-tests 2 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 4 --junitxml="$RUNNER_TEMP/evidence/loop-state-13.xml" scripts/tests/test_model_selection_dispatchers.py
+          bash scripts/ci/run-suite.sh --min-tests 428 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 4 --junitxml="$RUNNER_TEMP/evidence/loop-state-14.xml" scripts/tests/test_train_pr.py
+          bash scripts/ci/run-suite.sh --min-tests 229 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 4 --junitxml="$RUNNER_TEMP/evidence/loop-state-15.xml" scripts/tests/test_train_reader.py
+          bash scripts/ci/run-suite.sh --min-tests 12 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 4 --junitxml="$RUNNER_TEMP/evidence/loop-state-16.xml" scripts/tests/test_ledger_drift.py
+          bash scripts/ci/run-suite.sh --min-tests 743 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 4 --junitxml="$RUNNER_TEMP/evidence/loop-state-17.xml" scripts/tests/test_row_item.py
+          bash scripts/ci/run-suite.sh --min-tests 15 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 4 --junitxml="$RUNNER_TEMP/evidence/loop-state-18.xml" scripts/tests/test_apply_reviewed_patch.py
+          bash scripts/ci/run-suite.sh --min-tests 2 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 4 --junitxml="$RUNNER_TEMP/evidence/loop-state-19.xml" scripts/lanes/tests/test_spawn_ledger_loop.py
+          bash scripts/ci/run-suite.sh --min-tests 113 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 4 --junitxml="$RUNNER_TEMP/evidence/loop-state-20.xml" scripts/tests/test_review_gate_loader.py
       - name: Work loop
         run: >-
           python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-21.xml"
@@ -309,7 +310,7 @@ jobs:
         run: bash "$RUNNER_TEMP/rec.sh" launchd-kit/test-elect.sh -- bash scripts/ci/run-suite.sh --marker 'ALL SMOKE TESTS PASSED' -- bash launchd-kit/test-elect.sh
       - name: Shared library
         run: >-
-          python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-02.xml"
+          bash scripts/ci/run-suite.sh --min-tests 1653 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-02.xml"
           skills/_lib/tests/test_asks_body_held_elections.py
           skills/_lib/tests/test_contract_grammar.py
           skills/_lib/tests/test_import_loop_writer_identity.py
@@ -342,7 +343,7 @@ jobs:
           skills/_lib/tests/test_terminal_markers.py
       - name: Orchestrate
         run: >-
-          python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-03.xml"
+          bash scripts/ci/run-suite.sh --min-tests 3843 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-03.xml"
           skills/orchestrate/tests/test_brief_invariants.py
           skills/orchestrate/tests/test_builder_confinement_contract.py
           skills/orchestrate/tests/test_builder_return_check.py
@@ -391,10 +392,10 @@ jobs:
           skills/orchestrate/tests/test_sot_rows_cross_consumer.py
           skills/orchestrate/tests/test_watched_seat_successor_rule.py
       - name: Orchestrate core
-        run: python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-04.xml" skills/orchestrate/core/tests/test_contract.py
+        run: bash scripts/ci/run-suite.sh --min-tests 23 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-04.xml" skills/orchestrate/core/tests/test_contract.py
       - name: Chart wave
         run: >-
-          python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-05.xml"
+          bash scripts/ci/run-suite.sh --min-tests 83 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-05.xml"
           skills/chart-wave/tests/test_chart_brief_template.py
           skills/chart-wave/tests/test_chart_wave_harness_root_resolution.py
           skills/chart-wave/tests/test_kickoff_read_budget.py
@@ -405,19 +406,19 @@ jobs:
           skills/chart-wave/tests/test_skill_chapter_parity.py
       - name: Launch seat
         run: >-
-          python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-06.xml"
+          bash scripts/ci/run-suite.sh --min-tests 283 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-06.xml"
           skills/launch-seat/tests/test_burn_directive.py
           skills/launch-seat/tests/test_design_trigger_registration.py
           skills/launch-seat/tests/test_skill_size.py
           skills/launch-seat/tests/test_launch_rows.py
       - name: Seat retro
         run: >-
-          python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-07.xml"
+          bash scripts/ci/run-suite.sh --min-tests 19 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-07.xml"
           skills/seat-retro/tests/test_card_rubric.py
           skills/seat-retro/tests/test_seat_retro_harness_root_resolution.py
       - name: Session handoff
         run: >-
-          python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-08.xml"
+          bash scripts/ci/run-suite.sh --min-tests 2636 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-08.xml"
           skills/session-handoff/tests/test_calibration_line_rail.py
           skills/session-handoff/tests/test_candidates_from_stamp.py
           skills/session-handoff/tests/test_ci_wall.py
@@ -470,6 +471,8 @@ jobs:
           skills/session-handoff/tests/test_sot_section_reads.py
           skills/session-handoff/tests/test_trust_standards_resolution.py
           skills/session-handoff/tests/test_waste_block.py
+      - name: Recall index
+        run: bash scripts/ci/run-suite.sh --min-tests 193 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-09.xml" skills/_lib/recall/tests
       - name: Evidence identity and disclosure check
         id: evidence
         if: ${{ !cancelled() }}
@@ -589,6 +592,8 @@ jobs:
           bash "$RUNNER_TEMP/rec.sh" test-watcher-process-matches.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash test-watcher-process-matches.sh
           bash "$RUNNER_TEMP/rec.sh" test-quote-word.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash test-quote-word.sh
           bash "$RUNNER_TEMP/rec.sh" skills/launch-seat/tests/launch-rows-cases.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash skills/launch-seat/tests/launch-rows-cases.sh
+      - name: Recall index
+        run: bash scripts/ci/run-suite.sh --min-tests 193 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/seats-nested-01.xml" skills/_lib/recall/tests
       - name: Evidence identity and disclosure check
         id: evidence
         if: ${{ !cancelled() }}

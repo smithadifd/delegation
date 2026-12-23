@@ -1130,13 +1130,14 @@ def test_ci_receipt_candidate_on_a_moved_head_restarts_the_ci_wait(tmp_path: Pat
     assert proc.stdout.strip() == "#1020 64485bc2 CI terminal: ci=3002 success"
 
 
-def test_ci_handback_candidate_on_a_moved_head_restarts_the_ci_wait(tmp_path: Path) -> None:
+def test_ci_handback_candidate_on_a_moved_head_restarts_the_ci_wait(tmp_path: Path, tmp_path_factory) -> None:
     """With --ci, the hand-back candidate's head re-read that sees a new head
     restarts the CI wait on it, and the hand-back still wakes."""
     bin_dir = tmp_path / "bin"
     resp_file = tmp_path / "gh_responses.json"
     state_file = tmp_path / "state.txt"
-    handback_file = tmp_path / "handback.md"
+    # A short folder: the printed line, cut at 200 characters, names this file.
+    handback_file = tmp_path_factory.mktemp("h") / "handback.md"
     handback_file.write_text("DONE 2c81f2a72511c3f5bb5ecc975e62368acf77ec32\nSummary of changes", encoding="utf-8")
     responses = _moving_head_responses([_workflow_run(3101)], [_workflow_run(3102)])
     resp_file.write_text(json.dumps(responses), encoding="utf-8")

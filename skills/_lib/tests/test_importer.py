@@ -28,7 +28,7 @@ from ledger_import.importer import (
 )
 from ledger.store import open_ledger
 from ledger.verbs import EXIT_USAGE, discover_verbs
-from test_roadmap_import import PARSER
+from roadmap_import_helpers import PARSER
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "ledger_import" / "importer"
 

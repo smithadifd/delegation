@@ -15,6 +15,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -154,6 +155,83 @@ def attach(fixture: DirectorFixture, scratch_dir: Path, *flags: str) -> subproce
         timeout=30,
         check=False,
     )
+
+
+WAIT_REPLY = ROOT / "scripts" / "wait-reply.py"
+# Runs wait-reply.py in an interpreter whose select module has no kqueue, as on Linux.
+WITHOUT_KQUEUE = """
+import runpy, select, sys
+if hasattr(select, "kqueue"):
+    del select.kqueue
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+# The same, on a made-up clock: only a sleep moves the time, and one that takes
+# it to ARRIVES puts the awaited file there. A sleep past the deadline fails.
+ON_A_MADE_UP_CLOCK = """
+import os, pathlib, sys, time
+now, arrives, deadline = [0.0], float(os.environ["ARRIVES"]), float(os.environ["WAIT_REPLY_TIMEOUT_SECONDS"])
+def sleep(seconds):
+    assert 0 < seconds <= 1, f"slept {seconds}"
+    now[0] += seconds
+    assert now[0] <= deadline, "slept past the deadline"
+    if now[0] >= arrives:
+        pathlib.Path(sys.argv[1], "done.txt").touch()
+time.monotonic, time.sleep = lambda: now[0], sleep
+""" + WITHOUT_KQUEUE
+
+
+@pytest.fixture(params=["as-is", "without-kqueue"])
+def waiter(request):
+    """Starts wait-reply.py as this machine runs it, and with kqueue taken away."""
+    started = []
+
+    def start(folder: Path, seconds: int, *names: str) -> subprocess.Popen[str]:
+        prefix = [] if request.param == "as-is" else ["-c", WITHOUT_KQUEUE]
+        started.append(subprocess.Popen(
+            [sys.executable, *prefix, str(WAIT_REPLY), str(folder), *names],
+            env={**os.environ, "WAIT_REPLY_TIMEOUT_SECONDS": str(seconds)},
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        ))
+        return started[-1]
+
+    yield start
+    for process in started:
+        process.kill()
+        process.wait()
+
+
+def test_wait_reply_prints_a_file_that_arrives(waiter, tmp_path: Path) -> None:
+    process = waiter(tmp_path, 120, "done.txt", "ask-1.md")
+    time.sleep(1)
+    assert process.poll() is None, process.communicate()
+    (tmp_path / "ask-1.md").write_text("a question\n", encoding="utf-8")
+    # Far from the deadline: the wait notices the file, it does not sleep it out.
+    out, err = process.communicate(timeout=30)
+    assert (process.returncode, out, err) == (0, "ask-1.md\n", "")
+
+
+def test_wait_reply_gives_up_at_its_deadline(waiter, tmp_path: Path) -> None:
+    started = time.monotonic()
+    process = waiter(tmp_path, 1, "done.txt")
+    out, err = process.communicate(timeout=30)
+    assert (process.returncode, out, err) == (1, "", "")
+    assert time.monotonic() - started >= 1
+
+
+@pytest.mark.parametrize("arrives, answer", [("9.9", (0, "done.txt\n", "")), ("10", (0, "done.txt\n", "")),
+                                             ("11", (1, "", ""))],
+                         ids=["in-the-last-interval", "at-the-deadline", "never"])
+def test_wait_reply_without_kqueue_looks_once_more_at_the_deadline(
+    tmp_path: Path, arrives: str, answer: tuple[int, str, str]
+) -> None:
+    result = subprocess.run(
+        [sys.executable, "-c", ON_A_MADE_UP_CLOCK,
+         str(WAIT_REPLY), str(tmp_path), "done.txt"],
+        env={**os.environ, "WAIT_REPLY_TIMEOUT_SECONDS": "10", "ARRIVES": arrives},
+        text=True, capture_output=True, timeout=30, check=False,
+    )
+    assert (result.returncode, result.stdout, result.stderr) == answer
 
 
 def documented_attach_command() -> str:

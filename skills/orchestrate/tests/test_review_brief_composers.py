@@ -371,13 +371,34 @@ def test_every_composer_is_valid_bash_and_carries_the_review_contract() -> None:
         assert not re.search(r"head\s+-[0-9]+.*(?:claims|body)|(?:claims|body).*head\s+-[0-9]+", source)
 
 
+def test_every_composer_parses_under_the_system_bash() -> None:
+    # macOS ships bash 3.2 as /bin/bash. It reads a quote inside a here-document
+    # in $( ... ) as opening a string, which a newer bash on PATH does not.
+    scripts = sorted(COMPOSERS.glob("*.sh"))
+    assert set(SCRIPTS) <= set(scripts), scripts
+    for script in scripts:
+        parsed = subprocess.run(["/bin/bash", "-n", script], text=True, capture_output=True)
+        assert parsed.returncode == 0, parsed.stderr
+
+
+# A directory recipe that leaves files out with --ignore=, as a workflow writes one.
+MADE_UP_SUITE_RUN = (
+    "python -m pytest skills/orchestrate/tests --ignore=skills/orchestrate/tests/test_made_up.py -q"
+)
+
+
 @pytest.mark.parametrize("script", SCRIPTS, ids=lambda script: script.name)
 def test_composer_emits_complete_claims_mutation_and_exact_ci_rules(
-    script: Path, stubbed_gh: dict[str, str], tmp_path: Path
+    script: Path, stubbed_gh: dict[str, str], isolated_delta_repo: Path, tmp_path: Path
 ) -> None:
+    workflows = isolated_delta_repo / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    (workflows / "suite.yml").write_text(
+        f"jobs:\n  suite:\n    steps:\n      - name: suite\n        run: {MADE_UP_SUITE_RUN}\n"
+    )
     result = subprocess.run(
         _argv(script, "DC5", "example/toolkit", "451", "2", scratch=tmp_path),
-        cwd=ROOT,
+        cwd=isolated_delta_repo,
         env=stubbed_gh,
         text=True,
         capture_output=True,
@@ -396,20 +417,7 @@ def test_composer_emits_complete_claims_mutation_and_exact_ci_rules(
         in result.stdout
     )
     assert "workflow's EXACT test command" in result.stdout
-    # The orchestrate suite's command as skills-ci.yml writes it today: the
-    # one pytest run line on skills/orchestrate/tests, a directory recipe
-    # that leaves out the vendored files with --ignore=.
-    workflow = (ROOT / ".github" / "workflows" / "skills-ci.yml").read_text()
-    orchestrate_runs = []
-    for line in workflow.splitlines():
-        command = line.strip().removeprefix("run:").strip()
-        words = command.split()
-        if (words[:3] in (["python", "-m", "pytest"], ["python3", "-m", "pytest"])
-                and "skills/orchestrate/tests" in words):
-            orchestrate_runs.append(command)
-    assert len(orchestrate_runs) == 1, orchestrate_runs
-    assert any(word.startswith("--ignore=") for word in orchestrate_runs[0].split()), orchestrate_runs
-    assert orchestrate_runs[0] in result.stdout
+    assert MADE_UP_SUITE_RUN in result.stdout
     assert "</dev/null` only to a command that does not consume piped stdin" in result.stdout
     assert "ps`/`pgrep` may be unavailable" in result.stdout
     assert "grep the complete" in result.stdout
@@ -482,13 +490,13 @@ def test_composer_emits_the_runner_parity_rule_from_its_own_text(
 
 @pytest.mark.parametrize("script", SCRIPTS, ids=lambda script: script.name)
 def test_composer_asks_for_the_interval_record_as_the_last_line(
-    script: Path, stubbed_gh: dict[str, str], tmp_path: Path
+    script: Path, stubbed_gh: dict[str, str], isolated_delta_repo: Path, tmp_path: Path
 ) -> None:
     # The pinned review adapter refuses a return whose last non-blank line is
     # not its INTERVAL record, so the brief's Return section ends asking for it.
     result = subprocess.run(
         _argv(script, "DC5", "example/toolkit", "451", "2", scratch=tmp_path),
-        cwd=ROOT,
+        cwd=_composer_cwd(script, isolated_delta_repo),
         env=stubbed_gh,
         text=True,
         capture_output=True,
@@ -1091,11 +1099,12 @@ def test_non_guard_review_brief_omits_matrix(
 
 def test_delta_composer_inlines_prior_findings_and_delta(
     stubbed_gh: dict[str, str],
+    isolated_delta_repo: Path,
     tmp_path: Path,
 ) -> None:
     result = subprocess.run(
         _argv(SCRIPTS[2], "DC5", "example/toolkit", "451", "2", scratch=tmp_path),
-        cwd=ROOT,
+        cwd=isolated_delta_repo,
         env=stubbed_gh,
         text=True,
         capture_output=True,
@@ -1105,6 +1114,7 @@ def test_delta_composer_inlines_prior_findings_and_delta(
     assert "FIX-1: The original implementation skipped the workflow command." in result.stdout
     assert "## Delta diff — complete (HEAD^..HEAD)" in result.stdout
     assert "diff --git" in result.stdout
+    assert f"+{ISOLATED_DELTA_SENTINEL}" in result.stdout
 
 
 def test_delta_composer_uses_pull_request_base_for_stacked_branch(

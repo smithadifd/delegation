@@ -1,0 +1,12 @@
+# Fixture pattern list in the shared public-optics format, for the
+# check-pr-optics tests only. It is not the real list and names no real data
+# beyond the placeholder owner name the fixtures use.
+# scope	category	flags	regex	hint
+pr	quote	-	(^|[^A-Za-z0-9_])Alice[ ,:]+(said|wrote|asked)?[ ,:]*["“][^"”]+["”]	paraphrase the decision; the owner may be named but not quoted
+pr	internals	-	(^|[^A-Za-z0-9_])DIRECTOR-[0-9]+	drop the coordinator id
+both	path	-	/(Users|home)/[A-Za-z0-9._-]+/	use a repository-relative path
+pr	host	i	(^|[^A-Za-z0-9_])examplebox([^A-Za-z0-9_]|$)	say "the file server"
+pr	personal	i	(^|[^A-Za-z0-9_])bought the [A-Za-z]+ plan	leave purchases out of PR text
+pr	vocabulary	i	(^|[^A-Za-z0-9_])seat director([^A-Za-z0-9_]|$)	say "the maintainer"
+pr	model	-	(^|[^A-Za-z0-9_])Sol([^A-Za-z0-9_]|$)	name the model by its public id
+files	host	i	(^|[^A-Za-z0-9_])plain-text-only([^A-Za-z0-9_]|$)	-

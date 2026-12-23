@@ -711,6 +711,7 @@
   },
   "allow": [
     {"from": "scripts/ci/suite-inventory.txt", "to": "integrations/second-family", "reason": "The CI inventory registers the adapter-owned identity tests in the portable job; it does not load adapter data.", "follow_up": "Remove when the legacy layer scan distinguishes CI inventory paths from executable dependencies."},
+    {"from": "scripts/tests/test_roll_post_fix_adapter_toolkit.py", "to": "integrations/second-family", "reason": "It holds the shipped adapter's own delta-check defaults, and stays in this repository.", "follow_up": "Remove it if the adapter's defaults move to the adapter's own tests."},
     {"from": "scripts/tests/test-roll-post-fix.sh", "to": "integrations/second-family", "reason": "Delta-check parity pins a temporary declaration over byte copies of the shipped adapter.", "follow_up": "Keep this allowance confined to the post-fix engine fixture."},
     {
       "from": "launchd-kit/test-continuation.py",
@@ -747,18 +748,6 @@
       "to": "jobs/dependabot-sweep",
       "reason": "The recipe validator tests read the first real recipe and its layer entry as fixtures.",
       "follow_up": "Replace with a synthetic fixture job if the real recipe moves."
-    },
-    {
-      "from": "scripts/ledger",
-      "to": "integrations/roadmap-to-notion",
-      "reason": "The ledger command supplies the established roadmap parser to the importer for this transitional markdown bridge.",
-      "follow_up": "Move roadmap parsing into a shared layer-2 module when another consumer needs it."
-    },
-    {
-      "from": "skills/_lib/tests/test_roadmap_import.py",
-      "to": "integrations/roadmap-to-notion",
-      "reason": "The importer test supplies the established roadmap parser the way the ledger command does.",
-      "follow_up": "Move roadmap parsing into a shared layer-2 module when another consumer needs it."
     },
     {
       "from": "launchd-kit/docs/notion-webhook.md",
@@ -1222,6 +1211,7 @@
     "scripts/tests/test_claimed_commit_check.py": "lanes",
     "scripts/tests/test_claude_lane.py": "lanes",
     "scripts/tests/test_claude_launch_spec.py": "seats",
+    "scripts/tests/test_elect_notifier_toolkit.py": "seats",
     "scripts/tests/test_director_tools.py": "seats",
     "scripts/tests/test_ff_push.py": "loop",
     "scripts/tests/test_hardening_debt.py": "loop",
@@ -1256,6 +1246,8 @@
     "scripts/tests/test_loop_adapter.py": "loop",
     "scripts/tests/test_loop_adapter_close.py": "loop",
     "scripts/tests/test_merge_pr.py": "loop",
+    "scripts/tests/test_merge_pr_toolkit.py": "loop",
+    "scripts/tests/test_roll_post_fix_adapter_toolkit.py": "loop",
     "scripts/tests/test_mk_builder_brief.py": "loop",
     "scripts/tests/test_model_selection.py": "lanes",
     "scripts/tests/test_model_selection_dispatchers.py": "loop",
@@ -1275,6 +1267,7 @@
     "scripts/tests/test_reviewed_head.py": "loop",
     "scripts/tests/test_roadmap_status_probe.py": "loop",
     "scripts/tests/test_roll_land_post_ready.py": "loop",
+    "scripts/tests/test_roll_land_post_ready_toolkit.py": "loop",
     "scripts/tests/test_row_item.py": "loop",
     "scripts/tests/test_row_phase_scripts.py": "loop",
     "scripts/tests/test_sandbox_envelope_inner_codex.py": "adapters",
@@ -1289,6 +1282,7 @@
     "scripts/tests/test_wait_pr.py": "loop",
     "scripts/tests/test_waste_audit.py": "loop",
     "scripts/tests/test_watch_pane_prompt.py": "seats",
+    "scripts/tests/test_watch_pane_prompt_toolkit.py": "seats",
     "scripts/tests/test_worktree_sweep.py": "seats",
     "scripts/tests/test_worktree_sweep_toolkit.py": "seats",
     "scripts/ticket_source.py": "loop",
@@ -1360,6 +1354,7 @@
     "skills/_lib/tests/test_zero_behaviour_change.py": "plumbing",
     "skills/chart-wave": "loop",
     "skills/chart-wave/config.json": "adapters",
+    "skills/chart-wave/sot-caller-allowlist.txt": "jobs",
     "skills/chart-wave/tests/fixtures/doneness_tickets.json": "jobs",
     "skills/chart-wave/tests/fixtures/quick_ticket.json": "jobs",
     "skills/chart-wave/tests/fixtures/ready_tickets.json": "jobs",

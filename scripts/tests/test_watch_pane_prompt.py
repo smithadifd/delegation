@@ -1977,49 +1977,6 @@ def test_blocked_scan_writes_pane_episodes_log_and_leaves_owed_log_alone(
         assert owed_log(tmp_path).read_bytes() == DENIAL, "the blocked scan changed owed.log"
 
 
-@pytest.mark.parametrize("denials", ["absent", "one-denial"])
-def test_owed_flush_neither_counts_nor_rotates_pane_episodes(tmp_path: Path, denials: str) -> None:
-    (tmp_path / "scratch").mkdir()
-    if denials == "one-denial":
-        owed_log(tmp_path).write_bytes(DENIAL)
-    assert run_tick(tmp_path, "permission-3m41.txt").returncode == 0
-
-    flush_calls = tmp_path / "flush-notifier.argv"
-    flush_notifier = tmp_path / "flush-notifier"
-    flush_notifier.write_text(
-        "#!/usr/bin/env bash\nprintf '%s\\n' \"$@\" >>\"$FLUSH_CALLS\"\ncat >/dev/null\n",
-        encoding="utf-8",
-    )
-    flush_notifier.chmod(0o755)
-    env = os.environ.copy()
-    env.update(OWED_FLUSH_NOTIFIER=str(flush_notifier), FLUSH_CALLS=str(flush_calls))
-    flushed = subprocess.run(
-        [str(ROOT / "launchd-kit" / "owed-flush.sh"), str(tmp_path / "scratch")],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert flushed.returncode == 0, flushed.stderr
-
-    calls = flush_calls.read_text(encoding="utf-8").splitlines() if flush_calls.exists() else []
-    if denials == "absent":
-        assert calls == [], f"the denial flusher counted pane records as denials: {calls}"
-    else:
-        assert calls[:1] == ["1 actions denied while unattended"], (
-            f"the denial flusher did not count only the real denial: {calls}"
-        )
-    assert pane_events(tmp_path) == ["pane_blocked"], "the denial flusher moved the pane episode away"
-
-    assert run_tick(tmp_path, "permission-3m41.txt").returncode == 0
-    assert pane_events(tmp_path) == ["pane_blocked"], "the poll after the flush wrote a second pane_blocked"
-    assert not owed_log(tmp_path).exists() or b"\tpane_" not in owed_log(tmp_path).read_bytes(), (
-        "the poll after the flush wrote a second pane_blocked to owed.log"
-    )
-    assert len(ask_files(tmp_path)) == 1
-    assert notification_count(tmp_path) == 1
-
-
 def lineage(tmp_path: Path, *, ledger_fields: int = 12) -> Path:
     lifecycle_root = tmp_path / "launch"
     add_launch(

@@ -71,7 +71,7 @@ jobs:
   scripts-tests:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -91,7 +91,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest pyyaml
+        run: python3 -m pip install pytest pytest-xdist pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -103,7 +103,10 @@ jobs:
         run: if [ "$RUNNER_OS" = macOS ]; then brew install coreutils; fi
       - name: Test
         # The file left out on Linux needs a file system that folds case; the macOS leg runs it.
-        run: bash scripts/ci/min-tests.sh --pytest 1285 -- python3 -m pytest -q -p no:cacheprovider scripts/tests --ignore=scripts/tests/test_lane_launch_work_kind.py $([ "$RUNNER_OS" = Linux ] && echo --ignore=scripts/tests/test_receipt_store_aliases_macos.py) --junitxml="$RUNNER_TEMP/evidence/scripts-tests-01.xml"
+        # scripts/tests/test_review_records.py is here for the helpers other suites
+        # import; its own cases' home: the toolkit until the review runner moves.
+        # One worker per core of each runner: Linux 4, macOS 3.
+        run: bash scripts/ci/min-tests.sh --pytest 10122 -- python3 -m pytest -q -p no:cacheprovider scripts/tests --ignore=scripts/tests/test_lane_launch_work_kind.py --ignore=scripts/tests/test_review_records.py $([ "$RUNNER_OS" = Linux ] && echo --ignore=scripts/tests/test_receipt_store_aliases_macos.py) -n $([ "$RUNNER_OS" = Linux ] && echo 4 || echo 3) --junitxml="$RUNNER_TEMP/evidence/scripts-tests-01.xml"
       - name: Evidence identity and disclosure check
         id: evidence
         if: ${{ !cancelled() }}
@@ -200,7 +203,7 @@ jobs:
   lib-tests:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -220,7 +223,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest pyyaml
+        run: python3 -m pip install pytest pytest-timeout pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -228,11 +231,11 @@ jobs:
       - name: Sandbox CLI
         run: npm install --global @openai/codex
       - name: Test
-        run: bash scripts/ci/min-tests.sh --pytest 843 -- python3 -m pytest -q -p no:cacheprovider skills/_lib/tests
+        run: bash scripts/ci/min-tests.sh --pytest 2713 -- python3 -m pytest -q -p no:cacheprovider skills/_lib/tests
   orchestrate-tests:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -260,7 +263,7 @@ jobs:
       - name: Sandbox CLI
         run: npm install --global @openai/codex
       - name: Test
-        run: bash scripts/ci/min-tests.sh --pytest 997 -- python3 -m pytest -q -p no:cacheprovider skills/orchestrate/tests
+        run: bash scripts/ci/min-tests.sh --pytest 4841 -- python3 -m pytest -q -p no:cacheprovider skills/orchestrate/tests
   launch-suite:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}

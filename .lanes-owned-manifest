@@ -1,3 +1,6 @@
+.github/scripts/check_agent_frontmatter.py
+.github/scripts/check_effort_pins.py
+.github/scripts/check_skill_descriptions.py
 .github/skills-suite-inventory.txt
 .github/workflows/ci.yml
 .github/workflows/commit-identity.yml
@@ -13,6 +16,7 @@ LICENSE
 README.md
 SECURITY.md
 VENDORING.md
+agents/contract-lint.md
 conftest.py
 core-vendor.pin
 guard-path-examples.d/.keep
@@ -70,7 +74,9 @@ scripts/ci/main_tree_proof.py
 scripts/ci/min-tests.sh
 scripts/ci/part-suite-state.json
 scripts/ci/pytest_shard.py
+scripts/ci/pytest_timeout_cap.py
 scripts/ci/run-suite.sh
+scripts/ci/size-pins.tsv
 scripts/ci/suite-inventory.txt
 scripts/ci/suite_exemptions.py
 scripts/ci_wait.py
@@ -112,6 +118,7 @@ scripts/launch-seat.sh
 scripts/ledger
 scripts/ledger-drift.py
 scripts/ledger-triage.py
+scripts/lib/bounded-run.py
 scripts/lib/claimed-commit-check.sh
 scripts/lib/detach-session.sh
 scripts/lib/lane-done.sh
@@ -272,6 +279,7 @@ scripts/tests/fixtures/posture-probe/work-like/home/.omp/agent/rules/harness-wor
 scripts/tests/fixtures/posture-probe/work-like/home/.omp/agent/rules/harness.md
 scripts/tests/fixtures/posture-probe/work-like/project/.claude/settings.json
 scripts/tests/fixtures/posture-probe/work-like/project/.claude/settings.local.json
+scripts/tests/fixtures/public-optics/patterns.tsv
 scripts/tests/fixtures/review-adapter-pinned/PIN_SHA
 scripts/tests/fixtures/review-adapter-pinned/agents/reviewer.md
 scripts/tests/fixtures/review-adapter-pinned/skills/review/findings.schema.json
@@ -439,6 +447,7 @@ skills/_lib/review_gate/settlement.py
 skills/_lib/review_gate/store.py
 skills/_lib/review_gate/workflows.py
 skills/_lib/review_gate_loader.py
+skills/_lib/roadmap_parser.py
 skills/_lib/skills_upstream.py
 skills/_lib/sot_events/__init__.py
 skills/_lib/sot_events/importer.py
@@ -546,6 +555,7 @@ skills/_lib/tests/fixtures/sot_events/valid/sot-archive-pointer.json
 skills/_lib/tests/fixtures/sot_events/valid/sot-prose-span.json
 skills/_lib/tests/fixtures/terminal_markers_parity.json
 skills/_lib/tests/origin_person.txt
+skills/_lib/tests/roadmap_import_helpers.py
 skills/_lib/tests/test_asks_body_held_elections.py
 skills/_lib/tests/test_contract_grammar.py
 skills/_lib/tests/test_import_loop_writer_identity.py
@@ -611,6 +621,7 @@ skills/chart-wave/references/90-when-to-run-and-model-selection.md
 skills/chart-wave/references/91-safety-rails.md
 skills/chart-wave/references/92-gotchas.md
 skills/chart-wave/references/93-files.md
+skills/chart-wave/sot-caller-allowlist.txt
 skills/chart-wave/tests/conftest.py
 skills/chart-wave/tests/fixtures/queue_no_slice.md
 skills/chart-wave/tests/fixtures/queue_size_l.md

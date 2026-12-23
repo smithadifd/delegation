@@ -9141,36 +9141,6 @@ def test_unrelated_update_condition_e_requires_the_skills_admission_job(rig, run
     assert result.stdout.splitlines()[0] == f"unrelated_update_refused: e {reason}"
 
 
-def test_required_jobs_come_from_the_runners_definition(reader):
-    """The reader's required set for this repository's CI is the set the review
-    runner waits for: one definition, read by both."""
-    checker_path = ROOT / "scripts" / "ci" / "check-suite-inventory.py"
-    spec = importlib.util.spec_from_file_location("cr14_checker", checker_path)
-    checker = importlib.util.module_from_spec(spec)
-    sys.path.insert(0, str(checker_path.parent))
-    try:
-        spec.loader.exec_module(checker)
-    finally:
-        sys.path.remove(str(checker_path.parent))
-    for workflow, workflow_path in reader.LONG_SUITE_WORKFLOWS:
-        names = reader.long_suite_required_jobs(
-            checker,
-            (ROOT / reader.LONG_SUITE_INVENTORIES[workflow]).read_text(encoding="utf-8"),
-            (ROOT / workflow_path).read_text(encoding="utf-8"),
-        )
-        assert names, workflow
-    review_text = (ROOT / "scripts" / "review").read_text(encoding="utf-8")
-    assert "LONG_SUITE_WORKFLOWS = (" not in review_text
-    assert "reader.long_suite_required_jobs(" in review_text
-    # The Skills CI admission job and step: one definition, present in the workflow.
-    job, step = reader.LONG_SUITE_ADMISSION["Skills CI"]
-    assert job not in review_text and step not in review_text
-    assert "reader.LONG_SUITE_ADMISSION" in review_text
-    skills_workflow = (ROOT / dict(reader.LONG_SUITE_WORKFLOWS)["Skills CI"]).read_text(encoding="utf-8")
-    assert f"    name: {job}\n" in skills_workflow
-    assert f'      - name: "{step}"\n' in skills_workflow
-
-
 def unrelated_without_ci(rig, repo, approved, head):
     """review_receipts.py unrelated --without-ci, as scripts/review runs it, with no CI run on the head."""
     rig.set_pr(head=head, base_oid=repo_git(repo, "rev-parse", "main"))
@@ -11863,25 +11833,6 @@ def test_items_do_not_link_an_item_that_was_already_closed(rig):
 
 
 # (f) Without --items, a confirmed merge prints one omission finding, last.
-
-
-# A closed stderr (a reader that went away) cannot end the run after the merge:
-# the omission line, like the --items lines, ignores SIGPIPE.
-@pytest.mark.parametrize("items", ["A"])
-def test_a_closed_stderr_after_the_merge_still_exits_0(rig, items):
-    stub_entry(rig)
-    row_item_stub(rig)
-    argv, env = rig.command(items=items)
-    read_end, write_end = os.pipe()
-    os.close(read_end)
-    try:
-        result = subprocess.run(argv, env=env, stdout=subprocess.PIPE, stderr=write_end, text=True,
-                                cwd=rig.dir, timeout=120)
-    finally:
-        os.close(write_end)
-    assert result.returncode == 0, result.returncode
-    assert result.stdout.splitlines() == [DIGEST]
-    assert row_item_calls(rig) == expected_calls("A")
 
 
 # (g) A ^C to the run's process group during the write: the helper is in its
@@ -17756,15 +17707,6 @@ def test_decisions_v2_capture_cap(decisions_module, tmp_path, monkeypatch, capsy
     else:
         assert [row["kind"] for row in rows] == ["observe", "confirm"]
         assert base64.b64decode(rows[0]["reads"][0]["stdout_b64"]) == payload
-    spec = importlib.util.spec_from_file_location("cap_shadow", SCRIPT.parent / "merge_pr_shadow.py")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    assert module.main(["decisions"]) == (1 if size > 131072 else 0)
-    assert capsys.readouterr().out == (
-        "decisions-soak: 0 consecutive agreeing, 0 disagree, 1 error, 0 unconfirmed, newest=none\n"
-        if size > 131072 else
-        f"decisions-soak: 1 consecutive agreeing, 0 disagree, 0 error, 0 unconfirmed, newest={rows[1]['time']}\n")
 
 
 @pytest.mark.parametrize("case", ["partial", "zero", "error", "torn", "modes", "fifo", "flags"])

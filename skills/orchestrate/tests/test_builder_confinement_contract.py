@@ -9,7 +9,6 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[3]
-BUILDER = ROOT / "agents" / "builder.md"
 SKILL = ROOT / "skills" / "orchestrate" / "SKILL.md"
 FIX_BRIEF_GENERATOR = ROOT / "scripts" / "mk-fix-brief.py"
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -43,23 +42,6 @@ STASH = (
 REQUIRED_SENTENCES = (CU_HARNESS, DESTRUCTIVE_COMMANDS, SECRETS, STASH)
 
 
-def test_tests_only_pinned_bug_issue_rule_is_in_builder_and_brief_template() -> None:
-    sources = (
-        Path(os.environ.get("PINNED_BUG_BUILDER_SOURCE", BUILDER)),
-        Path(os.environ.get("PINNED_BUG_SKILL_SOURCE", SKILL)),
-    )
-    for source in sources:
-        text = " ".join(source.read_text(encoding="utf-8").split())
-        assert "For a tests-only task" in text, f"{source}: tests-only trigger missing"
-        assert "file a GitHub issue in that repository" in text, f"{source}: issue filing missing"
-        assert "expected and actual behavior" in text, f"{source}: human-facing details missing"
-        assert "Link the issue from the" in text, f"{source}: test link missing"
-        assert "`gh issue create`" in text, f"{source}: network exception missing"
-        assert "## Pending GitHub issue" in text, f"{source}: offline hand-back missing"
-        assert "issue: pending (hand-back)" in text, f"{source}: pending test link missing"
-        assert "orchestrator files that issue" in text, f"{source}: filing handoff missing"
-
-
 @pytest.mark.parametrize("options", ((), ("--unattended",)))
 def test_generated_builder_brief_carries_pinned_bug_issue_rule(
     tmp_path: Path, options: tuple[str, ...]
@@ -86,12 +68,6 @@ def test_generated_builder_brief_carries_pinned_bug_issue_rule(
 # headings delimit the intended rail sites — reversible by updating SITE_ANCHORS
 # if sections move.
 SITE_ANCHORS = {
-    BUILDER: (
-        (
-            "## Structural constraint — you work alone\n",
-            "## Duties (the builder half of the builder/reviewer split)\n",
-        ),
-    ),
     SKILL: (
         (
             "### 3. Writing briefs (the heart of the skill)\n",
@@ -173,17 +149,6 @@ def test_relocated_skill_rails_are_rejected() -> None:
         assert mutated.count(sentence) == 2
     with pytest.raises(AssertionError):
         assert_required_sentences_in_sites(mutated, SITE_ANCHORS[SKILL])
-
-
-def test_active_sources_have_canonical_rails_and_no_known_bad_phrases() -> None:
-    sources = ((BUILDER, 1), (SKILL, 2))
-
-    for path, expected_site_count in sources:
-        text = path.read_text(encoding="utf-8")
-        for sentence in REQUIRED_SENTENCES:
-            assert text.count(sentence) == expected_site_count, (path, sentence)
-        assert known_bad_phrases(text) == [], path
-        assert_required_sentences_in_sites(text, SITE_ANCHORS[path])
 
 
 def test_prose_fixtures_use_the_same_finite_denylist() -> None:

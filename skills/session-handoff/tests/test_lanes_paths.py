@@ -76,22 +76,6 @@ def test_move_window_table():
     assert kinds == {"model", "suffix"}
 
 
-def test_window_table_has_no_person_tool_hit():
-    table = "skills/_lib/model-windows.tsv"
-    # The scan only reads some parts; outside them it would report nothing.
-    assert json.loads((ROOT / "layers.json").read_text())["parts"][table] == "lanes"
-    result = subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "check-layers.py"), "--report"],
-        cwd=ROOT, text=True, capture_output=True,
-    )
-    assert result.returncode == 0, result.stderr
-    rows = [line.split("\t") for line in result.stdout.splitlines()]
-    assert ["person-tools"] in rows
-    hits = [row for row in rows
-            if row[0].startswith("person-tool") and row[1:2] == [json.dumps(table)]]
-    assert hits == []
-
-
 def test_move_model_selection():
     import meter_board as mb
     assert mb.MODEL_SELECTION_PATH == ROOT / "scripts" / "model-selection.sh"

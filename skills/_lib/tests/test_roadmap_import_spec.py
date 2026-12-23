@@ -16,8 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ledger.store import open_ledger
 from ledger.verbs.spec import set_spec
-# The established roadmap parser path, reused from the layer-allowlisted import test.
-from test_roadmap_import import PARSER, seed_legacy_ticket
+from roadmap_import_helpers import PARSER, seed_legacy_ticket
 from ledger_import.importer import (
     _block_merge_class,
     _block_size,

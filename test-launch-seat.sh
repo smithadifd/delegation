@@ -354,14 +354,31 @@ argv_line() {
   for arg in "$@"; do rendered="${rendered}"$'\t'"${arg}"; done
   printf '%s\n' "$rendered"
 }
-shell_line() {
-  local rendered="" arg quoted
+# The expected text of a printed command. Bash 3.2 escapes the bytes of a
+# non-ASCII character under %q and bash 5 does not, so such a word goes through
+# %q one ASCII byte at a time, its other bytes unchanged. This is the test's own
+# code on purpose: calling the launcher's quoting would compare it with itself.
+shell_line() (
+  LC_ALL=C
+  rendered=""
   for arg in "$@"; do
-    printf -v quoted '%q' "$arg"
+    case "$arg" in
+      *[![:ascii:]]*)
+        quoted=""
+        for ((i = 0; i < ${#arg}; i++)); do
+          byte="${arg:i:1}"
+          case "$byte" in
+            [[:ascii:]]) printf -v byte '%q' "$byte" ;;
+          esac
+          quoted="${quoted}${byte}"
+        done
+        ;;
+      *) printf -v quoted '%q' "$arg" ;;
+    esac
     rendered="${rendered}${rendered:+ }${quoted}"
   done
   printf '%s\n' "$rendered"
-}
+)
 assert_start_line() {
   local text="$1" command="$2" expected="$3" label="$4" line="" candidate
   while IFS= read -r candidate; do
@@ -381,7 +398,16 @@ reset_fakes() {
   unset CMUX_CREATE_OMP_DECOY CMUX_DECOY_TRANSCRIPT CMUX_DECOY_SESSION_ID CMUX_DECOY_CWD
 }
 
+# A failed nested pass prints why, each line marked so that none can pass for a
+# result of this run: its FAIL lines, then its last 30 lines before its RESULT.
+show_nested_failure() {
+  printf 'nested FAIL lines:\n'
+  sed -n 's/^FAIL/nested: FAIL/p' "$TMP/nested-output"
+  printf 'nested last 30 lines:\n'
+  sed '/^RESULT:/,$d' "$TMP/nested-output" | tail -n 30 | sed 's/^/nested: /'
+}
 run_nested_inherited_probe() {
+  local failures_before=$FAILURES
   rc=0
   (
     unset TEST_SCRATCH_ROOT
@@ -397,6 +423,7 @@ run_nested_inherited_probe() {
   else
     fail "inherited probe full suite runs at least 200 assertions ($nested_passes)"
   fi
+  [ "$FAILURES" -eq "$failures_before" ] || show_nested_failure
 }
 if [ "${1:-}" = --nested-probe-only ]; then
   run_nested_inherited_probe

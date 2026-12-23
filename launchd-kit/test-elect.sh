@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Offline smoke test for launchd-kit/elect.sh (DH7 serialized ping-then-Ask).
 #
-# Stubs `curl` on PATH so nothing hits the network or a real Discord. Runs
+# Stubs `curl` on PATH and the notifier behind notify-owner.sh, so nothing hits
+# the network or a real Discord. Runs
 # against a temp env file, never ~/.claude/secrets. Proves:
 #   (a) fake endpoint 204: notify completes before ask content is emitted,
 #   (b) fake endpoint 200/202/500: exact-status failure is printed first and
@@ -59,7 +60,35 @@ fail() { echo "FAIL: $1"; FAILURES=$((FAILURES + 1)); }
 FAKE_URL="https://discord.com/api/webhooks/NEEDS/ANDREW_TEST"
 ENVF="$SB/notify-owner.env"
 printf 'DISCORD_WEBHOOK_URL="%s"\n' "$FAKE_URL" > "$ENVF"
-export NOTIFY_SCRIPT="$HERE/discord-notify.sh"
+# The notifier is a stand-in too: this suite is about elect.sh and notify-owner.sh.
+cat > "$STUBS/notifier.sh" <<'EOF'
+#!/usr/bin/env bash
+# Stand-in notifier: the call notify-owner.sh makes, one curl call, one status line.
+set -uo pipefail
+CONTENT=""
+ARGS=()
+while (( $# )); do
+  case "$1" in
+    --content) CONTENT="$2"; shift 2 ;;
+    --no-mentions) shift ;;
+    *) ARGS+=("$1"); shift ;;
+  esac
+done
+PAYLOAD="$(jq -n --arg t "${ARGS[0]}" --arg d "$(cat)" --arg c "$CONTENT" \
+  '{embeds: [{title: $t, description: $d}], content: $c}')"
+REPLY_FILE="$(mktemp)"
+CODE="$(curl -sS -o "$REPLY_FILE" -w '%{http_code}' -d "$PAYLOAD" "$DISCORD_WEBHOOK_URL")"
+if [[ "$CODE" == 2* ]]; then
+  echo "discord-notify: ok ($CODE)"
+  RC=0
+else
+  { echo "discord-notify: HTTP $CODE"; cat "$REPLY_FILE"; } >&2
+  RC=1
+fi
+rm -f "$REPLY_FILE"
+exit "$RC"
+EOF
+export NOTIFY_SCRIPT="$STUBS/notifier.sh"
 export NOTIFY_OWNER_ENV_FILE="$ENVF"
 
 reset() { rm -f "$SB/curl.log" "$SB/payload.json" "$SB/order.log"; }

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Identity + duplicate-refusal tests for launchd-kit/elect.sh (DI11).
 
-Stubs curl on PATH, sandboxes HOME, and never hits a real Discord endpoint.
+Stubs curl on PATH and the notifier behind notify-owner.sh, sandboxes HOME,
+and never hits a real Discord endpoint.
 Covers: duplicate open ask, reply-present, no-match fire, legacy passthrough,
 and same-row/different-question-id (the row+id conjunction).
 """
@@ -16,7 +17,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ELECT = HERE / "elect.sh"
 NEEDS = HERE / "notify-owner.sh"
-NOTIFY = HERE / "discord-notify.sh"
 
 CURL_STUB = r"""#!/usr/bin/env bash
 echo "CURL_CALLED_WITH_ARGS: $*" >> "$CURL_LOG"
@@ -26,6 +26,33 @@ for _a in "$@"; do
   _prev="$_a"
 done
 printf '%s' "${CURL_STUB_HTTP:-204}"
+"""
+
+NOTIFIER_STUB = r"""#!/usr/bin/env bash
+# Stand-in notifier: the call notify-owner.sh makes, one curl call, one status line.
+set -uo pipefail
+CONTENT=""
+ARGS=()
+while (( $# )); do
+  case "$1" in
+    --content) CONTENT="$2"; shift 2 ;;
+    --no-mentions) shift ;;
+    *) ARGS+=("$1"); shift ;;
+  esac
+done
+PAYLOAD="$(jq -n --arg t "${ARGS[0]}" --arg d "$(cat)" --arg c "$CONTENT" \
+  '{embeds: [{title: $t, description: $d}], content: $c}')"
+REPLY_FILE="$(mktemp)"
+CODE="$(curl -sS -o "$REPLY_FILE" -w '%{http_code}' -d "$PAYLOAD" "$DISCORD_WEBHOOK_URL")"
+if [[ "$CODE" == 2* ]]; then
+  echo "discord-notify: ok ($CODE)"
+  RC=0
+else
+  { echo "discord-notify: HTTP $CODE"; cat "$REPLY_FILE"; } >&2
+  RC=1
+fi
+rm -f "$REPLY_FILE"
+exit "$RC"
 """
 
 
@@ -80,11 +107,12 @@ class ElectSandbox:
             encoding="utf-8",
         )
         stub.chmod(0o755)
+        notifier = _write(self.stubs / "notifier.sh", NOTIFIER_STUB, 0o755)
         self.env = os.environ.copy()
         self.env["HOME"] = str(self.home)
         self.env["PATH"] = str(self.stubs) + os.pathsep + self.env.get("PATH", "")
         self.env["NOTIFY_OWNER_ENV_FILE"] = str(envf)
-        self.env["NOTIFY_SCRIPT"] = str(NOTIFY)
+        self.env["NOTIFY_SCRIPT"] = str(notifier)
         self.env["OWNER_DISCORD_ID"] = "123456789012345678"
         self.env["CURL_STUB_HTTP"] = "204"
         self.env.pop("ROLL_SCRATCH", None)

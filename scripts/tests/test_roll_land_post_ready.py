@@ -5382,152 +5382,6 @@ def test_aa_the_identity_query_is_the_readers_plus_the_head_pins(tmp_path: Path)
         assert f"query={direct.DIRECT_PATH_IDENTITY_QUERY} -f owner=owner" in call, call
 
 
-# merge-pr's job rule on the real ci.yml (review_receipts.py
-# post_ready_runs_green): every long-suite job the inventory names (the
-# eight macOS jobs among them) must be present and succeed; any other job
-# may succeed or be skipped. The head here holds the real ci.yml,
-# skills-ci.yml and suite inventory.
-REAL_CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-REAL_SKILLS = (ROOT / ".github" / "workflows" / "skills-ci.yml").read_text(encoding="utf-8")
-REAL_INVENTORY = (ROOT / "scripts" / "ci" / "suite-inventory.txt").read_text(encoding="utf-8")
-MACOS_2 = "launchd-kit test suite (macOS 2)"
-PYTEST_B = "launch-seat test suite (pytest B)"
-LAYER_CHECK = "layer dependency check"
-
-
-def _real_ci_required(reader) -> list[str]:
-    """The jobs merge-pr requires in a ci.yml run, read from the real ci.yml and inventory."""
-    checker = reader._suite_inventory_checker()
-    return sorted(reader.long_suite_required_jobs(checker, REAL_INVENTORY, REAL_CI))
-
-
-def _real_ci_head(fixture: Fixture) -> None:
-    fixture.env.update(
-        ROLL_LAND_WORKFLOW_TEXTS=json.dumps({CI_PATH: REAL_CI, SKILLS_PATH: REAL_SKILLS}),
-        ROLL_LAND_EXTRA_BLOBS=json.dumps({"scripts/ci/suite-inventory.txt": REAL_INVENTORY}),
-        GH_COMPARE_FILES=json.dumps(REVIEW_ONLY),
-    )
-
-
-def test_w_the_macos_jobs_are_required_by_merge_prs_job_rule(required_modules) -> None:
-    _helper, reader = required_modules
-    required = _real_ci_required(reader)
-    for name in (
-        "launchd-kit test suite", "launchd-kit test suite (review 2/3)",
-        "launchd-kit test suite (review 3/3)", MACOS_2, "launch-seat test suite",
-        "launch-seat test suite (pytest A)", PYTEST_B, "launch-seat nested inherited-probe pass",
-    ):
-        assert name in required, (name, required)
-    assert LAYER_CHECK not in required
-
-
-@pytest.mark.parametrize("case", ["skipped", "missing"])
-def test_w1_a_required_macos_job_skipped_or_missing_refuses(
-    tmp_path: Path, required_modules, case: str
-) -> None:
-    _helper, reader = required_modules
-    jobs = [{"name": name, "conclusion": "success"} for name in _real_ci_required(reader)]
-    jobs.append({"name": LAYER_CHECK, "conclusion": "success"})
-    if case == "skipped":
-        for job in jobs:
-            if job["name"] == MACOS_2:
-                job["conclusion"] = "skipped"
-        reason = f"roll-land: run 3301 (CI) job {MACOS_2} conclusion=skipped"
-    else:
-        jobs = [job for job in jobs if job["name"] != PYTEST_B]
-        reason = f"roll-land: workflow run 3301 required job {PYTEST_B} is missing"
-    root = tmp_path / "roll"
-    root.mkdir()
-    fixture = _fixture(root)
-    _real_ci_head(fixture)
-    result = _invoke(
-        fixture, [_bound(3301)], workflows=[CI_WORKFLOW, SKILLS_WORKFLOW], run_jobs={3301: jobs}
-    )
-
-    _not_certified_by(result, reason)
-    assert _sleeps(fixture) == ["2"] * 7, _sleeps(fixture)
-
-
-# The portable shards after the 2026-11-19 split: 1/5 is the cheap tier,
-# 2/5 to 5/5 are long jobs, and a run must carry each by its exact name.
-PORTABLE_CHEAP = "launchd-kit test suite (portable 1/5)"
-PORTABLE_LONG = tuple(f"launchd-kit test suite (portable {i}/5)" for i in (2, 3, 4, 5))
-
-
-def test_w_the_long_portable_shards_are_exactly_the_required_portable_jobs(
-    required_modules,
-) -> None:
-    _helper, reader = required_modules
-    required = _real_ci_required(reader)
-    assert sorted(name for name in required if "(portable " in name) == sorted(
-        PORTABLE_LONG
-    ), required
-    assert PORTABLE_CHEAP not in required
-
-
-@pytest.mark.parametrize(
-    "missing, stand_in",
-    [
-        pytest.param(PORTABLE_LONG[2], None, id="4-of-5-missing"),
-        pytest.param(PORTABLE_LONG[3], None, id="5-of-5-missing"),
-        # A run of the workflow before the split names its last shard 3/3.
-        pytest.param(
-            PORTABLE_LONG[2], "launchd-kit test suite (portable 3/3)", id="old-3-of-3-name"
-        ),
-        pytest.param(PORTABLE_LONG[3], PORTABLE_LONG[3] + " ", id="trailing-space"),
-    ],
-)
-def test_w1_a_run_without_a_new_portable_shard_refuses(
-    tmp_path: Path, required_modules, missing: str, stand_in
-) -> None:
-    _helper, reader = required_modules
-    jobs = [
-        {"name": name, "conclusion": "success"}
-        for name in _real_ci_required(reader)
-        if name != missing
-    ]
-    if stand_in is not None:
-        jobs.append({"name": stand_in, "conclusion": "success"})
-    jobs.append({"name": LAYER_CHECK, "conclusion": "success"})
-    root = tmp_path / "roll"
-    root.mkdir()
-    fixture = _fixture(root)
-    _real_ci_head(fixture)
-    result = _invoke(
-        fixture, [_bound(3301)], workflows=[CI_WORKFLOW, SKILLS_WORKFLOW], run_jobs={3301: jobs}
-    )
-
-    _not_certified_by(
-        result, f"roll-land: workflow run 3301 required job {missing} is missing"
-    )
-
-
-def test_w2_designed_skips_certify(tmp_path: Path, required_modules) -> None:
-    # Skills CI is not required (its paths filter matches no file); a draft
-    # run created before READY with every macOS job skipped is never counted;
-    # the post-READY run's non-required layer dependency check is skipped.
-    _helper, reader = required_modules
-    required = _real_ci_required(reader)
-    draft_jobs = [{"name": name, "conclusion": "skipped"} for name in required]
-    draft_jobs.append({"name": LAYER_CHECK, "conclusion": "success"})
-    jobs = [{"name": name, "conclusion": "success"} for name in required]
-    jobs.append({"name": LAYER_CHECK, "conclusion": "skipped"})
-    root = tmp_path / "roll"
-    root.mkdir()
-    fixture = _fixture(root)
-    _real_ci_head(fixture)
-    result = _invoke(
-        fixture,
-        [_bound(3401, created_at=BEFORE_READY_AT), _bound(3402)],
-        workflows=[CI_WORKFLOW, SKILLS_WORKFLOW],
-        run_jobs={3401: draft_jobs, 3402: jobs},
-    )
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout.splitlines() == [_ask(3402)]
-    assert _skip_line("Skills CI", SKILLS_PATH) in result.stderr.splitlines()
-
-
 def _python_calls(source: str) -> set:
     """Every attribute or name called anywhere in `source`."""
     called = set()
@@ -5790,12 +5644,6 @@ PARITY_ROWS = {
         # No timeline is read: the stale ready event changes nothing.
         True,
     ),
-    "w1-skipped-macos": ("real", lambda h: [_prun(1, h)], {"jobs": "skip-macos-2"}, False),
-    "w1-missing-required-job": ("real", lambda h: [_prun(1, h)], {"jobs": "drop-pytest-b"}, False),
-    "w2-designed-skips": (
-        "real", lambda h: [_prun(1, h, created_at="2026-10-10T12:00:00Z"), _prun(2, h)],
-        {"jobs": "designed-skips"}, True,
-    ),
 }
 
 
@@ -5808,29 +5656,7 @@ def parity_repos(tmp_path_factory) -> dict:
             CI_PATH: "name: CI\non:\n  pull_request:\n    paths: ['docs/**']\n",
         }),
         "none": _parity_repo(root / "none", {"README.md": "no workflow\n"}),
-        "real": _parity_repo(root / "real", {
-            CI_PATH: REAL_CI, SKILLS_PATH: REAL_SKILLS,
-            "scripts/ci/suite-inventory.txt": REAL_INVENTORY,
-        }),
     }
-
-
-def _parity_jobs(kind: str, reader) -> dict:
-    if kind == "":
-        return {}
-    required = _real_ci_required(reader)
-    jobs = [{"name": name, "conclusion": "success"} for name in required]
-    jobs.append({"name": LAYER_CHECK, "conclusion": "success"})
-    if kind == "skip-macos-2":
-        jobs = [{**job, "conclusion": "skipped"} if job["name"] == MACOS_2 else job for job in jobs]
-        return {"1": jobs}
-    if kind == "drop-pytest-b":
-        return {"1": [job for job in jobs if job["name"] != PYTEST_B]}
-    draft = [{"name": name, "conclusion": "skipped"} for name in required]
-    designed = [
-        {**job, "conclusion": "skipped"} if job["name"] == LAYER_CHECK else job for job in jobs
-    ]
-    return {"1": draft, "2": designed}
 
 
 def _parity_run(
@@ -5865,7 +5691,7 @@ def _parity_run(
         "timeline": extra.get("timeline", [{"event": "ready_for_review", "created_at": PARITY_READY}]),
         "pulls": [{"number": number, "state": "open", "closed_at": None, "head": {"ref": branch}}]
         + extra.get("pulls_extra", []),
-        "jobs": extra.get("job_lists") or _parity_jobs(extra.get("jobs", ""), reader), "pages": pages,
+        "jobs": extra.get("job_lists", {}), "pages": pages,
     }
     work = tmp_path / name
     work.mkdir()
@@ -5930,15 +5756,13 @@ def test_hoard_roll_and_cli(tmp_path, required_modules, declared):
         assert roll == (False, reason, 2), (roll, stderr)
 
 
-@pytest.mark.parametrize("name", sorted(PARITY_ROWS))
-def test_y_merge_prs_direct_path_and_roll_land_judge_each_row_alike(
-    tmp_path: Path, parity_repos: dict, required_modules, name: str
+def _assert_row_judged_alike(
+    tmp_path: Path, repos: dict, reader, helper, name: str, row: tuple
 ) -> None:
-    helper, reader = required_modules
     (merge_accepted, merge_reason), (roll_accepted, roll_out, roll_rc), stderr = _parity_run(
-        tmp_path, parity_repos, reader, helper, name, ROOT / "scripts"
+        tmp_path, repos, reader, helper, name, ROOT / "scripts", row=row
     )
-    accepted = PARITY_ROWS[name][3]
+    accepted = row[3]
     assert merge_accepted == accepted, (name, merge_reason, stderr)
     assert roll_accepted == merge_accepted, (name, merge_reason, roll_out, roll_rc, stderr)
     if accepted:
@@ -5946,6 +5770,14 @@ def test_y_merge_prs_direct_path_and_roll_land_judge_each_row_alike(
     else:
         assert roll_rc in (2, 75), (roll_rc, roll_out, stderr)
         assert roll_out == helper.refusal_line(merge_reason), (merge_reason, roll_out, stderr)
+
+
+@pytest.mark.parametrize("name", sorted(PARITY_ROWS))
+def test_y_merge_prs_direct_path_and_roll_land_judge_each_row_alike(
+    tmp_path: Path, parity_repos: dict, required_modules, name: str
+) -> None:
+    helper, reader = required_modules
+    _assert_row_judged_alike(tmp_path, parity_repos, reader, helper, name, PARITY_ROWS[name])
 
 
 @pytest.mark.parametrize(

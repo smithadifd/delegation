@@ -30,7 +30,7 @@ from ledger_import.importer import (
     depends_ids,
     row_created_event,
 )
-from test_roadmap_import import PARSER, _import_main
+from roadmap_import_helpers import PARSER, _import_main
 
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = Path(__file__).parent / "fixtures" / "ledger_import" / "depends_roadmaps"

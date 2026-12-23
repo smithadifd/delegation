@@ -54,7 +54,7 @@ hygiene_checks=$(review_hygiene_checks)
 guard_matrix_check=""
 if printf '%s\n' "$touched" | grep -Eq '(^|/)(executable_[^/]*-guard\.sh|sandbox-envelope\.sh|[^/]*destructive-command[^/]*)$'; then
   guard_matrix_check=$(cat <<'GUARD_MATRIX'
-7. Guard-row differential matrix: on this reviewed head, independently run the full corpus against the origin/main guard and the PR guard, even when this round changes only tests or corpus data. Paste the main→PR transition matrix verbatim: counts by from→to and every unintended main-deny→non-deny case named. Compare it with the builder's matrix. Any round adding an unintended transition is a BUG.
+7. Guard-row differential matrix: on this reviewed head, independently run the full corpus against the origin/main guard and the PR guard, even when this round changes only tests or corpus data. Paste the main→PR transition matrix verbatim: counts by from→to and every unintended main-deny→non-deny case named. Compare it with the builder matrix. Any round adding an unintended transition is a BUG.
    In the dotfiles-core repository, run `DD3_BASE_SHA="$(git rev-parse origin/main)" bash .tests/differential.test.sh` for the destructive-command guard and policy. For other executable guards, run `bash .tests/git-guard.test.sh`, `bash .tests/exfil-guard.test.sh`, or `bash .tests/skill-load-guard.test.sh` against the origin/main and PR guard versions and diff the per-case verdicts.
    For `scripts/lib/sandbox-envelope.sh`, no differential corpus exists yet. From the checked-out PR head, use two temporary detached worktrees so the suite sources the library at each revision. Compare the per-case verdicts; the suite alone is a unit suite, not a differential:
 

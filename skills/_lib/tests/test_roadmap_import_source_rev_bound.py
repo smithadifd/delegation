@@ -31,7 +31,7 @@ from ledger_import.importer import (
     build_plan,
     expand_spec_source_rev,
 )
-from test_roadmap_import import PARSER
+from roadmap_import_helpers import PARSER
 from test_roadmap_import_spec import FIXTURE, _edit, _events, _git, _import
 
 ACTOR = {"actor": "tester", "harness": "pytest", "model": None, "session": None}

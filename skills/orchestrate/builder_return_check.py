@@ -327,6 +327,49 @@ def _branch_paths(worktree: Path, base: str) -> list[str]:
     return [path for path in output.split("\0") if path]
 
 
+def _regular_test_cache(worktree: Path, path: str) -> bool:
+    """Check raw spelling before any path normalization or filesystem lookup."""
+    if re.search(r"[\\\x00-\x1f\x7f-\x9f\ufffd]", path):
+        return False
+    parts = path.split("/")
+    if len(parts) < 2 or any(part in ("", ".", "..") for part in parts):
+        return False
+    leaf = parts[-1]
+    if parts[0] != ".pytest_cache" and not (
+        parts[-2] == "__pycache__" and leaf.endswith(".pyc") and len(leaf) > 4
+    ):
+        return False
+
+    # Anchor each lookup to the directory already checked, even if a parent
+    # is replaced with a symlink between status and the final stat.
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        directory = os.open(worktree, flags)
+        try:
+            for part in parts[:-1]:
+                child = os.open(part, flags, dir_fd=directory)
+                os.close(directory)
+                directory = child
+            return stat.S_ISREG(os.stat(leaf, dir_fd=directory, follow_symlinks=False).st_mode)
+        finally:
+            os.close(directory)
+    except OSError:
+        return False
+
+
+def _evidence_status_clean(worktree: Path, status: str) -> bool:
+    """Only complete `?? path<NUL>` records qualify. Refuse a rename before its second path."""
+    start = 0
+    while start < len(status):
+        if not status.startswith("?? ", start):
+            return False
+        end = status.find("\0", start + 3)
+        if end == -1 or not _regular_test_cache(worktree, status[start + 3:end]):
+            return False
+        start = end + 1
+    return True
+
+
 def _round_progress(
     worktree: Path, base: str, progress_base: str, handback: str,
     round_kind: str = "code",
@@ -390,10 +433,11 @@ def _round_progress(
             return "round_no_new_commit"
         if _git_output(worktree, ["rev-parse", "--verify", "HEAD"]) != progress_base + "\n":
             return "round_evidence_head_mismatch"
-        if _git_output(worktree, [
+        status = _git_output(worktree, [
             "--no-optional-locks", "-c", "core.fsmonitor=false", "status",
             "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none",
-        ]):
+        ])
+        if not _evidence_status_clean(worktree, status):
             return "round_evidence_worktree_dirty"
     return None
 

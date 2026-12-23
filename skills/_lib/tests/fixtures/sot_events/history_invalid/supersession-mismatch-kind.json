@@ -1,0 +1,108 @@
+[
+  {
+    "schema_version": 1,
+    "event_id": "01K6R0DG9DESGNEXAMP0000000",
+    "kind": "queue.opened",
+    "recorded_at": "2025-10-04T16:20:56.749Z",
+    "effective_at": null,
+    "producer": {
+      "tool": "fixture",
+      "version": "1"
+    },
+    "actor": {
+      "authority": "tool",
+      "session_n": null,
+      "label": "fixture"
+    },
+    "source_refs": [],
+    "subject": {
+      "identity_key": "queue:DL",
+      "document_key": "wave-current"
+    },
+    "payload": {
+      "fields": null,
+      "render_segments": [],
+      "render_owner_identity": null,
+      "extracted_ok": true,
+      "provenance": {
+        "type": "mechanical",
+        "quote": null,
+        "reference": "reviewed record",
+        "instrument": null,
+        "elected_label": null,
+        "elected_description": null,
+        "question": null,
+        "date": null,
+        "rejected_labels": [],
+        "source_event_ids": []
+      },
+      "backdated_reason": null,
+      "future_effective_reason": null,
+      "correction_reason": null,
+      "tombstone": true,
+      "reason": "removed"
+    },
+    "supersedes": [],
+    "caused_by": []
+  },
+  {
+    "schema_version": 1,
+    "event_id": "01K6R019NE0000000000000000",
+    "kind": "election.recorded",
+    "recorded_at": "2025-10-04T16:14:16.750Z",
+    "effective_at": null,
+    "producer": {
+      "tool": "fixture",
+      "version": "1"
+    },
+    "actor": {
+      "authority": "andrew",
+      "session_n": null,
+      "label": "fixture"
+    },
+    "source_refs": [
+      {
+        "git_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "path": "decisions/example.md",
+        "start_line": 1,
+        "end_line": 2,
+        "start_byte": 0,
+        "end_byte": 10,
+        "pr": null
+      }
+    ],
+    "subject": {
+      "identity_key": "queue:DL",
+      "document_key": "wave-current"
+    },
+    "payload": {
+      "fields": null,
+      "render_segments": [],
+      "render_owner_identity": null,
+      "extracted_ok": true,
+      "provenance": {
+        "type": "structured_election",
+        "quote": null,
+        "reference": null,
+        "instrument": "recorded vote",
+        "elected_label": "A",
+        "elected_description": "Use the selected option",
+        "question": "Which option?",
+        "date": "2025-10-04",
+        "rejected_labels": [
+          "B"
+        ],
+        "source_event_ids": []
+      },
+      "backdated_reason": null,
+      "future_effective_reason": null,
+      "correction_reason": null,
+      "tombstone": true,
+      "reason": "removed"
+    },
+    "supersedes": [
+      "01K6R0DG9DESGNEXAMP0000000"
+    ],
+    "caused_by": []
+  }
+]

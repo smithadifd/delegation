@@ -1,0 +1,27 @@
+{
+  "harness_root": {
+    "root": null,
+    "roadmaps": null,
+    "standards": null,
+    "decisions": null,
+    "topics": null,
+    "memory_index": null,
+    "delivery": null
+  },
+  "origin_person": null,
+  "_notes_origin_person": "Set ORIGIN_PERSON or override origin_person through the harness config before using ORIGIN gates. The configured person is one ASCII token [A-Za-z][A-Za-z0-9]*, with no hyphen or underscore. Missing, empty or malformed values refuse; no person is shipped as a default.",
+  "sot_path": "wave-current.md",
+  "model_routing_standard": "model-routing.md",
+  "delegation_loop_standard": "delegation-loop.md",
+  "trust_ladder_standard": "trust-ladder.md",
+  "trust_grants_standard": "trust-grants.md",
+  "calibration_sot": "calibration.md",
+  "needs_you_path": "needs-you.md",
+  "autonomy_adr": "0020-session-autonomy-recalibration.md",
+  "report_dir": "~/.claude/logs/session-handoff/",
+  "sot_commit": true,
+  "handoff_mirror_path": "~/Desktop/CLAUDE-NEXT/",
+  "handoff_mirror_index_path": "~/Desktop/CLAUDE-NEXT.md",
+  "wakeup_report": true,
+  "_notes": "Root-scoped filenames resolve through harness_paths.py using harness_root: sot_path, calibration_sot and needs_you_path under roadmaps; model_routing_standard and delegation_loop_standard under standards; autonomy_adr under decisions. trust_ladder_standard and trust_grants_standard use resolve_standard(paths, value) (instance then core, refusing absent or ambiguous names without an override). HARNESS_ROOT wins over harness_root.root; no implicit root. memory_index is derived from the canonical main-worktree root unless harness_root.memory_index explicitly overrides it; memory and calibration are read-only. Local report_dir and Desktop mirror paths stay outside root resolution. handoff_mirror_path is a per-session mirror directory; the kickoff is extracted verbatim from the SoT, never rendered twice. handoff_mirror_index_path is the regenerated directory union index. needs_you_path is an append-only standing backlog with key tombstones across open and resolved entries: only positive answer, outcome or supersession evidence resolves an entry; absence from an aggregation does not. Unreadable backlog is a visible records defect and aggregation remains the banner fallback. The four scoped SoT edits remain unchanged; needs_you_path is a separate write surface. sot_commit=true lands the SoT under ADR 0020; false leaves landing to the user. wakeup_report controls step 6a: the close passes existing question references through question_socket for render/send, and delivery reads its presence-only status (never a send receipt). Transport checkout, state, controls, environment preflight and sender belong to the declared adapter; no transport path is a skill config key. No adapter means continued parking, zero sends, no retry and the named no_transport_declared skip. Broken declarations never fall back. Neither the close nor the adapter resolves a secret or writes question sinks. Write targets remain sot_path, report_dir, wave-card, mirror directory/index and the append-only needs_you_path."
+}

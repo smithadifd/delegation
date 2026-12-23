@@ -1,0 +1,7 @@
+diff --git a/dot_claude/rules/harness-home.md b/dot_claude/rules/harness-home.md
+--- a/dot_claude/rules/harness-home.md
++++ b/dot_claude/rules/harness-home.md
+@@ -5,2 +5,3 @@
+ - **Model routing first.** Before picking a model for any lane, read the routing table.
+ - **Prune the worktrees you made.**
++- **Authority text lands by reviewed patch.** Both reviews name the diff's sha256 before it is applied.

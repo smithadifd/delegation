@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The golden-fixture wave landed — 2 items, 1 PR</title>
+  <style>
+  :root {
+    --ground: #F3F5F7; --paper: #FFFFFF; --ink: #1B2430; --ink-2: #4A5563; --muted: #6B7785; --line: #D6DCE3;
+    --accent: #0F6E78; --accent-soft: #DCEFF1; --attn: #B7791F; --attn-soft: #F7EBD3;
+    --good: #2E7D4F; --good-soft: #DCEFE3; --crit: #B3402E; --crit-soft: #F6DED9;
+    --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --sans: "IBM Plex Sans", -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+    --display: "Bricolage Grotesque", "IBM Plex Sans", -apple-system, Helvetica, Arial, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #101418; --paper: #171C22; --ink: #E6EBF0; --ink-2: #B9C2CC; --muted: #8A95A1; --line: #2A323B;
+      --accent: #4CC3CC; --accent-soft: #10343A; --attn: #E2A93B; --attn-soft: #3A2E12;
+      --good: #5BBF86; --good-soft: #14301F; --crit: #E06B57; --crit-soft: #3B1A14;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--ground); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.55; margin: 0; }
+  .page { max-width: 62rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+  h1, h2 { font-family: var(--display); margin: 0; }
+  h1 { font-size: clamp(1.6rem, 3.2vw, 2.3rem); font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; }
+  h2 { font-size: 1.15rem; font-weight: 700; margin-bottom: .75rem; }
+  p { max-width: 68ch; margin: 0; }
+  .eyebrow { font-family: var(--mono); font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  header { display: grid; gap: .9rem; padding-bottom: 1.5rem; margin-bottom: 1.5rem; border-bottom: 1px solid var(--line); }
+  .lede { color: var(--ink-2); max-width: 70ch; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: .75rem; margin-top: .5rem; }
+  .stat { background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: .7rem .85rem; display: grid; gap: .15rem; }
+  .stat b { font-family: var(--mono); font-size: 1.3rem; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--ink); }
+  .stat span { font-size: .8rem; color: var(--muted); }
+  .stat.good b { color: var(--good); } .stat.attn b { color: var(--attn); } .stat.accent b { color: var(--accent); }
+  section { padding: 1.25rem 0; border-bottom: 1px solid var(--line); }
+  section:last-of-type { border-bottom: 0; }
+  .muted { color: var(--muted); }
+  .tablewrap { overflow-x: auto; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; }
+  table { border-collapse: collapse; width: 100%; font-size: .86rem; }
+  th, td { text-align: left; vertical-align: top; padding: .5rem .7rem; border-bottom: 1px solid var(--line); }
+  th { font-family: var(--mono); font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500; background: var(--ground); }
+  tr:last-child td { border-bottom: 0; }
+  .mono { font-family: var(--mono); font-size: .8rem; }
+  .row-id { font-family: var(--mono); font-size: .78rem; color: var(--accent); font-weight: 500; }
+  .pill { display: inline-block; font-family: var(--mono); font-size: .66rem; letter-spacing: .05em; text-transform: uppercase; padding: .08rem .45rem; border-radius: 999px; border: 1px solid var(--line); color: var(--ink-2); white-space: nowrap; }
+  .pill.good { background: var(--good-soft); color: var(--good); border-color: transparent; }
+  .pill.attn { background: var(--attn-soft); color: var(--attn); border-color: transparent; }
+  .pill.crit { background: var(--crit-soft); color: var(--crit); border-color: transparent; }
+  .pill.accent { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+  code { font-family: var(--mono); font-size: .82em; background: var(--paper); border: 1px solid var(--line); border-radius: 3px; padding: 0 .3em; }
+  .outcomes, .decisions { display: grid; gap: .55rem; }
+  .outc, .dec { display: grid; grid-template-columns: 11rem 1fr; gap: .8rem; font-size: .9rem; padding: .45rem 0; border-bottom: 1px dashed var(--line); }
+  .outc:last-child, .dec:last-child { border-bottom: 0; }
+  .outc .who, .dec .who { font-family: var(--mono); font-size: .76rem; color: var(--accent); padding-top: .15rem; }
+  .outc p, .dec p { max-width: 72ch; color: var(--ink-2); }
+  .calibration { display: grid; gap: .5rem; }
+  .calibration p { color: var(--ink-2); max-width: 72ch; }
+  @media (max-width: 40rem) { .outc, .dec { grid-template-columns: 1fr; gap: .2rem; } }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <div class="eyebrow">Queue ZZ · session #999 · 2026-01-01, Sonnet, golden fixture</div>
+      <h1>The golden-fixture wave landed — 2 items, 1 PR</h1>
+      <p class="lede">A fixed, hand-authored input for wave_card.py&#x27;s byte-stability test. Never edited without regenerating the committed expected.html alongside it.</p>
+    <div class="stats">
+      <div class="stat good"><b>2 / 2</b><span>items terminal</span></div>
+      <div class="stat accent"><b>1</b><span>PRs merged</span></div>
+      <div class="stat attn"><b>1</b><span>held for Andrew</span></div>
+    </div>
+    </header>
+  <section>
+    <h2>Items</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>ID</th><th>Item</th><th>Who</th><th>Tag</th><th>Intent</th><th>Slice</th><th>Outcome</th><th>Refs</th></tr></thead>
+        <tbody>
+      <tr><td class="row-id">ZZ1</td><td>claude-toolkit: the fixture&#x27;s first row, a merged PR</td><td class="mono">sonnet</td><td><span class="pill">BAU</span></td><td>CONFIRMED</td><td>thin</td><td><span class="pill good">DONE</span></td><td><code>claude-toolkit#999</code></td></tr>
+      <tr><td class="row-id">ZZ2</td><td>foundry: the fixture&#x27;s second row, held for Andrew&#x27;s call</td><td class="mono">sonnet</td><td><span class="pill">RECORDS</span></td><td>MECHANICAL</td><td>thin</td><td><span class="pill attn">HELD</span></td><td><span class="muted">(none)</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <section>
+    <h2>Outcomes</h2>
+    <div class="outcomes">
+      <div class="outc"><div class="who">ZZ1 · claude-toolkit: the fixture&#x27;s first row, a merged PR</div><p>the fixture&#x27;s own OUTCOME sentence, verbatim ⊢ runnable</p></div>
+      <div class="outc"><div class="who">ZZ2 · foundry: the fixture&#x27;s second row, held for Andrew&#x27;s call</div><p>held pending Andrew&#x27;s call, named rather than silently dropped</p></div>
+    </div>
+  </section>
+  <section>
+    <h2>Decisions</h2>
+    <div class="decisions">
+      <div class="dec"><div class="who">ZZ1 · claude-toolkit#999</div><p>D1: chose the fixture&#x27;s literal HTML as the golden file rather than a recomputed comparison — reversible, one file</p></div>
+      <div class="dec"><div class="who">ZZ2 · foundry: the fixture&#x27;s second row, held for Andrew&#x27;s call</div><p>D2: chose to hold rather than guess Andrew&#x27;s call — reversible, no work done yet</p></div>
+    </div>
+  </section>
+  <section>
+    <h2>Calibration checkpoint</h2>
+    <div class="calibration">
+      <span class="pill accent">CAL-CHK-9 MINTED 2026-01-01</span>
+      <p>mode GROWTH (ratified 2025-12-01, STALE 2026-02-01) · growth-share 5/12 (42%), BELOW the &gt;= 1/2 band</p>
+      <p>last calibration said: &quot;Serotine ranked #1&quot; — still true?</p>
+      <p>top-3 re-rank requested against the same outcomes; at most 3 delta questions</p>
+      <p>Packet: <a href="https://claude.ai/code/artifact/00000000-0000-0000-0000-000000000000">https://claude.ai/code/artifact/00000000-0000-0000-0000-000000000000</a></p>
+    </div>
+  </section>
+  </div>
+</body>
+</html>

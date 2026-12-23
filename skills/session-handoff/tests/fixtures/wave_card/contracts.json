@@ -1,0 +1,24 @@
+{
+  "contracts": [
+    {
+      "item_id": "ZZ1",
+      "intent": "CONFIRMED",
+      "tag": "BAU",
+      "slice": "thin",
+      "outcome_text": "the fixture's own OUTCOME sentence, verbatim ⊢ runnable",
+      "decisions": [
+        "D1: chose the fixture's literal HTML as the golden file rather than a recomputed comparison — reversible, one file"
+      ]
+    },
+    {
+      "item_id": "ZZ2",
+      "intent": "MECHANICAL",
+      "tag": "RECORDS",
+      "slice": "thin",
+      "outcome_text": "held pending Andrew's call, named rather than silently dropped",
+      "decisions": [
+        "D2: chose to hold rather than guess Andrew's call — reversible, no work done yet"
+      ]
+    }
+  ]
+}

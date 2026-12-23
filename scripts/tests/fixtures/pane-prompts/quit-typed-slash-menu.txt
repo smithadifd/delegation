@@ -1,0 +1,32 @@
+captured: 2026-11-21
+source: cmux read-screen of a live Claude Code pane (v2.1.330), idle, /quit typed with cmux send and no Enter
+pane: the settled frame; the slash menu's cursor row `  ❯ /exit (quit)` draws above the input row `❯\xa0/quit`
+scrubbed: the working folder replaced with ~/code/project and the plan usage figures removed from the last row; nothing else changed
+---
+
+ ▐▛███▛█   Claude Code v2.1.330
+▝▜██████▀  Opus 5.5 with medium effort · Claude Team
+ ▝▝   ▝▝   ~/code/project · /rc
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ❯ /exit (quit)                   Exit the CLI
+───────────────────────────────────────────────────────────────────────────────
+❯ /quit
+───────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)
+                           ctx -/1M

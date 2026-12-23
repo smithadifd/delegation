@@ -1,0 +1,232 @@
+# Every suite a job in .github/workflows/ci.yml invokes: `<job>  <path> [long]`.
+# `test/nested` lists the suites launchd-kit/test-lib.sh runs internally
+# (test-lib.sh itself runs in job `test-2`; the checker keeps the name).
+# scripts/ci/check-suite-inventory.py fails on a missing, duplicate or
+# unlisted suite, or one listed under a different job than the workflow runs.
+# Offline lanes ownership is explicit and checked across both workflows.
+# Other suites, intentional nested executions and discovery stay unchanged.
+lanes	scripts/lanes/tests/test_spawn_ledger_loop.py	long
+layers	scripts/tests/test_check_layers.py
+layers	scripts/tests/test_lanes_home.py
+layers	scripts/tests/test_row_phase_scripts.py
+layers	scripts/tests/test_agents_map.py
+test-portable scripts/tests
+test-portable scripts/tests/test_ci_suite_discovery.py
+test-portable	scripts/tests/test-run-suite.sh
+test-portable-2	scripts/tests/test_check_suite_inventory.py	long
+test-portable	scripts/tests/test_main_tree_proof.py
+test-portable	scripts/tests/test_ledger_scope.py
+test-portable	scripts/tests/test_pytest_shard.py
+test-portable	scripts/tests/test_exec_proof.py
+test-portable-2	launchd-kit/test-discord-notify.sh	long
+test-portable	launchd-kit/test-notify-owner.sh
+test-portable-2	launchd-kit/test_notify_owner_modes.py	long
+test-portable-2	launchd-kit/test_needs_andrew_shim.py	long
+test-portable-2	launchd-kit/test_notifier_dry_run.py	long
+test-portable-2	launchd-kit/test_discord_notify_dry_run.py	long
+test-portable-2	launchd-kit/test_notify_config.py	long
+test-portable	launchd-kit/test_owed_flush.py
+test-portable	launchd-kit/test_elect_identity.py
+test-portable	launchd-kit/test-elect.sh
+test-portable	launchd-kit/test-op-resolve.py
+test-portable	launchd-kit/test-install-op-resolve.py
+test-portable-2	launchd-kit/test-continuation.py	long
+test-portable	launchd-kit/test-records.py
+test-portable	integrations/question-herald/test_broker_transport.py
+test-portable	integrations/question-herald/test_close_delivery.py
+test-portable	integrations/notion/test_record_client.py
+test-portable	scripts/adapters/telemetry/test-gov-fixtures.sh
+test-portable	scripts/adapters/telemetry/test-serotine-gov.py
+test-portable	scripts/adapters/telemetry/test-serotine-gov-ingest-shape.py
+test-portable	launchd-kit/test-serotine-spool.py
+test-portable	launchd-kit/test-serotine-usage.py
+test-portable	launchd-kit/test-serotine-fixture-pins.py
+test-portable	launchd-kit/test-notion-webhook-receiver.py
+test-portable	scripts/tests/test_install_integrations.py
+test-portable	scripts/tests/test_notify_sink.py
+test-portable	scripts/tests/test_seat_attrib.py
+test-portable	scripts/tests/test_swap_sonnet_pins.py
+test-portable	scripts/tests/test_ticket_source_cli.py
+test-portable	scripts/tests/test_readme_truth.py
+test-portable	scripts/tests/test_notifier_contract_doc.py
+test-portable	scripts/tests/test_core_standards_names.py
+test-portable	test-post-merge-worktree-guard.sh
+test-portable	test-mcp-json-rail.sh
+test-portable	integrations/second-family/test_lane_engine_identity_adapter.py	# min-tests 260
+test-portable	scripts/tests/test_cutover_loop.py
+test-portable	scripts/tests/test_cutover_seats.py
+test-portable	integrations/second-family/test_second_family_adapter.py
+test-portable	integrations/second-family/test_account_install.py
+test-portable-3	launchd-kit/tests/test_loop_chain_relaunch.py	long
+test-2	launchd-kit/tests/test_triage_wave_run.py	long
+test-portable	launchd-kit/test-herald-watch.sh
+test-portable	launchd-kit/test-check-harness-root.sh
+test-portable-2	launchd-kit/test-elicitation.py	long
+test-portable-3	launchd-kit/test-loop-chain-run.sh	long
+test-2	launchd-kit/test-merge-tick-run.sh	long
+test-2	launchd-kit/test-hands-on-digest-run.sh	long
+test-2	launchd-kit/test-ledger-export-run.sh	long
+test-2	launchd-kit/test-disk-guard-run.sh	long
+test-portable	launchd-kit/test-triage-wave-run.sh
+test-portable	scripts/tests/test_install_loop.py
+test-portable	scripts/tests/test_install_lanes.py
+test-portable-6	scripts/tests/test_install_linear.py	long
+test-portable	scripts/tests/test_install_personal_memory.py
+test-portable-5	scripts/tests/test_check_linear_profile_roots.py	long
+test-portable	scripts/tests/test_omp_harness_rules.py
+test-portable	scripts/tests/test_omp_harness_rules_toolkit.py
+test-portable	scripts/tests/test_core_manifest.py
+test-portable	scripts/tests/test_carve_core.py
+test-portable	scripts/tests/test_carve_leaf.py
+test-portable-3	scripts/tests/test_vendor_core.py	long
+test-portable-2	scripts/tests/test_check_core_vendor.py	long
+test-portable	scripts/tests/test_check_job_host_vendor.py
+test-portable	scripts/tests/test_vendor_job_host.py
+test-portable	scripts/tests/test_ff_push.py
+test-portable-2	scripts/tests/test_merge_pr.py	long
+test-portable-3	scripts/tests/test_merge_pr.py	long
+test-portable-6	scripts/tests/test_merge_pr_stage8.py	long
+test-portable-6	scripts/tests/test_merge_pr_records.py	long	# min-tests 310
+test-portable-6	scripts/tests/test_merge_pr_harden_sources.py	long	# min-tests 30
+test-portable-6	scripts/tests/test_merge_pr_unrelated.py	long
+test-portable-6	scripts/tests/test_merge_pr_gate.py	long	# min-tests 58
+test-portable-6	scripts/tests/test_merge_pr_swap.py	long	# min-tests 22
+test-portable-6	scripts/tests/test_merge_pr_shadow.py	long	# 344 tests
+test-portable-3	scripts/tests/test_train_pr.py	long
+test-portable-5	scripts/tests/test_walk_account_preflight.py	long
+test-portable-5	scripts/tests/test_ledger_admission.py	long
+test-portable-3	scripts/tests/test_train_reader.py	long	# 206 reader-direct tests, min-tests 201
+test-portable-5	scripts/tests/test_apply_reviewed_patch.py	long
+test-portable-4	scripts/tests/test_receipt_store_boundary.py	long
+test-portable-4	scripts/tests/test_receipt_lane_folders_adapters.py	long
+test-portable	scripts/tests/test_reviewed_head.py
+test-portable	scripts/tests/test_mk_builder_brief.py
+# Body-grant runner checks retired; this suite retains neutral templates and merge waiver checks.
+test-portable	scripts/tests/test_neutral_grant_lines.py
+test-portable	scripts/tests/test_review_migration.py
+test-portable	scripts/tests/test_waste_audit.py
+test-portable	scripts/tests/test_hardening_debt.py
+test-portable	scripts/tests/test_scratch_backfill.py
+test-portable	grant-companion/test_companion.py	# min-tests 51
+test-portable-2	scripts/tests/test_runner_volume.py	long
+test-portable	test-install-update.sh
+test-portable	scripts/tests/test_launch_seat_worktree.py
+test-portable	scripts/tests/test-roll-post-fix.sh
+test-portable	scripts/tests/test-roll-post-fix-reviewed-base.sh
+test-portable	scripts/tests/test-roll-queue.sh
+test-portable-2	scripts/tests/test-lane-return-pairing.sh	long
+test-portable-2	scripts/tests/test_worktree_sweep.py	long
+test-portable-6	scripts/tests/test_worktree_sweep_toolkit.py	long
+test	scripts/tests/test_review_run_loop.py	long
+test-review-2	scripts/tests/test_review_run_loop.py	long
+test-review-3	scripts/tests/test_review_run_loop.py	long
+test-2	scripts/tests/test_review_policy.py	long
+test-2	scripts/tests/test_review_run.py	long
+test-2	scripts/tests/test_receipt_store_aliases_macos.py	long
+test-2	scripts/tests/test_shell_tests_parse_bash32.py	long
+test-2	scripts/tests/test-roll-queue-gitdir-envelope.sh	long
+test-portable-2	scripts/tests/test_director_tools.py	long
+test-portable-2	scripts/tests/test_checkin.py	long
+test-portable-2	scripts/tests/test_wait_pr.py	long
+test-portable-2	scripts/tests/test_birth_probe.py	long
+test-portable-2	scripts/tests/test_launch_seat_retry_trust.py	long
+test-portable-3	scripts/tests/test_lane_pick_packet_rail.py	long
+test-portable-3	scripts/tests/test_lane_launch_mix_report.py	long
+test-portable-3	scripts/tests/test_model_selection_dispatchers.py	long
+test-portable	scripts/tests/test_claude_launch_spec.py
+test-portable	scripts/tests/test_launch_seat_session_name.py
+test-portable	scripts/tests/test-roll-land.sh
+test-portable-4	scripts/tests/test_roll_land_post_ready.py	long
+test-portable-6	scripts/tests/test_roll_land_post_ready.py	long
+test-portable	scripts/tests/test_check_pr_optics.py
+test-portable-3	scripts/tests/test_sandbox_envelope_inner_codex.py	long
+test-portable	test-watcher-process-matches.sh
+test-portable	scripts/tests/test_posture_probe.py
+test-portable	scripts/tests/test_seat_open.py
+test-portable-3	scripts/tests/test_ledger_drift.py	long
+# min-tests 743
+test-portable-5	scripts/tests/test_row_item.py	long
+test-portable	scripts/tests/test_loop_adapter.py
+test-portable	scripts/tests/test_loop_adapter_close.py
+test-portable	scripts/tests/test_roadmap_status_probe.py
+test-portable	scripts/tests/test_ledger_triage.py
+test-portable	scripts/tests/test_check_nested_delegation.py
+test-portable	scripts/tests/test_check_workflow_triggers.py
+test-portable	scripts/tests/test_check_size_pins.py
+test-portable	scripts/tests/test_ci_layers_job.py
+test-portable-4	scripts/unattended/test-wave-seat-runner.sh	long
+test-portable-3	scripts/tests/test-check-commit-identity.sh	long
+test-portable-3	scripts/tests/test-worktree-census.sh	long
+test-2	launchd-kit/test-lib.sh	long
+test-2	job-host/tests/test_split_integrations.py	long
+test-launch-seat	test-launch-seat.sh	long
+test-launch-seat-2	scripts/tests/test_launch_seat_lifecycle.py	long
+test-launch-seat-2	scripts/tests/test_launch_seat_session_discovery.py	long
+test-launch-seat-3	scripts/tests/test_launch_seat_work_kind.py	long
+test-launch-seat-3	scripts/tests/test_launch_seat_refusals.py	long
+test-launch-seat-3	scripts/tests/test_launch_seat_watch_refusal.py	long
+test-launch-seat-3	scripts/tests/test_launch_seat_handoff.py	long
+test-launch-seat-3	scripts/tests/test_launch_seat_director.py	long
+test-launch-seat-3	scripts/tests/test_seat_helpers.py	long
+test-launch-seat-3	scripts/tests/test_launch_seat_lane_scratch_asks.py	long
+test-launch-seat-3	scripts/tests/test_launch_seat_safe_send.py	long
+test-launch-seat-3	scripts/tests/test_launch_seat_watch_by_session_id.py	long
+test-2	scripts/tests/test_watch_pane_prompt.py	long
+test-2	scripts/tests/test_launch_seat_degraded_ledger.py	long
+test-2	scripts/tests/test_launch_seat_idle_watch.py	long
+test-2	test-seat-launcher.sh	long
+test-2	test-omp-sandbox.sh	long
+test/nested	launchd-kit/test-serotine-spool.py
+test/nested	launchd-kit/test-serotine-usage.py
+test/nested	launchd-kit/test-serotine-fixture-pins.py
+test/nested	launchd-kit/test-serotine-trace.py
+test-launch-seat-nested	test-launch-seat.sh	long
+
+# Exemptions: files matching suite patterns that are run by another suite,
+# another profile, or not wired into CI. Format:
+#   exempt<TAB><path><TAB><caller>  # reason
+# <caller> is the listed suite that runs <path>; its workflow step must be
+# `run-suite.sh ... --exec-proof <caller> -- bash <caller>`, which fails the
+# job when the caller's run does not start <path>. The step carries no `if:`.
+# Its job carries no `if:` except the canonical long-tier gate condition
+# (LONG_JOB_IF in scripts/ci/check-suite-inventory.py), and no `needs:`
+# except exactly `needs: main-tree-proof` beside that gate.
+exempt	test-quote-word.sh	test-launch-seat.sh	# run internally by test-launch-seat.sh
+
+# known-orphan<TAB><path>  # reason: callerless suites. Printed as a WARN on
+# every run; the check fails once one gains a caller or is deleted.
+known-orphan	skills-archive/prime/test-memory-match.sh	# archived skill; skills-archive/ is outside every workflow path filter
+
+# vendored<TAB><path>  # reason: a lanes-vendor.pin member whose suite runs in
+# the lanes repository's CI instead of this one. No job here may run it, and
+# the check holds the line to the pin and to skills-ci.yml's lanes drift steps
+# (scripts/ci/check-suite-inventory.py, Vendored suites). The vendored set is
+# every pinned test, across this file and .github/skills-suite-inventory.txt.
+vendored	scripts/lanes/tests/test_anthropic_usage.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/lanes/tests/test_meter_board.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/lanes/tests/test_meter_board_guidance.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/lanes/tests/test_spawn_ledger.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test-lane-gitdir-envelope.sh	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test-lane-launch.sh	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test-pool-gate-sandbox-tree.sh	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test-sandbox-envelope.sh	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test_claimed_commit_check.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test_claude_lane.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test_cutover_guard.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test_cutover_rows.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test_lane_engine.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test_lane_engine_counterfactual.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test_lane_engine_identity.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test_lane_engine_identity_cli.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test_lane_launch_op.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test_lane_launch_work_kind.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test_lane_pick.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test_lane_pick_retired_pool.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test_lane_result.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test_lane_roots.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test_lane_stop.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test_model_identity_shell.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test_model_selection.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test_wait_lane_result_race.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	scripts/tests/test_work_kind_parity.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	test-pool-gate.sh	# runs in the lanes repository's CI at the release lanes-vendor.pin names

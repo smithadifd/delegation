@@ -7,9 +7,42 @@ the engine declaration, and `scripts/claude-lane.sh` launches one Claude Code
 lane. review-gate, described below, uses "lane" for something else: a
 reviewer's name on a review record.
 
-This repository contains the lanes implementation, copies of the harness-core
-files it uses (the item ledger among them), and their offline tests. It does
-not ship a separate review runner.
+This repository ships these parts:
+
+- **Lanes**: the lane launchers and their helpers, listed in
+  `.lanes-manifest`, with their offline tests.
+- **Copies of harness-core files**, the item ledger among them, pinned by
+  `core-vendor.pin`.
+- **The loop and seats**: the skills that run the delegation loop and open
+  its seats, each a `SKILL.md` with its supporting files and tests:
+  `skills/chart-wave`, `skills/launch-seat`, `skills/orchestrate`,
+  `skills/seat-retro`, `skills/session-handoff` and `skills/work`. With them
+  come the scripts they call under `scripts/` (among them
+  `scripts/launch-seat.sh`, the `scripts/roll-*.sh` dispatch and landing
+  steps, and the merge entry `scripts/merge-pr.sh`) and the ask and notify
+  helpers in `launchd-kit/`. `.loop-seats-manifest` lists this part's test
+  files and fixtures, not its skills or scripts; `.lanes-owned-manifest`
+  lists every file this repository owns, the skills and scripts included.
+- **The review runner, as it stands**: `scripts/review`, which runs one
+  named review lane and records which model ran it, with the review policy, records
+  and receipt modules beside it in `scripts/`. It ships whole, not yet split
+  into a part of its own. The merge entry and the review records load a
+  copy of review-gate, `skills/_lib/review_gate`, through
+  `skills/_lib/review_gate_loader.py`; `review-gate-vendor.pin` pins that
+  copy.
+- **Support files**: checks of the pinned copies in `scripts/`, CI helpers in
+  `scripts/ci/`, a telemetry adapter in `scripts/adapters/`, and helpers for
+  unattended runs in `scripts/unattended/`.
+
+The loop and seats skills are marked `kind: personal`: they were written for
+the development setup they come from and name its paths and tools, so read
+them as a worked example rather than a product. The prerequisites below are
+those of the lanes tests; `.github/workflows/loop-seats.yml` also installs
+`pytest-timeout`, `jq` and GNU coreutils for the loop and seats suites. The
+test commands below that name a whole folder run the loop and seats suites in
+that folder too, and the installer copies the whole tree.
+[Hosted workflows](#hosted-workflows) says where the loop and seats suites
+run.
 
 ## Where this fits
 
@@ -45,9 +78,11 @@ make sense.
   head-pinned merge library with companion commands for GitHub pull
   requests: it merges only at the exact head it is given, and only when
   every one of its stages passes on review records and live GitHub reads.
-  Lanes and review-gate are independent. Lanes ships no review runner and
-  nothing in it imports or runs review-gate, and review-gate's own install
-  does not need lanes.
+  Nothing in the lanes part imports or runs review-gate, and review-gate's
+  own install does not need lanes. The loop does use it: the merge entry,
+  and the review runner through its records writer
+  `scripts/review_records.py`, load the pinned copy of review-gate this
+  repository carries.
 
 ## Usage readings
 
@@ -55,16 +90,82 @@ The reading shows how much of the Claude plan's usage limits has been used,
 so a lane's model pick can be read against the room left in its pool; it
 never blocks or changes a pick.
 
-Lanes ships no live usage reader. Nothing in this repository reads a stored
-login or calls the plan's usage address. The plan meter
+This repository ships no live usage reader. The plan meter reads no stored
+login and opens no network connection itself. It loads one optional reader
+file, `scripts/anthropic_usage_live.py`, only when that file is present, and
+this repository does not include it; its `--token-command` and `--timeout`
+options are handed to that reader and do nothing without it. `scripts/review
+order` looks for the same file and, without it, reports the meter as
+unreadable. The entry for the plan meter in
+`skills/session-handoff/references/93-files.md` says that the meter reads
+Claude Code's stored login and calls the plan's usage address. Those two steps
+belong to the live reader file, so the meter in this repository does neither.
+
+Other parts do use credentials, among them:
+
+- `scripts/claude-lane.sh` and `scripts/review` start `claude`, and
+  `scripts/review` can also start `codex`. Each of those tools signs in with
+  its own login.
+- `scripts/unattended/sandbox-envelope.sh` defines a function that copies
+  Codex's stored login file, `$HOME/.codex/auth.json`, into a private folder
+  for a sandboxed run. No script in this repository calls that function.
+- `launchd-kit/notify-owner.sh` can take its webhook as a 1Password `op://`
+  reference. It hands the reference to a separate notifier script,
+  which this repository does not include, to be resolved.
+
+The plan meter
 (`scripts/lanes/anthropic_usage.py`), the meter board
 (`scripts/lanes/meter_board.py`) and the lane pick line
 (`scripts/lane_pick.py`) read a usage JSON file you supply with
 `--usage-file FILE`, holding the JSON object the plan's usage call returns.
 A supplied file is stamped with its own modification time, so an old file
-never reads as a fresh sample. With no file, the reading is `UNAVAILABLE`
-with the named reason `anthropic_usage_no_live_reader`; it is never shown
-as zero.
+never reads as a fresh sample.
+
+All three also need `close-paths-meter.json` in the `harness-core`
+configuration folder named above, with or without a usage file.
+`scripts/lanes/close_paths_meter_contract.py` checks its format, and
+`scripts/lanes/tests/fixtures/close-config/close-paths-meter.json` is a
+complete example. The plan meter reads no other configuration file. To run it
+from a checkout without a usage file:
+
+```sh
+python3 scripts/lanes/anthropic_usage.py
+```
+
+With no `close-paths-meter.json` it exits 1 and prints this, naming the file
+it looked for:
+
+```text
+UNAVAILABLE (last cached reading: unknown) — close_paths_meter_declaration_invalid: invalid close-paths-meter declaration (missing): <configuration folder>/harness-core/close-paths-meter.json
+```
+
+With that file in place and no earlier cached reading, it exits 1 and prints:
+
+```text
+UNAVAILABLE (last cached reading: unknown) — anthropic_usage_no_live_reader: no usage file was supplied and this install has no live reader
+```
+
+With that file in place and `--usage-file FILE`, it prints the reading and
+exits 0. A reading it cannot get is `UNAVAILABLE` with a named reason; it is
+never shown as zero.
+
+The meter board and the lane pick line need more:
+
+- Without `close-paths-meter.json` both stop with a Python traceback that ends
+  in the same `missing` message, and exit 1. A lane launch carries on:
+  `scripts/lane-launch.sh` then prints a pick line saying that the pick helper
+  did not run.
+- The meter board exits 2 when it finds no harness root and no
+  `--pool-config FILE` is given. `HARNESS_ROOT`, or `harness_root.root` in
+  `$HOME/.claude/skill-config/session-handoff.json`, names a root. The board
+  also reads `pool-config.json` and `pool-manual.json` in that root, when they
+  are there and no option names another file.
+- The pick line reads `pool-config.json` in the `harness-core` folder, or the
+  file `--pool-config` names.
+- Both read `pool-defaults.json` in the `harness-core` folder, when it is
+  there. With no pool configuration they report it, or the pool reading, as
+  `UNAVAILABLE`. A pool configuration loads only with the engine declaration,
+  `second-family-engine.json`, described under Prerequisites.
 
 ## Prerequisites
 
@@ -72,11 +173,11 @@ Clone onto a normal persistent filesystem, outside the operating system's
 temporary folders: the confinement tests deliberately reject a checkout under
 a temporary folder. Run as a non-root user.
 
-Offline tests require Python 3.13, Git, bash, sh, zsh, dash and pytest. The
-hosted workflow, `.github/workflows/ci.yml`, pins Python 3.13 on both of its
-runners, Ubuntu 24.04 and macOS 15, because `scripts/lane_process.py` calls
-`os.waitid`, which Python 3.12 on macOS lacks; the workflow runs no other
-version. The confinement suite also requires a real `codex sandbox` that works
+Offline tests require Python 3.13, Git, bash, sh, zsh, dash, pytest and
+PyYAML. The hosted workflow, `.github/workflows/ci.yml`, pins Python 3.13 on
+both of its runners, Ubuntu 24.04 and macOS 15, because
+`scripts/lane_process.py` calls `os.waitid`, which Python 3.12 on macOS lacks;
+the workflow runs no other version. The confinement suite also requires a real `codex sandbox` that works
 on this OS; it makes no model or credential call. `codex` is the
 OpenAI Codex command-line tool; install it with npm
 (`npm install --global @openai/codex`, which needs Node.js).
@@ -86,7 +187,7 @@ Create a virtual environment outside the checkout, then activate it:
 ```sh
 python3.13 -m venv ../lanes-venv
 . ../lanes-venv/bin/activate
-python3 -m pip install pytest
+python3 -m pip install pytest pyyaml
 ```
 
 Running a real lane needs files the offline tests do not. Both go in the
@@ -103,10 +204,12 @@ required by the offline tests.
 ## Offline check and tests
 
 Run these from a git checkout of this repository, with the virtual environment
-above active. This repository ships no package test runner and no test
-inventory: the commands below are the ones the hosted workflow runs, and
+above active. This repository ships no package test runner: the commands below
+are the ones the `Tests` workflow, `.github/workflows/ci.yml`, runs, and
 `scripts/ci/min-tests.sh`, described after them, only counts the passed tests
-of one command.
+of one command. The two suite inventories here, `scripts/ci/suite-inventory.txt`
+and `.github/skills-suite-inventory.txt`, list jobs and suites of
+claude-toolkit's own workflows, not of the workflows in this repository.
 
 What works today and what does not: the first command below,
 `python3 -B scripts/check-lanes-core.py`, runs in a git checkout of this
@@ -116,8 +219,10 @@ ownership check of the installed folder fails with
 git checkout and an installed folder has none. It leaves an incomplete folder
 and says so, so run the tests from the checkout, not from an installed folder.
 Some of the offline test commands also fail on a clean machine today. A hosted
-workflow is included, `.github/workflows/ci.yml`, but its jobs run only while
-the repository is public, and none of them has run yet.
+test workflow is included, `.github/workflows/ci.yml`, but its jobs run only
+while the repository is public; this README makes no claim that any of them has
+run or passed. [Hosted workflows](#hosted-workflows) describes it and the
+three workflows beside it.
 
 ```sh
 # Offline acceptance
@@ -141,10 +246,62 @@ the job unless the command exits 0 and passes at least the number of tests the
 job pins: for pytest, the last summary line must count at least that many
 passed and no failed or error; for a shell suite, at least that many lines must
 begin with `PASS: ` and one line must be exactly `ALL TESTS PASSED`. To apply
-the same minimum locally, run a job's `Test` line from the workflow as it is.
+the same minimum locally, run a job's `Test` line from the workflow as it is;
+the `scripts-tests` line also writes a report, so set `RUNNER_TEMP` to a
+scratch folder first. On Ubuntu that job leaves out
+`scripts/tests/test_receipt_store_aliases_macos.py`, which needs a file system
+that ignores case, and the macOS job runs it; to leave it out of a local run on
+Linux, set `RUNNER_OS=Linux` too.
 The tests of the copied ledger, under `skills/_lib/ledger/`, are not run here:
 the first command checks the copied core and ledger files byte for byte
 against `core-vendor.pin` instead.
+
+## Hosted workflows
+
+The export carries four GitHub Actions workflows.
+
+- `.github/workflows/ci.yml` (`Tests`) runs on pull requests, when one is
+  opened, updated, reopened or marked ready, and on pushes to `main`. Its jobs
+  run the byte check and the test commands above on Ubuntu 24.04 and macOS 15.
+  They are all skipped while the repository is private, and a skipped job is
+  not a pass. It reads no repository secret. Its `scripts-tests` job also runs
+  the loop and seats suites that `.github/workflows/loop-seats.yml` does not
+  name, and saves an evidence artifact as described below.
+- `.github/workflows/loop-seats.yml` (`Loop and seats`) runs on the same pull
+  request events and on pushes to `main`. Its four jobs run the loop and seats
+  suites, three on Ubuntu 24.04 and one on macOS 15. They are all skipped
+  while the repository is private. It reads no repository secret.
+- `.github/workflows/no-person.yml` (`No person`) runs on the same pull request
+  events and on pushes to `main`, while the repository is private too. It runs
+  `scripts/check-no-person.py` over every tracked file and path name, which
+  fails on a home folder path, a private-network host name, a decision number,
+  a private schema name, a token or a private key, or a match of the deny list
+  in the repository secret `NO_PERSON_DENY`, apart from the exceptions the top
+  of that script states. With that secret unset or empty the job fails.
+- `.github/workflows/commit-identity.yml` (`Commit identity`) runs on the same
+  pull request events, drafts included, and not on pushes, while the repository
+  is private too. It runs `scripts/ci/check-commit-identity.sh`, which fails
+  when a commit in the pull request has an author or committer name or email
+  that is on the comma-separated list in the repository secret
+  `BLOCKED_COMMIT_IDENTITY`, compared whole and ignoring case. It prints the
+  commit and the field, never the value. With that secret unset or empty the
+  job warns and passes.
+
+The last two run on the `ubuntu-latest` runner, or on the runner the
+repository variable `CORE_CI_RUNNER` names.
+
+Each `Loop and seats` job and each `scripts-tests` job uploads one evidence
+artifact, named for its job, operating system, run and attempt. It holds a
+JUnit report for each pytest command and each shell suite the job ran, and
+`identity.json`, which records the repository, the commits, the run and the
+job. Failure messages, expected-failure reasons, captured output, the host name
+and the time stamps are removed first. The reason a test gives to `pytest.skip`
+stays, with the workspace path written as `$WORKSPACE` and the home folder as
+`$HOME`. The job fails, and uploads nothing, when a shell
+suite left no record or a file still holds the runner's host name, home folder
+or workspace path. An uploaded artifact does not mean a complete job: after a
+pytest command fails, the job skips the commands that follow and can still
+upload the reports it has. Read the job's own result as well.
 
 ## Offline install and uninstall
 

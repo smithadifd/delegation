@@ -1,0 +1,39 @@
+{
+  "verdict": "REQUEST_CHANGES",
+  "summary": "VERDICT: REQUEST_CHANGES — the made-up label printer prints the wrong color for several sample cards.",
+  "findings": [
+    {
+      "severity": "blocker",
+      "file": "example-worktree/tools/print-label.sh (mirrored in a second repository)",
+      "line": 363,
+      "issue": "Color parsing mistakes any label containing `e` for `teal`, then stops reading. Made-up probe `print-label --color beige --tray 2` returned `teal`; the sample card shows beige.",
+      "remedy": "Match color names whole and send back every unknown color. Add mirrored sample cards for `beige`, `cream`, and two colors on one card."
+    },
+    {
+      "severity": "blocker",
+      "file": "example-worktree/tools/print-label.sh (mirrored in a second repository)",
+      "line": 206,
+      "issue": "A two-color card is split into independent labels, losing the card number. The made-up card `blue+green` printed two loose labels, although the sample card shows one.",
+      "remedy": "Keep the card number across both labels or send back the card; add a sample card."
+    },
+    {
+      "severity": "major",
+      "file": "example-worktree/tools/print-label.sh (mirrored in a second repository)",
+      "line": 129,
+      "issue": "Missing tray numbers are treated as tray 1. The made-up card `tray: none` printed into tray 1, mixing two sample sets.",
+      "remedy": "Send back a card with no tray number; keep the tray count check and add a sample card with no tray."
+    }
+  ],
+  "verification": [
+    "Requested card batches confirmed: blue `1111111` over `2222222`; green `3333333` over `4444444`. Sample trays remained clean.",
+    "`print-label --check` and fixture `jq empty`: exit 0 in both repositories. `git diff --check`: exit 0.",
+    "First printer and second printer: `cmp -s` exit 0. Sample cards also match byte-for-byte.",
+    "Manual two-card replay returned `teal`, then `beige`; the made-up cards were read one at a time and nothing was printed.",
+    "`print-label --preview` plus `jq` validated small/large settings and tray order; target path resolved to `example-worktree/tools/print-label.sh`. Existing tray labels were unchanged.",
+    "Sample prints were attempted but could not start: both exited 1 because the made-up printer returned `Out of paper`. No sample card was used.",
+    "`example-worktree/trays` committed-diff checks were empty in both repositories; no tray label was modified."
+  ],
+  "decisions": [
+    "none"
+  ]
+}

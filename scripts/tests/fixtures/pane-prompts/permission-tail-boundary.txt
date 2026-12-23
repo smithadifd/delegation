@@ -1,0 +1,41 @@
+  Bash command just outside the capture window
+  sleep 5
+  Run a short delay
+
+  Do you want to proceed?
+  ❯ 1. Yes
+    2. No
+
+  This request will automatically deny this request in 3:41
+  Esc to cancel · Tab to amend
+status line 01
+status line 02
+status line 03
+status line 04
+status line 05
+status line 06
+status line 07
+status line 08
+status line 09
+status line 10
+status line 11
+status line 12
+status line 13
+status line 14
+status line 15
+status line 16
+status line 17
+status line 18
+status line 19
+status line 20
+status line 21
+status line 22
+status line 23
+status line 24
+status line 25
+status line 26
+status line 27
+status line 28
+status line 29
+status line 30
+status line 31

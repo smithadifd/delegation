@@ -1,0 +1,82 @@
+{
+  "lane": "claude-empirical",
+  "served_model": "claude-opus-5-5",
+  "pr": 1273,
+  "pr_repo": "smithadifd/claude-toolkit",
+  "reviewed_head": "50ee36d5d2dc533219735812b0f0c56f4a621855",
+  "round": 1,
+  "round_order": "enforced",
+  "verdict": "changes_requested",
+  "open_bugs": 3,
+  "severity_rubric": "v2",
+  "findings": [
+    {
+      "file": "skills/orchestrate/builder_return_check.py",
+      "line": 1819,
+      "description": "The made-up label table has no row for `teal`, so `print-label --color teal` prints a blank card and the tray count still reads right. The sample card lists teal as one of the main colors. The `blue` row prints as it should. [reach: lane (the builder writes the label table and picks the colors); breaks: gate; evidence: probed]",
+      "reach": "lane",
+      "reach_reason": "the builder writes the label table and picks the colors",
+      "breaks": "gate",
+      "evidence": "probed",
+      "cell": "block",
+      "cell_reason": null,
+      "if_minor": false
+    },
+    {
+      "file": "skills/orchestrate/builder_return_check.py",
+      "line": 1816,
+      "description": "The label printer reads a color only from the first column, so a card with its color in the second column prints blank. The ticket names both columns as a required shape. [reach: lane (the builder writes the label table and picks the colors); breaks: gate; evidence: probed]",
+      "reach": "lane",
+      "reach_reason": "the builder writes the label table and picks the colors",
+      "breaks": "gate",
+      "evidence": "probed",
+      "cell": "block",
+      "cell_reason": null,
+      "if_minor": false
+    },
+    {
+      "file": "skills/orchestrate/builder_return_check.py",
+      "line": 2112,
+      "description": "Mutation `if tray and full and not labels:` \u2192 `if tray and not labels:` keeps every targeted label test green. The fix is one more sample tray in the made-up test table. [reach: lane (test coverage the builder controls); breaks: evidence; evidence: probed; if-minor]",
+      "reach": "lane",
+      "reach_reason": "test coverage the builder controls",
+      "breaks": "evidence",
+      "evidence": "probed",
+      "cell": "block",
+      "cell_reason": "guard-file",
+      "if_minor": false
+    }
+  ],
+  "cells": {
+    "block": 3,
+    "harden": 0,
+    "nit": 0
+  },
+  "hardened_carried": [],
+  "resolved_carried": [],
+  "standing_carried": [],
+  "unsettled_carried": [],
+  "result_path": "/work/scratch/guard-builds-1/review/GMI/pr-1273-claude-empirical-r1.output.md",
+  "result_sha256": "f39dd7aca67a034688d7ca045325440aa5588424d153585ffabee712a5536cdb",
+  "tier": "guard",
+  "class_claimed": "guard",
+  "class_from_diff": "guard",
+  "class_culprits": [
+    "scripts/roll-verify.sh",
+    "skills/orchestrate/builder_return_check.py",
+    "skills/orchestrate/tests/test_builder_return_check_guard_inventory.py"
+  ],
+  "changed_files_sha256": "e4956522bad54906ea2829afbc7d70f8415555c76d570b73b82916cba8a37abd",
+  "requested_model": "claude-opus-5-5",
+  "requested_effort": "high",
+  "requested_thinking": null,
+  "counts_toward_cap": true,
+  "cap_rounds": 1,
+  "ci_run_id": 41721767928,
+  "skills_ci_run_id": 41721767920,
+  "ci_workflows": [
+    "CI",
+    "Skills CI"
+  ],
+  "ci_first": true
+}

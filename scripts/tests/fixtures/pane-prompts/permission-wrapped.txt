@@ -1,0 +1,33 @@
+ ▐▛███▛█   Claude Code v2.1.296
+▝▜██████▀  Haiku 5.5 · [ACCOUNT]
+ ▝▝   ▝▝   [HOME]/worktree · /rc
+
+
+❯ Use the Edit tool to replace the text 'Meta-repo for' with 'Meta repository for' in AGENTS.md. Do nothing else, no other      
+  tools.                                                                                                                        
+
+⏺ Update(AGENTS.md)
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Edit file
+ AGENTS.md
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ 1  # AGENTS.md — foundry
+ 2  
+ 3 -Meta-repo for USER's project portfolio. Docs only — standards, roadmaps, inventories, ADRs, plus four read-only shell chec
+   -ks and their self-tests. There is no build and no runtime.                                                                  
+ 3 +Meta repository for USER's project portfolio. Docs only — standards, roadmaps, inventories, ADRs, plus four read-only shel
+   +l checks and their self-tests. There is no build and no runtime.                                                            
+ 4  
+ 5  Backup posture: none — docs-only repo, no live state or secrets; GitHub is the durability layer (`standards/security.md` § B
+    ackup posture).
+ 6  
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to make this edit to
+ skills/orchestrate/references/director-notes.md?
+ ❯ 1. Yes
+   2. Yes, and switch to accept edits (auto-approve file edits and common file commands)
+      for this session (shift+tab)
+   3. No
+
+ Esc to cancel · Tab to amend

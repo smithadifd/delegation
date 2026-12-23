@@ -1,0 +1,4 @@
+captured: 2026-10-24
+source: live capture, Claude Code 2.1.310
+ask: git-guard's PreToolUse:Bash ask (FORCE_PUSH=ask) for `git push --force` to a throwaway local bare remote; the ask was declined with Esc
+scrubbed: the scratch folder path replaced with /Users/USER/code/project and the startup banner's model and account status line dropped; nothing else changed

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "defaults": {
+    "roll-queue": {"surface": "omp", "model": "xai-oauth/grok-4.7"},
+    "roll-post-fix": {"surface": "omp", "model": "xai-oauth/grok-4.7"},
+    "native-builder": {"surface": "omp", "model": "openai-codex/gpt-6.1-sol"}
+  },
+  "fallbacks": {
+    "native-builder": {"surface": "omp", "model": "openai-codex/gpt-6-sol", "on": "unsupported-model"}
+  }
+}

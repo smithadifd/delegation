@@ -1,0 +1,4 @@
+source: derived from exit-background-work.txt (a cmux read-screen of a live Claude Code pane, captured 2026-11-06); not a live capture itself
+changed: the three truncated `shell · bash …` item lines replaced with two untruncated log tails, `shell · tail -f <file>` and `shell · tail -F <file>`, the case the 2026-11-11 sighting showed (one `tail -f` left on a finished log)
+unchanged: every other line, byte for byte: the header, the subtitle, the blank rows, the three choices with the cursor on `1. Exit and stop tasks`, and the footer
+scrubbed: the user home path is /Users/USER, as in the source

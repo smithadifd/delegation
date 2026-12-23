@@ -1,0 +1,11 @@
+{"type":"session","id":"synthetic-omp","title":"Synthetic close"}
+{"type":"message","timestamp":"2026-09-22T13:00:00Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"o-whole","name":"read","arguments":{"path":"roadmaps/wave-current.md:raw"}}]}}
+{"type":"message","timestamp":"2026-09-22T13:00:01Z","message":{"role":"toolResult","toolCallId":"o-whole","content":"OMP-WHOLE"}}
+{"type":"message","timestamp":"2026-09-22T13:00:02Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"o-range","name":"read","arguments":{"path":"roadmaps/wave-current.md:20-25:raw"}}]}}
+{"type":"message","timestamp":"2026-09-22T13:00:03Z","message":{"role":"toolResult","toolCallId":"o-range","content":"OMP-RANGED"}}
+{"type":"message","timestamp":"2026-09-22T13:00:04Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"o-narrow","name":"grep","arguments":{"pattern":"Session","path":"roadmaps/wave-current.md"}}]}}
+{"type":"message","timestamp":"2026-09-22T13:00:05Z","message":{"role":"toolResult","toolCallId":"o-narrow","content":"OMP-NARROW"}}
+{"type":"message","timestamp":"2026-09-22T13:00:06Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"o-broad","name":"grep","arguments":{"pattern":"Session"}}]}}
+{"type":"message","timestamp":"2026-09-22T13:00:07Z","message":{"role":"toolResult","toolCallId":"o-broad","content":"OMP-BROAD"}}
+{"type":"message","timestamp":"2026-09-22T13:00:08Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"o-bash","name":"bash","arguments":{"command":"python3 skills/_lib/sot_rows.py section roadmaps/wave-current.md --queue DH"}}]}}
+{"type":"message","timestamp":"2026-09-22T13:00:09Z","message":{"role":"toolResult","toolCallId":"o-bash","content":"OMP-SECTION"}}

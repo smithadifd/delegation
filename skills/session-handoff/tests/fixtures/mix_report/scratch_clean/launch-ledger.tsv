@@ -1,0 +1,4 @@
+2026-09-20T10:00:00Z	CHART	omp	openai-codex/gpt-test	high	/work/foundry	/work/roll-de/kickoff-de.md	-	111	done	-	-
+2026-09-20T10:05:00Z	ROLL	claude	claude-sonnet-5-5	-	/work/roll-de/de9-wt	/work/roll-de/brief-build-de9.md	ws1	222	done	-	-
+2026-09-20T10:10:00Z	ROLL	claude	claude-sonnet-5-5	-	/work/roll-de/de9-review-wt	/work/roll-de/brief-review-de9.md	ws2	333	done	-	-
+2026-09-20T10:15:00Z	MERGE	claude	claude-sonnet-5-5	-	/work/roll-de	/work/roll-de/brief-merge-de.md	-	444	done	-	-

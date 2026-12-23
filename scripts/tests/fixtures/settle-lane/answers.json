@@ -1,0 +1,59 @@
+{
+  "_comment": "Canned settle-turn answers for the review settle --fixed <id>=lane:<lane> tests. Each entry is the lane's terminal assistant message (final) and the text one tool call of the turn returned (tool_output); the test stubs build a stream-json transcript (claude) or a lane-launch.sh result (sol) from them.",
+  "fixed": {
+    "final": "I put lib/p.py back as it was in the copy and ran the test: it failed; at the head it passes.\n\nSettle: fixed — python3 -m pytest -q tests/test_p.py::test_p; red 1 green 0\n",
+    "tool_output": "F\n1 failed in 0.01s\n.\n1 passed in 0.01s\n"
+  },
+  "open": {
+    "final": "The test passes on the copy with the fix reverted, so it shows nothing.\n\nSettle: open — the named test passes without the fix too\n",
+    "tool_output": ".\n1 passed in 0.01s\n"
+  },
+  "no-line": {
+    "final": "I ran the probe; it failed before the fix and passes at the head.\n",
+    "tool_output": "1 failed\n1 passed\n"
+  },
+  "two-lines": {
+    "final": "Settle: fixed — python3 -m pytest -q tests/test_p.py; red 1 green 0\nSettle: fixed — python3 -m pytest -q tests/test_p.py::test_p; red 2 green 0\n",
+    "tool_output": "1 failed\n1 passed\n"
+  },
+  "red-zero": {
+    "final": "Settle: fixed — python3 -m pytest -q tests/test_p.py; red 0 green 0\n",
+    "tool_output": "1 passed\n1 passed\n"
+  },
+  "green-one": {
+    "final": "Settle: fixed — python3 -m pytest -q tests/test_p.py; red 1 green 1\n",
+    "tool_output": "1 failed\n1 failed\n"
+  },
+  "empty-command": {
+    "final": "Settle: fixed — ; red 1 green 0\n",
+    "tool_output": "1 failed\n1 passed\n"
+  },
+  "bullet": {
+    "final": "- Settle: fixed — python3 -m pytest -q tests/test_p.py; red 1 green 0\n",
+    "tool_output": "1 failed\n1 passed\n"
+  },
+  "other-case": {
+    "final": "settle: fixed — python3 -m pytest -q tests/test_p.py; red 1 green 0\n",
+    "tool_output": "1 failed\n1 passed\n"
+  },
+  "extra-space": {
+    "final": "Settle:  fixed — python3 -m pytest -q tests/test_p.py; red 1 green 0\n",
+    "tool_output": "1 failed\n1 passed\n"
+  },
+  "hyphen": {
+    "final": "Settle: fixed - python3 -m pytest -q tests/test_p.py; red 1 green 0\n",
+    "tool_output": "1 failed\n1 passed\n"
+  },
+  "missing-green": {
+    "final": "Settle: fixed — python3 -m pytest -q tests/test_p.py; red 1\n",
+    "tool_output": "1 failed\n1 passed\n"
+  },
+  "fenced": {
+    "final": "Here is my answer:\n\n```\nSettle: fixed — python3 -m pytest -q tests/test_p.py; red 1 green 0\n```\n",
+    "tool_output": "1 failed\n1 passed\n"
+  },
+  "tool-output-only": {
+    "final": "I ran the probe the repository ships and read its output.\n",
+    "tool_output": "probe: running\nSettle: fixed — python3 -m pytest -q tests/test_p.py; red 1 green 0\n"
+  }
+}

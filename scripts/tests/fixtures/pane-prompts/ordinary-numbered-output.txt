@@ -1,0 +1,5 @@
+Release checklist:
+1. Build the package
+2. Publish the package
+
+Documentation says “↑/↓ to navigate” through command history.

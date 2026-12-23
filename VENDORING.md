@@ -1,28 +1,34 @@
 # Provenance and ownership
 
-Extraction source commit: `1bfece2136f6917a172e4b52843e7ba82c83173c`.
+Extraction source commit: `238d3cb9854e89b3796528c3db8ae79dfc7a5cd8`.
 
-At that commit S, P is the lanes part, the ledger mirror restricted to
-`skills/_lib/ledger`, and three support files: `skills/_lib/harness_root.py`,
+At that commit S, P is the package. It always holds the lanes part, the ledger
+mirror restricted to `skills/_lib/ledger`, and three support files:
+`skills/_lib/harness_root.py`,
 `scripts/tests/fixtures/work_kind_parity/base-table.json` and
 `skills/orchestrate/builder_return_check.py`. The lanes part includes
 `scripts/lanes/tests/close_config.py` and the three JSON declarations in
-`scripts/lanes/tests/fixtures/close-config/`. Selection comes from
-the source's validated longest-prefix parts map, not recursive import guessing.
+`scripts/lanes/tests/fixtures/close-config/`. The source's validated
+longest-prefix parts map says which files are the lanes part, not recursive
+import guessing. A joint export's P also holds the loop and seats part, the
+review runner, the files those need and every other file the core pin names.
 
 R is the repository shell: README.md, VENDORING.md, SECURITY.md, CHANGELOG.md,
 LICENSE, install.sh, conftest.py, .github/workflows/ci.yml,
 scripts/ci/min-tests.sh, scripts/check-lanes-core.py, core-vendor.pin, this
 repository's own checks (.github/workflows/commit-identity.yml,
 .github/workflows/no-person.yml, scripts/ci/check-commit-identity.sh,
-scripts/check-no-person.py and scripts/no-person-allowance.tsv),
+scripts/check-no-person.py, scripts/no-person-allowance.tsv and
+scripts/no-person-baseline.tsv),
 .lanes-owned-manifest, .lanes-manifest, which lists the lanes members (the
 lanes part's files in P that the core pin does not own, and
 .lanes-executables), and .lanes-executables, which lists the members with
 mode 100755, each one sorted path per line. The exact export is P union R
-plus lanes.manifest.
+plus lanes.manifest. In a joint export R also holds the loop and seats
+workflow, that part's list of test files and fixtures, and the list of those
+with mode 100755.
 
-`core-vendor.pin` owns only the projected core set C within P, not the complete
+`core-vendor.pin` owns only the core set C within P, not the complete
 upstream core repository. Core-owned bytes change upstream first, then arrive
 through a verified pin update. `.lanes-owned-manifest` is sorted paths only:
 it owns (P minus C) union R plus lanes.manifest, including the generated

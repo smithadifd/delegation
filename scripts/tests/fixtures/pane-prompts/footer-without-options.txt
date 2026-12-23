@@ -1,0 +1,4 @@
+⏺ Bash(npm run verify)
+
+ Do you want to proceed?
+ Esc to cancel · Tab to amend

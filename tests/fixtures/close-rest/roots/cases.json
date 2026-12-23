@@ -1,0 +1,61 @@
+{
+  "clock": "2026-09-22T10:00:00Z",
+  "profiles": {
+    "historic": {"primary_session": [".claude", "projects"], "secondary_session": [".omp", "agent", "sessions"]},
+    "supplied": {"primary_session": ["synthetic", "primary"], "secondary_session": ["synthetic", "secondary"]}
+  },
+  "transcripts": {
+    "native-marker": [{"message": {"content": [{"type": "tool_use", "name": "Agent", "input": {"subagent_type": "close-escalation-reviewer"}}]}}],
+    "native-absent": [{"message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": "unused"}}]}}],
+    "native-empty": [],
+    "native-after": [{"message": {"content": [{"type": "tool_use", "name": "Agent", "input": {"subagent_type": "close-escalation-reviewer"}}, {"type": "tool_use", "name": "AskUserQuestion", "input": {"questions": []}}]}}],
+    "native-before": [{"message": {"content": [{"type": "tool_use", "name": "AskUserQuestion", "input": {"questions": []}}, {"type": "tool_use", "name": "Agent", "input": {"subagent_type": "close-escalation-reviewer"}}]}}],
+    "host-marker": [{"type": "message", "timestamp": "2026-09-22T10:00:00Z", "message": {"role": "assistant", "content": [{"type": "toolCall", "name": "task", "arguments": {"tasks": [{"agent": "reviewer", "name": "close-escalation-reviewer"}]}}]}}],
+    "host-uncorroborated": [{"type": "message", "timestamp": "2026-09-22T10:00:00Z", "message": {"role": "assistant", "content": [{"type": "toolCall", "name": "bash", "arguments": {}}]}}],
+    "host-name-mismatch": [{"type": "message", "timestamp": "2026-09-22T10:00:00Z", "message": {"role": "assistant", "content": [{"type": "toolCall", "name": "task", "arguments": {"tasks": [{"agent": "reviewer", "name": "CloseEscalation"}]}}]}}],
+    "host-after": [{"type": "message", "timestamp": "2026-09-22T10:00:00Z", "message": {"role": "assistant", "content": [{"type": "toolCall", "name": "task", "arguments": {"tasks": [{"agent": "reviewer", "name": "close-escalation-reviewer"}]}}]}}, {"type": "message", "timestamp": "2026-09-22T10:00:01Z", "message": {"role": "assistant", "content": [{"type": "toolCall", "name": "ask", "arguments": {"questions": []}}]}}],
+    "host-before": [{"type": "message", "timestamp": "2026-09-22T09:59:59Z", "message": {"role": "assistant", "content": [{"type": "toolCall", "name": "ask", "arguments": {"questions": []}}]}}, {"type": "message", "timestamp": "2026-09-22T10:00:00Z", "message": {"role": "assistant", "content": [{"type": "toolCall", "name": "task", "arguments": {"tasks": [{"agent": "reviewer", "name": "close-escalation-reviewer"}]}}]}}]
+  },
+  "ledgers": {
+    "marker": "2026-09-22T09:00:00Z\tclose-escalation-reviewer\tunused-model\treviewer\tagent://close-escalation-reviewer\n",
+    "empty": ""
+  },
+  "cases": [
+    {"id": "native-primary-unused-secondary", "text": "native-marker", "session": "{primary}/session.jsonl"},
+    {"id": "native-secondary-unused-primary", "text": "native-marker", "session": "{secondary}/session.jsonl"},
+    {"id": "union-primary-primary", "text": "host-marker", "session": "{primary}/session.jsonl", "ledger": "{primary}/spawns.tsv"},
+    {"id": "union-primary-secondary", "text": "host-marker", "session": "{primary}/session.jsonl", "ledger": "{secondary}/spawns.tsv"},
+    {"id": "union-secondary-primary", "text": "host-marker", "session": "{secondary}/session.jsonl", "ledger": "{primary}/spawns.tsv"},
+    {"id": "union-secondary-secondary", "text": "host-marker", "session": "{secondary}/session.jsonl", "ledger": "{secondary}/spawns.tsv"},
+    {"id": "session-primary-sibling", "text": "native-marker", "session": "{primary_parent}/sibling/session.jsonl"},
+    {"id": "session-secondary-sibling", "text": "native-marker", "session": "{secondary_parent}/sibling/session.jsonl"},
+    {"id": "ledger-primary-sibling", "text": "host-marker", "session": "{primary}/session.jsonl", "ledger": "{primary_parent}/sibling/spawns.tsv"},
+    {"id": "ledger-secondary-sibling", "text": "host-marker", "session": "{primary}/session.jsonl", "ledger": "{secondary_parent}/sibling/spawns.tsv"},
+    {"id": "session-primary-prefix", "text": "native-marker", "session": "{primary}-other/session.jsonl"},
+    {"id": "session-secondary-prefix", "text": "native-marker", "session": "{secondary}-other/session.jsonl"},
+    {"id": "ledger-primary-prefix", "text": "host-marker", "session": "{primary}/session.jsonl", "ledger": "{primary}-other/spawns.tsv"},
+    {"id": "ledger-secondary-prefix", "text": "host-marker", "session": "{primary}/session.jsonl", "ledger": "{secondary}-other/spawns.tsv"},
+    {"id": "session-primary-escape", "text": "native-marker", "session": "{primary_parent}/sibling/session.jsonl", "session_link": "{primary}/escape.jsonl"},
+    {"id": "session-secondary-escape", "text": "native-marker", "session": "{secondary_parent}/sibling/session.jsonl", "session_link": "{secondary}/escape.jsonl"},
+    {"id": "ledger-primary-escape", "text": "host-marker", "session": "{primary}/session.jsonl", "ledger": "{primary_parent}/sibling/spawns.tsv", "ledger_link": "{primary}/escape.tsv"},
+    {"id": "ledger-secondary-escape", "text": "host-marker", "session": "{primary}/session.jsonl", "ledger": "{secondary_parent}/sibling/spawns.tsv", "ledger_link": "{secondary}/escape.tsv"},
+    {"id": "session-internal-link", "text": "native-marker", "session": "{secondary}/session.jsonl", "session_link": "{primary}/internal.jsonl"},
+    {"id": "ledger-internal-link", "text": "host-marker", "session": "{primary}/session.jsonl", "ledger": "{secondary}/spawns.tsv", "ledger_link": "{primary}/internal.tsv"},
+    {"id": "canonical-primary-root", "text": "host-marker", "session": "{primary}/session.jsonl", "ledger": "{primary}/spawns.tsv", "root_alias": "primary"},
+    {"id": "canonical-secondary-root", "text": "host-marker", "session": "{secondary}/session.jsonl", "ledger": "{secondary}/spawns.tsv", "root_alias": "secondary"},
+    {"id": "supplied-primary-secondary", "profile": "supplied", "text": "host-marker", "session": "{primary}/session.jsonl", "ledger": "{secondary}/spawns.tsv"},
+    {"id": "supplied-secondary-primary", "profile": "supplied", "text": "host-marker", "session": "{secondary}/session.jsonl", "ledger": "{primary}/spawns.tsv"},
+    {"id": "supplied-refuses-old-session", "profile": "supplied", "text": "native-marker", "session": "{home}/.claude/projects/session.jsonl"},
+    {"id": "supplied-refuses-old-ledger", "profile": "supplied", "text": "host-marker", "session": "{primary}/session.jsonl", "ledger": "{home}/.omp/agent/sessions/spawns.tsv"},
+    {"id": "native-absent", "text": "native-absent", "session": "{primary}/session.jsonl"},
+    {"id": "native-empty", "text": "native-empty", "session": "{primary}/session.jsonl"},
+    {"id": "native-post-marker-ask", "text": "native-after", "session": "{primary}/session.jsonl"},
+    {"id": "native-pre-marker-ask", "text": "native-before", "session": "{primary}/session.jsonl"},
+    {"id": "host-uncorroborated", "text": "host-uncorroborated", "session": "{secondary}/session.jsonl", "ledger": "{secondary}/spawns.tsv"},
+    {"id": "host-name-mismatch", "text": "host-name-mismatch", "session": "{secondary}/session.jsonl", "ledger": "{secondary}/spawns.tsv"},
+    {"id": "host-empty", "text": "native-empty", "session": "{secondary}/session.jsonl", "ledger": "{secondary}/spawns.tsv"},
+    {"id": "host-absent-marker", "text": "host-marker", "session": "{secondary}/session.jsonl", "ledger": "{secondary}/spawns.tsv", "ledger_kind": "empty"},
+    {"id": "host-post-marker-ask", "text": "host-after", "session": "{secondary}/session.jsonl", "ledger": "{secondary}/spawns.tsv"},
+    {"id": "host-pre-marker-ask", "text": "host-before", "session": "{secondary}/session.jsonl", "ledger": "{secondary}/spawns.tsv"}
+  ]
+}

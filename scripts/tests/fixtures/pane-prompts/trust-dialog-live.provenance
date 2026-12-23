@@ -1,0 +1,4 @@
+captured: 2026-10-24
+source: live capture, Claude Code 2.1.310
+dialog: the folder-trust dialog shown for a new folder; its options carry no numbers and come as `No, exit` (with the cursor) then `Yes, I trust this folder`
+scrubbed: the scratch folder path replaced with /Users/USER/code/project; nothing else changed

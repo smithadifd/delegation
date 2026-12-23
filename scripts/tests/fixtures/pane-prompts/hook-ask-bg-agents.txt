@@ -1,0 +1,18 @@
+  ⎿  Allowed by auto mode
+
+╭───────────────────────────────────────────────────────────────────────────────────────────╮
+│ Bash command · from the reviewer agent                                                    │
+│                                                                                           │
+│   S=/private/tmp/x/scratchpad; jq -n --arg c 'echo push $(date)' '{}' | /bin/bash -x a.sh │
+│   Run shell command                                                                       │
+│                                                                                           │
+│ Hook PreToolUse:Bash requires confirmation for this command:                              │
+│ Pipeline feeds a shell whose input cannot be checked safely; explicit confirmation is     │
+│ required. [settings]                                                                      │
+│                                                                                           │
+│ Do you want to proceed?                                                                   │
+│ ❯ 1. Yes                                                                                  │
+│   2. No                                                                                   │
+│                                                                                           │
+ Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents
+╰───────────────────────────────────────────────────────────────────────────────────────────╯

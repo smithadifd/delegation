@@ -1,0 +1,15 @@
+SHIPPED (1)
+- R1 — Rollup verb ships (PR https://github.com/smithadifd/claude-toolkit/pull/404, commit 9f8e7d6)
+
+GATED (2)
+- R5 — Reviewer flag on the ORIGIN quote — gate: reviewer flag
+    ask: resolve the reviewer's ORIGIN-quote flag on PR #405 — effort: 5 min
+    unblocks: R5 clears to merge
+    default:  stays flagged, PR sits at recommend
+- R6 — One slice past the wave's cap — gate: budget
+    ask: approve one more builder spawn past the wave's cap — effort: 1 min
+    unblocks: R6's remaining slice builds
+    default:  R6 final-parks this wave, re-charters next CHART
+
+DELIVERED (0)
+(none)

@@ -13,6 +13,8 @@ permissions:
 # copied core and ledger files byte for byte against core-vendor.pin instead.
 # Every job is gated off while this repository is private, so nothing is
 # billed; GitHub then shows the jobs as skipped, which is not a pass.
+# scripts-tests also saves a per-test report: it is the only job that runs the
+# loop and seats suites .github/workflows/loop-seats.yml does not name.
 jobs:
   ownership:
     if: ${{ !github.event.repository.private }}
@@ -57,7 +59,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest
+        run: python3 -m pip install pytest pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -69,7 +71,7 @@ jobs:
   scripts-tests:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -89,7 +91,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest
+        run: python3 -m pip install pytest pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -100,7 +102,69 @@ jobs:
         shell: bash
         run: if [ "$RUNNER_OS" = macOS ]; then brew install coreutils; fi
       - name: Test
-        run: bash scripts/ci/min-tests.sh --pytest 1285 -- python3 -m pytest -q -p no:cacheprovider scripts/tests --ignore=scripts/tests/test_lane_launch_work_kind.py
+        # The file left out on Linux needs a file system that folds case; the macOS leg runs it.
+        run: bash scripts/ci/min-tests.sh --pytest 1285 -- python3 -m pytest -q -p no:cacheprovider scripts/tests --ignore=scripts/tests/test_lane_launch_work_kind.py $([ "$RUNNER_OS" = Linux ] && echo --ignore=scripts/tests/test_receipt_store_aliases_macos.py) --junitxml="$RUNNER_TEMP/evidence/scripts-tests-01.xml"
+      - name: Evidence identity and disclosure check
+        id: evidence
+        if: ${{ !cancelled() }}
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Space-separated scripts this job must have a record for.
+          SHELL_SCRIPTS: ''
+        run: |
+          python3 - <<'PY'
+          import json, os, socket, subprocess, sys
+          from pathlib import Path
+          from xml.etree import ElementTree as E
+          e = os.environ
+          out = Path(e['RUNNER_TEMP'], 'evidence')
+          out.mkdir(parents=True, exist_ok=True)
+          missing = [s for s in e['SHELL_SCRIPTS'].split()
+                     if not (out / ('shell-' + s.replace('/', '__') + '.xml')).is_file()]
+          if missing:
+              sys.exit('no record for: ' + ' '.join(missing))
+          sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          (out / 'identity.json').write_text(json.dumps({
+              'repository': e['GITHUB_REPOSITORY'], 'sha': sha, 'head_sha': e['HEAD_SHA'],
+              'run_id': e['GITHUB_RUN_ID'], 'run_attempt': e['GITHUB_RUN_ATTEMPT'],
+              'job': e['GITHUB_JOB'], 'os': e['RUNNER_OS']}) + '\n')
+          # Drop message text; the element, and pytest's skip or xfail type, keep the outcome.
+          # A pytest.skip also keeps its reason, with the workspace path and then HOME
+          # replaced. An empty value would match between all characters and break up a
+          # path the check below looks for, so without both values the reason goes too.
+          workspace, home = e['GITHUB_WORKSPACE'], e['HOME']
+          for report in out.glob('*.xml'):
+              tree = E.parse(report)
+              for node in tree.iter():
+                  if node.tag == 'testsuite':
+                      node.attrib.pop('hostname', None)
+                      node.attrib.pop('timestamp', None)
+                  if node.tag in ('failure', 'error', 'skipped'):
+                      kind, reason = node.get('type'), node.get('message')
+                      node.attrib.clear()
+                      node.text = None
+                      if kind in ('pytest.skip', 'pytest.xfail'):
+                          node.set('type', kind)
+                      if node.tag == 'skipped' and kind == 'pytest.skip' and reason and workspace and home:
+                          node.set('message', reason.replace(workspace, '$WORKSPACE').replace(home, '$HOME'))
+              for parent in list(tree.iter()):
+                  for child in list(parent):
+                      if child.tag in ('system-out', 'system-err', 'properties'):
+                          parent.remove(child)
+              tree.write(report)
+          private = [v for v in (socket.gethostname(), e['HOME'], e['GITHUB_WORKSPACE']) if v]
+          for path in out.iterdir():
+              text = path.read_text(errors='replace')
+              if any(v in text for v in private):
+                  sys.exit('runner host name or path in ' + path.name)
+          PY
+      - name: Upload evidence
+        if: ${{ !cancelled() && steps.evidence.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: evidence-${{ github.job }}-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: error
   lanes-tests:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
@@ -124,7 +188,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest
+        run: python3 -m pip install pytest pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -156,7 +220,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest
+        run: python3 -m pip install pytest pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -188,7 +252,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest
+        run: python3 -m pip install pytest pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -220,7 +284,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest
+        run: python3 -m pip install pytest pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -252,7 +316,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest
+        run: python3 -m pip install pytest pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -303,7 +367,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest
+        run: python3 -m pip install pytest pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -335,7 +399,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest
+        run: python3 -m pip install pytest pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -370,7 +434,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest
+        run: python3 -m pip install pytest pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.

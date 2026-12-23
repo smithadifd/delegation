@@ -1,0 +1,9 @@
+2026-09-22T09:00:00Z	build:dg6 r1	claude-sonnet-5-5	kind=build(omp -p --thinking high)	dg6/run-r1.json
+2026-09-22T09:01:00Z	build:dg6 r2	claude-sonnet-5-5	kind=build(omp -p --thinking high)	dg6/run-r2.json	exit=0
+2026-09-22T09:02:00Z	build:dg6 r3	claude-sonnet-5-5	kind=build(omp -p --thinking high)	dg6/run-r3.json	exit=17
+2026-09-22T09:03:00Z	build:dg6 r4	claude-sonnet-5-5	kind=build(omp -p --thinking high)	dg6/run-r4.json	exit=lane_return_empty
+2026-09-22T09:04:00Z	build:dg6 r5	claude-sonnet-5-5	kind=build(omp -p --thinking high)	dg6/run-r5.json	exit=lane_return_empty
+2026-09-22T09:05:00Z	build:dg6 r6	claude-sonnet-5-5	kind=build(omp -p --thinking high)	dg6/run-r6.json	exit=lane_return_malformed_json
+2026-09-22T09:06:00Z	build:dg6 r7	claude-sonnet-5-5	kind=build(omp -p --thinking high)	dg6/run-r7.json	exit=lane_return_waiting_only
+2026-09-22T09:07:00Z	build:dg6 r8	claude-sonnet-5-5	kind=build(omp -p --thinking high)	dg6/run-r8.json	exit=lane_return_nonterminal
+2026-09-22T09:08:00Z	build:dg6 r9	claude-sonnet-5-5	kind=build(omp -p --thinking high)	dg6/run-r9.json	exit=lane_return_model_unattributed

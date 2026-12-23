@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Print a one-line verdict, finding count, and heading index for a hand-back.
+
+Usage:
+    summarize-handback <path>
+
+Plain-text reports use the same verdict and findings parser as review_summary.py.
+JSON verdict/findings reports are also accepted. An unreadable or unparseable report prints
+one FAIL line and exits nonzero; report bodies and finding prose are never
+printed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "skills" / "orchestrate"))
+import review_summary  # noqa: E402
+
+HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$")
+
+
+def _headings(text: str) -> list[str]:
+    return [
+        " ".join(match.group(1).split())
+        for line in review_summary._without_fenced_code(text)
+        if (match := HEADING_RE.match(line))
+    ]
+
+
+def _summary(text: str) -> tuple[str, int]:
+    parsed = review_summary._parse_json_value(text)
+    if parsed is not review_summary._NOT_JSON:
+        if not isinstance(parsed, dict):
+            raise ValueError("JSON hand-back is not an object")
+        verdict = review_summary._normalize_verdict(str(parsed.get("verdict", "")))
+        findings = parsed.get("findings")
+        if verdict is None or not isinstance(findings, list):
+            raise ValueError("JSON hand-back has no recognized verdict/findings shape")
+        return verdict, len(findings)
+
+    verdict = review_summary._find_verdict_token(text)
+    if verdict is None:
+        raise ValueError("no recognized verdict")
+    count, _first = review_summary.parse_findings(text)
+    if count == 0 and verdict in review_summary._FINDINGS_ASSERTING_VERDICTS:
+        raise ValueError("verdict asserts findings but none were counted")
+    return verdict, count
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("path", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        text = args.path.read_text(encoding="utf-8")
+        if not text:
+            raise ValueError("empty hand-back")
+        verdict, findings = _summary(text)
+        headings = _headings(text)
+    except (OSError, UnicodeError, ValueError) as error:
+        print(f"{args.path.name} FAIL findings=- headings=- reason={str(error).replace(chr(10), ' ')}")
+        return 2
+    heading_text = " | ".join(headings) if headings else "-"
+    print(
+        f"{args.path.name} verdict={verdict} findings={findings} "
+        f"headings={heading_text}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

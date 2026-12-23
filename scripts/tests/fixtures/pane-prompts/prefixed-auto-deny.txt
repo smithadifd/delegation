@@ -1,0 +1,10 @@
+  Bash command
+
+  npm run verify
+  Run the repository verification suite
+
+  Do you want to proceed?
+  ❯ 1. Yes
+    2. No
+
+log: This request will automatically deny this request in 3:41

@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""Run a worktree's changed test suites and release checks with one-line output.
+
+Usage:
+    verify [--base OID] [--handback PATH] [--suite COMMAND] <worktree>
+
+Without --suite, changed Python tests are run together with pytest and each
+changed shell test is run directly. The base is a full 40-hex commit id, never
+a ref name: --base OID, or else the row's dispatch record
+<scratch>/dispatch/<row>.base (one line: the id, then a newline), which
+scripts/roll-dispatch.sh and scripts/lane-launch.sh write once per row before
+any lane of the row runs. The record is found from the hand-back path's shape,
+<scratch>/handback/<row>-r<N>/ (the path itself or the directory holding it).
+The id must name a commit that is an ancestor of the worktree's HEAD; the
+changed paths and builder_return_check (as --base) both use it. No ref is read
+to decide it. A --base that is not a full 40-hex id (a ref name such as
+origin/main included), no --base and no record, a malformed record, or an id
+that names no commit or no ancestor of HEAD fails the run by name
+(builder=fail) and the checker does not run. --handback defaults to
+VERIFY_HANDBACK; when absent, builder_return_check still performs its
+tracked-scratch check. GitHub checks are read with `gh pr checks --json`.
+Skipped checks are reported separately and do not pass or fail.
+
+All command output goes to the printed log path. PASS requires every selected
+suite, builder_return_check, and every check that ran to pass. At least one
+GitHub check must run.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shlex
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CHECKER = ROOT / "skills" / "orchestrate" / "builder_return_check.py"
+
+
+def _run(command: list[str], cwd: Path, log, label: str) -> subprocess.CompletedProcess[str]:
+    log.write(f"\n=== {label}: {shlex.join(command)} ===\n")
+    log.flush()
+    try:
+        completed = subprocess.run(
+            command,
+            cwd=cwd,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=1200,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        log.write(f"verify command error: {error}\n")
+        log.flush()
+        return subprocess.CompletedProcess(command, 125, "")
+    log.write(completed.stdout or "")
+    log.write(f"\n=== exit {completed.returncode} ===\n")
+    log.flush()
+    return completed
+
+
+_COMMIT_ID = re.compile(r"[0-9a-f]{40}")
+_ROUND_DIR = re.compile(r"(.+)-r[0-9]+")
+
+
+def _row_record(handback: Path | None) -> Path | None:
+    """The row's dispatch record, from the hand-back's <scratch>/handback/<row>-r<N>/ shape."""
+    if handback is None:
+        return None
+    path = Path(os.path.abspath(handback))
+    for lane_dir in (path, path.parent):
+        match = _ROUND_DIR.fullmatch(lane_dir.name)
+        if match and lane_dir.parent.name == "handback":
+            return lane_dir.parent.parent / "dispatch" / f"{match.group(1)}.base"
+    return None
+
+
+def _read_record(record: Path) -> str:
+    """The id in a dispatch record: a regular file holding one 40-hex id and a newline."""
+    malformed = (
+        f"verify_base_record_malformed: {record} must be a regular file holding "
+        "one full 40-hex commit id and a newline"
+    )
+    try:
+        fd = os.open(record, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as error:
+        raise ValueError(f"{malformed} ({error})") from error
+    with os.fdopen(fd, "rb") as handle:
+        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+            raise ValueError(malformed)
+        data = handle.read(42)
+    if not re.fullmatch(rb"[0-9a-f]{40}\n", data):
+        raise ValueError(malformed)
+    return data.decode("ascii").strip()
+
+
+def _resolve_base(worktree: Path, base_arg: str | None, handback: Path | None, log) -> str:
+    """The full commit id the run judges the branch from: --base, else the row's record.
+
+    A lane can move every ref in the worktree's repository, so no ref name is
+    accepted and none is read.
+    """
+    if base_arg is not None:
+        if not _COMMIT_ID.fullmatch(base_arg):
+            raise ValueError(
+                f"verify_base_not_a_commit_id: --base must be a full 40-hex commit id, "
+                f"not {base_arg!r}; no ref is read"
+            )
+        base = base_arg
+    else:
+        record = _row_record(handback)
+        if record is None or not os.path.lexists(record):
+            raise ValueError(
+                "verify_base_missing: no --base and no row dispatch record "
+                f"({record or 'the hand-back path names no <scratch>/handback/<row>-r<N>/'})"
+            )
+        base = _read_record(record)
+    kind = _run(["git", "cat-file", "-t", base], worktree, log, "check base")
+    if kind.returncode != 0 or kind.stdout.strip() != "commit":
+        raise ValueError(f"verify_base_not_a_commit: {base} names no commit")
+    ancestor = _run(["git", "merge-base", "--is-ancestor", base, "HEAD"], worktree, log, "check base")
+    if ancestor.returncode != 0:
+        raise ValueError(f"verify_base_not_ancestor: {base} is not an ancestor of HEAD")
+    return base
+
+
+def _changed_paths(worktree: Path, base: str, log) -> list[str]:
+    paths: set[str] = set()
+    for command in (
+        ["git", "diff", "--name-only", "--diff-filter=ACMR", f"{base}...HEAD"],
+        ["git", "diff", "--name-only", "--diff-filter=ACMR", "HEAD"],
+    ):
+        completed = _run(command, worktree, log, "changed paths")
+        if completed.returncode != 0:
+            raise ValueError(f"cannot resolve changed paths with {shlex.join(command)}")
+        paths.update(line for line in completed.stdout.splitlines() if line)
+    return sorted(paths)
+
+
+def _default_suites(paths: list[str]) -> list[list[str]]:
+    python_tests = [
+        path
+        for path in paths
+        if path.endswith(".py") and Path(path).name.startswith("test")
+    ]
+    shell_tests = [
+        path
+        for path in paths
+        if path.endswith(".sh") and Path(path).name.startswith("test")
+    ]
+    suites: list[list[str]] = []
+    if python_tests:
+        suites.append(
+            ["python3", "-m", "pytest", "-q", "-p", "no:cacheprovider", *python_tests]
+        )
+    suites.extend(["bash", path] for path in shell_tests)
+    return suites
+
+
+def _check_passes(item: object) -> bool:
+    if not isinstance(item, dict):
+        return False
+    bucket = str(item.get("bucket", "")).lower()
+    state = str(item.get("state", "")).lower()
+    return bucket == "pass" and state not in {"skipped", "pending", "queued", "in_progress"}
+
+
+def _check_skipped(item: object) -> bool:
+    if not isinstance(item, dict):
+        return False
+    bucket = str(item.get("bucket", "")).lower()
+    state = str(item.get("state", "")).lower()
+    return bucket == "skipping" or state == "skipped"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--base", default=None, metavar="OID")
+    parser.add_argument("--handback", type=Path, default=os.environ.get("VERIFY_HANDBACK"))
+    parser.add_argument("--suite", action="append", default=[], metavar="COMMAND")
+    parser.add_argument("worktree", type=Path)
+    args = parser.parse_args(argv)
+
+    worktree = args.worktree.resolve()
+    log_dir = Path(tempfile.mkdtemp(prefix="claude-toolkit-verify."))
+    log_path = log_dir / "verify.log"
+    suite_passes = 0
+    suite_total = 0
+    builder_ok = False
+    check_passes = 0
+    check_total = 0
+    check_skipped = 0
+    check_reason = ""
+    failed = False
+
+    with log_path.open("w", encoding="utf-8") as log:
+        base: str | None = None
+        if not worktree.is_dir():
+            log.write(f"worktree is not a directory: {worktree}\n")
+            failed = True
+            suites: list[list[str]] = []
+        else:
+            try:
+                base = _resolve_base(worktree, args.base, args.handback, log)
+            except ValueError as error:
+                log.write(f"{error}\n")
+                failed = True
+            try:
+                if args.suite:
+                    suites = [["bash", "-c", command] for command in args.suite]
+                elif base is None:
+                    suites = []
+                else:
+                    suites = _default_suites(_changed_paths(worktree, base, log))
+            except ValueError as error:
+                log.write(f"{error}\n")
+                suites = []
+                failed = True
+
+        suite_total = len(suites)
+        if suite_total == 0:
+            log.write("no changed test suites selected\n")
+            failed = True
+        for index, command in enumerate(suites, start=1):
+            completed = _run(command, worktree, log, f"suite {index}")
+            if completed.returncode == 0:
+                suite_passes += 1
+            else:
+                failed = True
+
+        if base is None:
+            log.write("builder return check not run: no base\n")
+        else:
+            checker = Path(os.environ.get("BUILDER_RETURN_CHECK", CHECKER))
+            check_command = ["python3", "-I", str(checker), str(worktree), "--base", base]
+            if args.handback is not None:
+                check_command.extend(["--handback", str(args.handback.resolve())])
+            completed = _run(check_command, worktree, log, "builder return check")
+            builder_ok = completed.returncode == 0
+        failed = failed or not builder_ok
+
+        completed = _run(
+            ["gh", "pr", "checks", "--json", "name,state,bucket"],
+            worktree,
+            log,
+            "GitHub checks",
+        )
+        try:
+            checks = json.loads(completed.stdout)
+            if not isinstance(checks, list):
+                raise ValueError("GitHub check response is not a list")
+        except (json.JSONDecodeError, ValueError) as error:
+            log.write(f"invalid GitHub checks JSON: {error}\n")
+            checks = []
+            failed = True
+        else:
+            check_skipped = sum(_check_skipped(item) for item in checks)
+            check_total = len(checks) - check_skipped
+            check_passes = sum(_check_passes(item) for item in checks)
+            if check_total == 0:
+                log.write("GitHub reported no checks that ran\n")
+                check_reason = "no-github-checks"
+                failed = True
+            elif check_passes != check_total:
+                failed = True
+        if completed.returncode != 0:
+            failed = True
+
+    verdict = "FAIL" if failed else "PASS"
+    reason = f" reason={check_reason}" if check_reason else ""
+    print(
+        f"verify {verdict} suites={suite_passes}/{suite_total} "
+        f"builder={'pass' if builder_ok else 'fail'} "
+        f"checks={check_passes}/{check_total} skipped={check_skipped}"
+        f"{reason} log={log_path}"
+    )
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

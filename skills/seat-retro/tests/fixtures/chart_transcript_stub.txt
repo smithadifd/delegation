@@ -1,0 +1,2 @@
+seat line: claude-fable-5-1 STANDARD worktree=/tmp/wt branch=cy/chart cmux=workspace:1 hook loaded
+tool: Write path=/tmp/demo/wrapper

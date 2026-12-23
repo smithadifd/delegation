@@ -1,0 +1,12 @@
+VERDICT: REQUEST_CHANGES
+
+FINDINGS
+- [contractual-accuracy, high] agents/builder.md:27 — the CU-HARNESS line ("builders run as confined bare Codex builders in Codex proper; OMP `--cwd` and tool allowlists are not a filesystem sandbox; prose never substitutes for structural confinement") is unqualified, stated as a blanket fact in the universal `builder` agent file (frontmatter `model: sonnet`, the same agent type used across every orchestrate lane, not just CU). It is only true for CU-lane bare-`codex exec` builders. Repair commit ff20faf ("docs: scope CU harness rule to CU builders") re-scoped all three occurrences in skills/orchestrate/SKILL.md but never touched agents/builder.md — it still reads as universal.
+  Do not trust the builder's own claim: the fix transcript records it explicitly reasoning "agents/builder.md is already correctly scoped ... so I'm leaving it untouched" — verified false by reading current bytes.
+- none other found: DESTRUCTIVE-COMMANDS/SECRETS remain byte-identical and adjacent across agents/builder.md and SKILL.md; ADR 0024 semantics preserved verbatim; cleanup-ownership rewrite is consistent between builder.md and SKILL.md; branch touches only agents/builder.md and skills/orchestrate/SKILL.md.
+
+CHECKS
+- git status/git log in the review worktree: clean, 3 commits.
+- git diff --stat: only agents/builder.md (+17/-3) and skills/orchestrate/SKILL.md (+59/-15).
+- grep -n "CU-HARNESS" both files: agents/builder.md:27 unqualified; SKILL.md:410,1133,3223 correctly read "CU builder brief".
+- Requested model/effort for this review lane: Sonnet 5 (this session); no separate effort pin given in the prompt.

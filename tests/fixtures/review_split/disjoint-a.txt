@@ -1,0 +1,8 @@
+VERDICT: REQUEST_CHANGES
+
+FINDINGS:
+- The timeout wrapper is double-counted in list_pool_pids.
+- Pattern matching is prompt-content-sensitive.
+
+ANALYSIS:
+Cap enforcement is broken for every pool.

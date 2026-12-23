@@ -1,0 +1,5 @@
+VERDICT: APPROVE_WITH_FINDINGS
+FINDINGS:
+- Fail closed on pgrep exit code greater than 1 rather than treating an enumeration error as 0 matches.
+ANALYSIS:
+Dedup logic is correct; the remaining finding is enumeration error handling.

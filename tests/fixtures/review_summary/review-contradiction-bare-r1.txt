@@ -1,0 +1,7 @@
+VERDICT: APPROVE_WITH_FINDINGS
+
+Observations, written under a heading shape this parser does not know:
+
+The first concern is prose, not a bullet under a known heading. The
+second concern sits in the same paragraph. Nothing here is countable,
+so the count and the verdict contradict each other.

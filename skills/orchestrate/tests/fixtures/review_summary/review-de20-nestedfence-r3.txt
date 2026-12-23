@@ -1,0 +1,9 @@
+VERDICT: REQUEST_CHANGES
+Findings
+- MAJOR A
+
+  - ```text
+    evidence
+    ```
+
+- MAJOR B

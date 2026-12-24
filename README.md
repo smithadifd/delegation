@@ -51,10 +51,15 @@ any of them; the three are described here so that their names in the code
 make sense.
 
 - **claude-toolkit** is the private development source these files come
-  from. This repository is exported from it at one source commit, which
-  [VENDORING.md](VENDORING.md) records, and is regenerated from a later
-  commit rather than edited by hand. claude-toolkit is not published, and
-  no step in this README needs a checkout of it.
+  from. This repository was first exported from it, at the commit
+  [VENDORING.md](VENDORING.md) keeps as history. A package file is now edited
+  and reviewed here first, released here under a new tag, and then copied into
+  claude-toolkit at that tag; VENDORING.md has the steps and names the files
+  that change in another repository instead. The `adapters` and `jobs` files
+  in the package, as the `parts` map in `layers.json` names them, are still
+  edited in claude-toolkit, and both reviews of a release check its diff for
+  them because no command here refuses them. claude-toolkit is not published,
+  and no step in this README needs a checkout of it.
 - **[harness-core](https://github.com/smithadifd/harness-core)** is the
   public default tier of the harness. Here the harness is the working setup
   around Claude Code sessions and the agents they start: rules, guard hooks
@@ -222,7 +227,7 @@ Some of the offline test commands also fail on a clean machine today. A hosted
 test workflow is included, `.github/workflows/ci.yml`, but its jobs run only
 while the repository is public; this README makes no claim that any of them has
 run or passed. [Hosted workflows](#hosted-workflows) describes it and the
-three workflows beside it.
+four workflows beside it.
 
 ```sh
 # Offline acceptance
@@ -284,7 +289,7 @@ The first command checks the copied core and ledger files byte for byte against
 
 ## Hosted workflows
 
-The export carries four GitHub Actions workflows.
+This repository has five GitHub Actions workflows.
 
 - `.github/workflows/ci.yml` (`Tests`) runs on pull requests, when one is
   opened, updated, reopened or marked ready, and on pushes to `main`. Its jobs
@@ -313,6 +318,12 @@ The export carries four GitHub Actions workflows.
   Every suite step pins the number of checks its run must pass, one number for
   each system where the two differ. The jobs are all skipped while the
   repository is private. It reads no repository secret.
+- `.github/workflows/release-source.yml` (`Release source`) runs when a tag
+  whose name starts with `v` is pushed. On Ubuntu 24.04 it runs
+  `scripts/release-source.py check` on the tagged commit against the release
+  before it. It is the public record of that check, not the refusal: the same
+  command runs before the tag is made ([VENDORING.md](VENDORING.md)). It is
+  skipped while the repository is private and reads no repository secret.
 - `.github/workflows/no-person.yml` (`No person`) runs on the same pull request
   events and on pushes to `main`, while the repository is private too. It runs
   `scripts/check-no-person.py` over every tracked file and path name, which

@@ -13,11 +13,13 @@ HEAD when absent) only when both files name the same S, S is an ancestor of
 COMMIT, both are on origin/main, the records rebuilt from S equal lanes.manifest
 byte for byte, and no package blob or mode differs between S and COMMIT.
 
-TAG is the last checked release. Its own lists say which files are the package
-and which may change: the paths, modes, executable lists and core pin must
-equal TAG's, and a changed package file must be a lanes or loop-seats member.
-check also refuses any other file added or changed since TAG unless it is a
-regular file that COMMIT's own ownership list names.
+TAG is the last checked release. Its own lists say which files are the package:
+the paths, modes, executable lists and the core, review-gate and job-host pins
+must equal TAG's. A package file that one of those three pins names at TAG must
+not change here, whatever any other list says. Any other changed package file
+must be a lanes or loop-seats member at TAG, or be named by the ownership list
+of COMMIT (of HEAD for refresh). check also refuses any other file added or
+changed since TAG unless it is a regular file that the same list names.
 
 Everything is read from committed objects, never the working tree or the index.
 Nothing is fetched: fetch origin first. An origin/main that is behind can only
@@ -39,6 +41,11 @@ REPO = 'smithadifd/delegation'
 REQUIRED = ('.lanes-manifest', '.lanes-executables')
 MEMBERS = ('.lanes-manifest', '.loop-seats-manifest')
 LISTS = (*MEMBERS, '.lanes-executables', '.loop-seats-executables')
+# Pin file: its repository, and the folder here that its paths are relative to.
+VENDORS = {
+    'review-gate-vendor.pin': ('smithadifd/review-gate', 'skills/_lib/review_gate/'),
+    'job-host-vendor.pin': ('smithadifd/job-host', ''),
+}
 
 
 def _load():
@@ -94,6 +101,27 @@ def _listed(root, tree, sha, path):
     return core._body(core._lines(_control(root, tree, sha, path), path), path)
 
 
+def _owned(root, tree, sha):
+    return core._body(core._lines(_control(root, tree, sha, core.OWN), core.OWN), core.OWN)
+
+
+def _pinned(root, tree, sha):
+    """Return every path that a pin at SHA names; those files change in their own repository.
+
+    The core pin has its own parser. The other two are comments and blank lines,
+    then `repo`, `tag` and `sha` in that order, then sorted `blob path` lines.
+    """
+    named = set(core._core(_control(root, tree, sha, core.PIN)).blobs)
+    for pin, (repo, folder) in VENDORS.items():
+        text = '\n'.join(core._lines(_control(root, tree, sha, pin), pin)) + '\n'
+        body = re.fullmatch(rf'(?:(?:#.*)?\n)*repo {re.escape(repo)}\ntag {core.TAG.pattern}\nsha {core.OID.pattern}\n'
+                            rf'((?:{core.OID.pattern} \S+\n)+)', text)
+        if not body:
+            _refuse('pin_malformed', f'{pin} at {sha}')
+        named.update(folder + path for path in core._body([line[41:] for line in body[1].split('\n')[:-1]], pin))
+    return named
+
+
 def _names(before, after):
     return [('removed', p) for p in before - after] + [('added', p) for p in after - before]
 
@@ -107,14 +135,17 @@ def _scope(root, tag, commit, tree):
     before = core._entries(root, tag)
     package = core._package_record(_control(root, before, tag, core.PKG)).keys()
     findings = _names(package, core._package_record(_control(root, tree, commit, core.PKG)).keys())
-    for path in (core.PIN, *REQUIRED):
+    for path in REQUIRED:
         _control(root, before, tag, path)
-    for path in (core.PIN, *LISTS):
+    for path in (core.PIN, *VENDORS, *LISTS):
         if before.get(path) != tree.get(path):
             findings.append(('control', path))
             if path in LISTS:
                 findings.extend(_names(_listed(root, before, tag, path), _listed(root, tree, commit, path)))
+    # Pins and members come from TAG, so that a commit cannot free a file by editing a list.
+    pinned = _pinned(root, before, tag)
     members = set().union(*(_listed(root, before, tag, path) for path in MEMBERS))
+    owned = _owned(root, tree, commit)
     for path in package:
         old, new = before.get(path), tree.get(path)
         if old is None or new is None:
@@ -122,15 +153,18 @@ def _scope(root, tag, commit, tree):
             continue
         if old[0] != new[0]:
             findings.append(('mode', path))
-        if old[1] != new[1] and path not in members:
-            findings.append(('not-owned', path))
+        if old[1] != new[1]:
+            if path in pinned:
+                findings.append(('pinned', path))
+            elif path not in members and path not in owned:
+                findings.append(('not-owned', path))
     return package, findings
 
 
 def _unowned(root, tag, commit, tree, package):
     """Name every file outside the package that differs from TAG's and that COMMIT does not own."""
     before = core._entries(root, tag)
-    owned = core._body(core._lines(_control(root, tree, commit, core.OWN), core.OWN), core.OWN)
+    owned = _owned(root, tree, commit)
     return [('unowned', path) for path, entry in tree.items()
             if before.get(path) != entry and path not in package
             and (path not in owned or entry[0] not in (core.REG, core.EXE))]

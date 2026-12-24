@@ -1,8 +1,9 @@
 """scripts/release-source.py against temporary repositories.
 
 `hub` stands in for the published repository: a tagged release whose package
-has lanes and loop-seats members plus one core, one review-gate and one
-toolkit-support file. Releases are checked in a fresh clone of it, made over
+has lanes and loop-seats members, one file that no list but the ownership list
+names, and one file for each of the core, review-gate and job-host pins, with
+the last two pins themselves. Releases are checked in a fresh clone of it, made over
 file:// so that it holds only what a branch or tag still reaches.
 """
 import os
@@ -17,10 +18,13 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 PIN, PKG, OWN = 'delegation-source.pin', 'lanes.manifest', '.lanes-owned-manifest'
 TOOLKIT = 'd' * 40
-CORE, GATE, SUPPORT = 'core/x.txt', 'gate/gate.py', 'support/tool.py'
+CORE, GATE, HOST, SUPPORT = 'core/x.txt', 'skills/_lib/review_gate/gate.py', 'launchd-kit/lib.sh', 'support/tool.py'
+CORE_PIN, GATE_PIN, HOST_PIN = 'core-vendor.pin', 'review-gate-vendor.pin', 'job-host-vendor.pin'
+# Each pin, a file it names, and that file's name inside the pin.
+PINNED = [(CORE_PIN, CORE, CORE), (GATE_PIN, GATE, 'gate.py'), (HOST_PIN, HOST, HOST)]
 FILES = {
     'lanes/a.sh': 0o755, 'lanes/b.txt': 0o644, 'seats/c.py': 0o644, 'seats/run.sh': 0o755,
-    CORE: 0o644, GATE: 0o644, SUPPORT: 0o644,
+    CORE: 0o644, GATE: 0o644, HOST: 0o644, SUPPORT: 0o644, GATE_PIN: 0o644, HOST_PIN: 0o644,
 }
 LISTS = {
     '.lanes-manifest': ['.lanes-executables', 'lanes/a.sh', 'lanes/b.txt'],
@@ -37,6 +41,10 @@ def env():
     who = {f'GIT_{role}_{key}': value for role in ('AUTHOR', 'COMMITTER')
            for key, value in (('NAME', 'fixture'), ('EMAIL', 'fixture@example.invalid'))}
     return kept | who | {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}
+
+
+def vendor_pin(name, *paths):
+    return f'repo smithadifd/{name}\ntag v0.0.1\nsha {"c" * 40}\n' + ''.join(f'{"b" * 40} {p}\n' for p in paths)
 
 
 def git(repo, *args):
@@ -141,14 +149,15 @@ def hub(tmp_path):
         write(repo, path, (ROOT / path).read_text())
     for path, mode in FILES.items():
         write(repo, path, f'first {path}\n', mode)
+    write(repo, GATE_PIN, '# note\n\n' + vendor_pin('review-gate', 'gate.py', 'store.py'))
+    write(repo, HOST_PIN, vendor_pin('job-host', 'job-host/host.sh', HOST))
     for path, lines in LISTS.items():
         write(repo, path, ''.join(line + '\n' for line in lines))
     commit(repo, 'package')
-    write(repo, 'core-vendor.pin', 'repo smithadifd/harness-core\ntag v0.0.1\nsha ' + 'c' * 40
-          + f'\n{blob(repo, CORE)} {CORE}\n')
+    write(repo, CORE_PIN, vendor_pin('harness-core', CORE).replace('b' * 40, blob(repo, CORE)))
     write(repo, PKG, records(repo, TOOLKIT, FILES))
     write(repo, OWN, '')
-    own(repo, *(FILES.keys() - {CORE}), *LISTS, *SCRIPTS, OWN, PKG, 'core-vendor.pin', 'README.md')
+    own(repo, *(FILES.keys() - {CORE}), *LISTS, *SCRIPTS, OWN, PKG, CORE_PIN, 'README.md')
     commit(repo, 'extraction')
     git(repo, 'tag', 'v0.1.0')
     assert run(repo, 'scripts/check-lanes-core.py') == (0, 'lanes ownership: ok\n', '')
@@ -355,18 +364,20 @@ def _change(path):
     return change
 
 
-def _change_with_core_pin(repo):
-    before = blob(repo, CORE)
-    write(repo, CORE, 'changed\n')
-    swap(repo, 'core-vendor.pin', before, git(repo, 'hash-object', CORE))
-    return FILES
+def _change_core_and_own_it(repo):
+    own(repo, CORE)
+    return _change(CORE)(repo)
+
+
+def _change_and_disown(repo):
+    swap(repo, OWN, SUPPORT + '\n', '')
+    return _change(SUPPORT)(repo)
 
 
 def _claim(repo):
-    # The candidate lists a review-gate file as its own member and edits it.
-    write(repo, GATE, 'changed\n')
-    write(repo, '.lanes-manifest', ''.join(f'{p}\n' for p in sorted([*LISTS['.lanes-manifest'], GATE])))
-    return FILES
+    # The candidate lists a file as its own member, takes it off the ownership list and edits it.
+    write(repo, '.lanes-manifest', ''.join(f'{p}\n' for p in sorted([*LISTS['.lanes-manifest'], SUPPORT])))
+    return _change_and_disown(repo)
 
 
 def _executable_list(repo):
@@ -378,13 +389,14 @@ def _executable_list(repo):
     (_add, ['added lanes/new.txt', 'control .lanes-manifest']),
     (_remove, ['control .lanes-manifest', 'removed lanes/b.txt']),
     (_rename, ['added lanes/new.txt', 'control .lanes-manifest', 'removed lanes/b.txt']),
-    (_change(CORE), [f'not-owned {CORE}']),
-    (_change(GATE), [f'not-owned {GATE}']),
-    (_change(SUPPORT), [f'not-owned {SUPPORT}']),
-    (_change_with_core_pin, ['control core-vendor.pin', f'not-owned {CORE}']),
-    (_claim, [f'added {GATE}', 'control .lanes-manifest', f'not-owned {GATE}']),
+    (_change(CORE), [f'pinned {CORE}']),
+    (_change_core_and_own_it, [f'pinned {CORE}']),
+    (_change(GATE), [f'pinned {GATE}']),
+    (_change(HOST), [f'pinned {HOST}']),
+    (_change_and_disown, [f'not-owned {SUPPORT}']),
+    (_claim, [f'added {SUPPORT}', 'control .lanes-manifest', f'not-owned {SUPPORT}']),
     (_executable_list, ['added seats/c.py', 'control .loop-seats-executables']),
-], ids=['add', 'remove', 'rename', 'core', 'gate', 'support', 'core-pin', 'claimed-member', 'executables'])
+], ids=['add', 'remove', 'rename', 'core', 'core-owned', 'gate', 'host', 'disowned', 'claimed-member', 'executables'])
 def test_a_change_outside_the_released_package_is_refused_by_name(hub, change, expected):
     paths = change(hub)
     head = commit(hub, 'outside')
@@ -396,6 +408,65 @@ def test_a_change_outside_the_released_package_is_refused_by_name(hub, change, e
     commit(hub, 'records by hand')
     result = findings(release_source(clone(hub), 'check'))
     assert [line for line in result if not line.startswith(('source-lacks', 'records'))] == expected
+
+
+@pytest.mark.parametrize('with_file', [False, True], ids=['pin', 'pin-and-file'])
+@pytest.mark.parametrize('pin, path, name', PINNED, ids=['core', 'gate', 'host'])
+def test_a_changed_pin_is_refused_and_frees_no_file(hub, pin, path, name, with_file):
+    # The candidate takes the file's name out of the pin, so only TAG's pin still names it.
+    swap(hub, pin, f' {name}\n', f' {name}.moved\n')
+    if with_file:
+        write(hub, path, 'changed\n')
+    head = commit(hub, 'pin')
+    expected = [f'control {pin}'] + ([f'pinned {path}'] if with_file else [])
+    assert findings(release_source(hub, 'refresh')) == expected
+    record_by_hand(hub, head)
+    commit(hub, 'records by hand')
+    assert findings(release_source(clone(hub), 'check')) == expected
+
+
+def test_a_pinned_file_is_refused_even_when_it_is_a_member(hub):
+    write(hub, HOST_PIN, vendor_pin('job-host', 'lanes/b.txt'))
+    commit(hub, 'pin a member')
+    git(hub, 'tag', 'v0.2.0')
+    edit(hub, 'lanes/b.txt')
+    assert findings(release_source(hub, 'refresh', previous='v0.2.0')) == ['pinned lanes/b.txt']
+
+
+def test_an_owned_file_that_is_no_member_passes(hub):
+    edit(hub, SUPPORT)
+    refresh_and_commit(hub)
+    copy = clone(hub)
+    assert git(copy, 'diff', '--name-only', 'v0.1.0', 'HEAD^') == SUPPORT
+    verified(release_source(copy, 'check'))
+    assert run(copy, SCRIPTS[0]) == (0, 'lanes ownership: ok\n', '')
+
+
+@pytest.mark.parametrize('pin, repo', [(GATE_PIN, 'review-gate'), (HOST_PIN, 'job-host')], ids=['gate', 'host'])
+@pytest.mark.parametrize('old, new, expected', [
+    ('repo smithadifd/', 'repo someone/', 'pin_malformed'),
+    ('repo ', 'Repo ', 'pin_malformed'),
+    ('repo ', ' repo ', 'pin_malformed'),
+    ('tag v0.0.1\n', '', 'pin_malformed'),
+    ('tag v0.0.1\n', 'tag main\n', 'pin_malformed'),
+    ('sha c', 'sha C', 'pin_malformed'),
+    ('b' * 40 + ' a.sh', 'b' * 39 + ' a.sh', 'pin_malformed'),
+    (' a.sh', '  a.sh', 'pin_malformed'),
+    (' b.sh\n', ' b.sh\n\n', 'pin_malformed'),
+    (' a.sh\n', ' a.sh\n# note\n', 'pin_malformed'),
+    (' b.sh\n', ' b.sh', None),
+    (' a.sh', ' ./a.sh', None),
+    (' a.sh', ' c.sh', None),
+])
+def test_a_near_miss_of_the_pin_grammar_at_the_previous_tag_is_refused(hub, pin, repo, old, new, expected):
+    text = vendor_pin(repo, 'a.sh', 'b.sh')
+    assert old in text
+    write(hub, pin, text.replace(old, new, 1))
+    commit(hub, 'near miss')
+    git(hub, 'tag', 'v0.2.0')
+    edit(hub)
+    # Without a reason of its own, the shared parser names the pin instead.
+    assert refusal(release_source(hub, 'refresh', previous='v0.2.0')) == (expected or pin)
 
 
 @pytest.mark.parametrize('listed', [True, False])
@@ -489,7 +560,7 @@ def test_the_release_commit_is_a_full_id(released, name):
     assert refusal(release_source(copy, 'check', name)) == 'commit_invalid'
 
 
-@pytest.mark.parametrize('path', ['core-vendor.pin', '.lanes-manifest', '.lanes-executables'])
+@pytest.mark.parametrize('path', [CORE_PIN, GATE_PIN, HOST_PIN, '.lanes-manifest', '.lanes-executables'])
 def test_a_previous_tag_without_its_lists_is_refused(released, path):
     held = (released / path).read_bytes()
     (released / path).unlink()
@@ -510,6 +581,7 @@ def test_a_lanes_only_release_has_no_loop_seats_lists(hub):
     own(hub, PIN)
     commit(hub, 'records')
     verified(release_source(clone(hub), 'check', previous='v0.2.0'))
+    swap(hub, OWN, 'seats/c.py\n', '')
     edit(hub, 'seats/c.py')
     assert findings(release_source(hub, 'refresh', previous='v0.2.0')) == ['not-owned seats/c.py']
 

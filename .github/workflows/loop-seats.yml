@@ -1,8 +1,15 @@
-# The joint export adds these suites alongside the lanes workflow.
-# The review dispatcher stays whole in the toolkit until M3.
-# Each suite has its own step, and every step after a job's first suite runs
-# even when an earlier one failed, so one run shows every fault. A failed step
-# still fails its job.
+# TRIAL BRANCH, NOT FOR MERGE. This copy runs every job on Linux and on macOS
+# once, to show which suites pass on each system and how many cases each counts.
+# Every count floor is set to 1 for that, so a green run here proves nothing
+# about the counts: read the numbers in the job logs. The Tests workflow does
+# not run on this branch.
+#
+# Each suite has its own step, and every suite step runs even when an earlier
+# step failed, so one run shows every fault. A failed step still fails its job.
+# Time limits are wide for the trial: 900 seconds for one case, and a limit on
+# each suite step, so one hung suite ends before the job does. The step limits
+# add up to more than the job limit, so several slow or hung suites can still
+# use up the job and leave later ones without a result.
 name: Loop and seats
 "on":
   push:
@@ -20,8 +27,12 @@ env:
 jobs:
   loop-merge:
     if: ${{ !github.event.repository.private }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -32,15 +43,18 @@ jobs:
       - name: Test dependencies
         run: |
           python3 -m pip install "$PIN_PYTEST" "$PIN_TIMEOUT" pyyaml
-          sudo apt-get update
-          sudo apt-get install -y zsh dash jq coreutils
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update; sudo apt-get install -y zsh dash jq coreutils; fi
+          if [ "$RUNNER_OS" = macOS ]; then brew install coreutils jq; fi
       # Count the full file on its own so other suites cannot satisfy its floor.
       - name: Merge PR
-        run: bash scripts/ci/run-suite.sh --min-tests 2620 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-merge-01.xml" scripts/tests/test_merge_pr.py
+        if: ${{ !cancelled() }}
+        timeout-minutes: 240
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-merge-01.xml" scripts/tests/test_merge_pr.py
       - name: Receipt store boundary
         if: ${{ !cancelled() }}
+        timeout-minutes: 90
         run: |
-          bash scripts/ci/run-suite.sh --min-tests 173 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-merge-02.xml" scripts/tests/test_receipt_store_boundary.py
+          bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-merge-02.xml" scripts/tests/test_receipt_store_boundary.py
       - name: Evidence identity and disclosure check
         id: evidence
         if: ${{ !cancelled() }}
@@ -103,13 +117,13 @@ jobs:
           path: ${{ runner.temp }}/evidence/
           if-no-files-found: error
 
-  # One process on each system, and the only job in either workflow that runs this
-  # file: its cases bound how long the landing script may take. The report keeps
-  # the name it had when loop-state ran this file.
+  # One process on each system, and the only job that runs these two files: their
+  # cases bound how long a script may take. The reports keep the names they had
+  # when loop-state ran these files.
   loop-post-ready:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 150
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
@@ -127,10 +141,16 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update; sudo apt-get install -y zsh dash jq coreutils; fi
           if [ "$RUNNER_OS" = macOS ]; then brew install coreutils jq; fi
       - name: Post-READY
+        if: ${{ !cancelled() }}
+        timeout-minutes: 240
         # 900 seconds is the runner's stop for a hung case, not the tests' own limit.
         # test_a_field_walk_no_stub_string_hides_or_forges_a_line needs it: it took
         # 626 seconds on macOS.
-        run: bash scripts/ci/run-suite.sh --min-tests 698 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-state-01.xml" scripts/tests/test_roll_land_post_ready.py
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-state-01.xml" scripts/tests/test_roll_land_post_ready.py
+      - name: Spawn ledger loop
+        if: ${{ !cancelled() }}
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-state-19.xml" scripts/lanes/tests/test_spawn_ledger_loop.py
       - name: Evidence identity and disclosure check
         id: evidence
         if: ${{ !cancelled() }}
@@ -195,8 +215,12 @@ jobs:
 
   loop-state:
     if: ${{ !github.event.repository.private }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -210,52 +234,67 @@ jobs:
       - name: Test dependencies
         run: |
           python3 -m pip install "$PIN_PYTEST" "$PIN_TIMEOUT" "$PIN_XDIST" pyyaml
-          sudo apt-get update
-          sudo apt-get install -y zsh dash jq coreutils
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update; sudo apt-get install -y zsh dash jq coreutils; fi
+          if [ "$RUNNER_OS" = macOS ]; then brew install coreutils jq; fi
           npm install --global @openai/codex
           codex sandbox --help
       - name: Adapter registry
-        run: bash scripts/ci/run-suite.sh --min-tests 66 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-02.xml" scripts/tests/test_adapter_registry.py
+        if: ${{ !cancelled() }}
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-state-02.xml" scripts/tests/test_adapter_registry.py
       - name: Review reader parity
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 56 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-03.xml" scripts/tests/test_review_reader_parity.py
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-state-03.xml" scripts/tests/test_review_reader_parity.py
       - name: Loop adapter
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 119 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-04.xml" scripts/tests/test_loop_adapter.py
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-state-04.xml" scripts/tests/test_loop_adapter.py
       - name: Loop adapter close
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 69 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-05.xml" scripts/tests/test_loop_adapter_close.py
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-state-05.xml" scripts/tests/test_loop_adapter_close.py
       - name: Loop and seats cutover
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 13 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-06.xml" scripts/tests/test_cutover_loop.py scripts/tests/test_cutover_seats.py
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-state-06.xml" scripts/tests/test_cutover_loop.py scripts/tests/test_cutover_seats.py
       - name: Fast-forward push
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 101 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-07.xml" scripts/tests/test_ff_push.py
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-state-07.xml" scripts/tests/test_ff_push.py
       - name: Reviewed head
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 99 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-08.xml" scripts/tests/test_reviewed_head.py
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-state-08.xml" scripts/tests/test_reviewed_head.py
       - name: Builder brief
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 239 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-09.xml" scripts/tests/test_mk_builder_brief.py
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-state-09.xml" scripts/tests/test_mk_builder_brief.py
       - name: Review migration
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 145 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-10.xml" scripts/tests/test_review_migration.py
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-state-10.xml" scripts/tests/test_review_migration.py
       - name: Waste audit
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 57 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-11.xml" scripts/tests/test_waste_audit.py
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-state-11.xml" scripts/tests/test_waste_audit.py
       - name: Hardening debt
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 127 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-12.xml" scripts/tests/test_hardening_debt.py
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-state-12.xml" scripts/tests/test_hardening_debt.py
       - name: Shell recorder
-        # Runs one shell suite and writes its report from that suite's own exit code.
+        # Runs one shell suite, prints how many of its checks passed, and writes its
+        # report from that suite's own exit code.
         if: ${{ !cancelled() }}
         run: |
           mkdir -p "$RUNNER_TEMP/evidence"
           cat > "$RUNNER_TEMP/rec.sh" <<'EOF'
           script=$1
           shift 2
-          rc=0
-          "$@" || rc=$?
+          log=$(mktemp "$RUNNER_TEMP/rec.XXXXXX") || exit 1
+          "$@" 2>&1 | tee "$log"
+          rc=${PIPESTATUS[0]}
+          echo "suite count: $script on $RUNNER_OS: $(grep -c '^PASS: ' "$log") passed, $(grep -c '^FAIL' "$log") failed, exit $rc"
           python3 - "$script" "$rc" <<'PY'
           import hashlib, os, sys
           from xml.etree import ElementTree as E
@@ -273,52 +312,63 @@ jobs:
           EOF
       - name: test-roll-post-fix.sh
         if: ${{ !cancelled() }}
+        timeout-minutes: 90
         run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-post-fix.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-roll-post-fix.sh
       - name: test-roll-post-fix-reviewed-base.sh
         if: ${{ !cancelled() }}
+        timeout-minutes: 90
         run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-post-fix-reviewed-base.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-roll-post-fix-reviewed-base.sh
       - name: test-roll-queue.sh
         if: ${{ !cancelled() }}
+        timeout-minutes: 90
         run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-queue.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-roll-queue.sh
       - name: test-roll-land.sh
         if: ${{ !cancelled() }}
+        timeout-minutes: 90
         run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-land.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-roll-land.sh
       - name: test-worktree-census.sh
         if: ${{ !cancelled() }}
+        timeout-minutes: 90
         run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-worktree-census.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-worktree-census.sh
       - name: test-mcp-json-rail.sh
         if: ${{ !cancelled() }}
+        timeout-minutes: 90
         run: bash "$RUNNER_TEMP/rec.sh" test-mcp-json-rail.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash test-mcp-json-rail.sh
       - name: Model selection dispatchers
-        # Two workers here and in the seven steps below, not one per core: their
+        # Two workers here and in the six steps below, not one per core: their
         # cases start processes of their own.
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 2 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-13.xml" scripts/tests/test_model_selection_dispatchers.py
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-13.xml" scripts/tests/test_model_selection_dispatchers.py
       - name: Train PR
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 428 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-14.xml" scripts/tests/test_train_pr.py
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-14.xml" scripts/tests/test_train_pr.py
       - name: Train reader
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 229 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-15.xml" scripts/tests/test_train_reader.py
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-15.xml" scripts/tests/test_train_reader.py
       - name: Ledger drift
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 12 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-16.xml" scripts/tests/test_ledger_drift.py
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-16.xml" scripts/tests/test_ledger_drift.py
       - name: Row item
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 743 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-17.xml" scripts/tests/test_row_item.py
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-17.xml" scripts/tests/test_row_item.py
       - name: Apply reviewed patch
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 15 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-18.xml" scripts/tests/test_apply_reviewed_patch.py
-      - name: Spawn ledger loop
-        if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 2 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-19.xml" scripts/lanes/tests/test_spawn_ledger_loop.py
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-18.xml" scripts/tests/test_apply_reviewed_patch.py
       - name: Review gate loader
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 113 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-20.xml" scripts/tests/test_review_gate_loader.py
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-20.xml" scripts/tests/test_review_gate_loader.py
       - name: Work loop
         if: ${{ !cancelled() }}
+        timeout-minutes: 90
         run: >-
-          bash scripts/ci/run-suite.sh --min-tests 199 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-21.xml"
+          bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-state-21.xml"
           skills/work/tests/test_loop_claim_lease.py
           skills/work/tests/test_loop_heartbeat.py
           skills/work/tests/test_loop_operator.py
@@ -397,8 +447,12 @@ jobs:
 
   loop-seats-skills:
     if: ${{ !github.event.repository.private }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -412,25 +466,30 @@ jobs:
       - name: Test dependencies
         run: |
           python3 -m pip install "$PIN_PYTEST" "$PIN_TIMEOUT" pyyaml
-          sudo apt-get update
-          sudo apt-get install -y zsh dash jq coreutils
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update; sudo apt-get install -y zsh dash jq coreutils; fi
+          if [ "$RUNNER_OS" = macOS ]; then brew install coreutils jq; fi
           npm install --global @openai/codex
           codex sandbox --help
       - name: Seat continuation, elicitation, records and election identity
+        if: ${{ !cancelled() }}
+        timeout-minutes: 90
         run: >-
-          bash scripts/ci/run-suite.sh --min-tests 369 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-01.xml"
+          bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-01.xml"
           launchd-kit/test-continuation.py launchd-kit/test-elicitation.py
           launchd-kit/test-records.py launchd-kit/test_elect_identity.py
       - name: Shell recorder
-        # Runs one shell suite and writes its report from that suite's own exit code.
+        # Runs one shell suite, prints how many of its checks passed, and writes its
+        # report from that suite's own exit code.
         if: ${{ !cancelled() }}
         run: |
           mkdir -p "$RUNNER_TEMP/evidence"
           cat > "$RUNNER_TEMP/rec.sh" <<'EOF'
           script=$1
           shift 2
-          rc=0
-          "$@" || rc=$?
+          log=$(mktemp "$RUNNER_TEMP/rec.XXXXXX") || exit 1
+          "$@" 2>&1 | tee "$log"
+          rc=${PIPESTATUS[0]}
+          echo "suite count: $script on $RUNNER_OS: $(grep -c '^PASS: ' "$log") passed, $(grep -c '^FAIL' "$log") failed, exit $rc"
           python3 - "$script" "$rc" <<'PY'
           import hashlib, os, sys
           from xml.etree import ElementTree as E
@@ -448,11 +507,13 @@ jobs:
           EOF
       - name: test-elect.sh
         if: ${{ !cancelled() }}
+        timeout-minutes: 90
         run: bash "$RUNNER_TEMP/rec.sh" launchd-kit/test-elect.sh -- bash scripts/ci/run-suite.sh --marker 'ALL SMOKE TESTS PASSED' -- bash launchd-kit/test-elect.sh
       - name: Shared library
         if: ${{ !cancelled() }}
+        timeout-minutes: 90
         run: >-
-          bash scripts/ci/run-suite.sh --min-tests 1653 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-02.xml"
+          bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-02.xml"
           skills/_lib/tests/test_asks_body_held_elections.py
           skills/_lib/tests/test_contract_grammar.py
           skills/_lib/tests/test_import_loop_writer_identity.py
@@ -485,8 +546,9 @@ jobs:
           skills/_lib/tests/test_terminal_markers.py
       - name: Orchestrate
         if: ${{ !cancelled() }}
+        timeout-minutes: 90
         run: >-
-          bash scripts/ci/run-suite.sh --min-tests 3843 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-03.xml"
+          bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-03.xml"
           skills/orchestrate/tests/test_brief_invariants.py
           skills/orchestrate/tests/test_builder_confinement_contract.py
           skills/orchestrate/tests/test_builder_return_check.py
@@ -536,11 +598,13 @@ jobs:
           skills/orchestrate/tests/test_watched_seat_successor_rule.py
       - name: Orchestrate core
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 23 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-04.xml" skills/orchestrate/core/tests/test_contract.py
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-04.xml" skills/orchestrate/core/tests/test_contract.py
       - name: Chart wave
         if: ${{ !cancelled() }}
+        timeout-minutes: 90
         run: >-
-          bash scripts/ci/run-suite.sh --min-tests 83 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-05.xml"
+          bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-05.xml"
           skills/chart-wave/tests/test_chart_brief_template.py
           skills/chart-wave/tests/test_chart_wave_harness_root_resolution.py
           skills/chart-wave/tests/test_kickoff_read_budget.py
@@ -551,22 +615,25 @@ jobs:
           skills/chart-wave/tests/test_skill_chapter_parity.py
       - name: Launch seat
         if: ${{ !cancelled() }}
+        timeout-minutes: 90
         run: >-
-          bash scripts/ci/run-suite.sh --min-tests 283 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-06.xml"
+          bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-06.xml"
           skills/launch-seat/tests/test_burn_directive.py
           skills/launch-seat/tests/test_design_trigger_registration.py
           skills/launch-seat/tests/test_skill_size.py
           skills/launch-seat/tests/test_launch_rows.py
       - name: Seat retro
         if: ${{ !cancelled() }}
+        timeout-minutes: 90
         run: >-
-          bash scripts/ci/run-suite.sh --min-tests 19 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-07.xml"
+          bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-07.xml"
           skills/seat-retro/tests/test_card_rubric.py
           skills/seat-retro/tests/test_seat_retro_harness_root_resolution.py
       - name: Session handoff
         if: ${{ !cancelled() }}
+        timeout-minutes: 90
         run: >-
-          bash scripts/ci/run-suite.sh --min-tests 2636 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-08.xml"
+          bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-08.xml"
           skills/session-handoff/tests/test_calibration_line_rail.py
           skills/session-handoff/tests/test_candidates_from_stamp.py
           skills/session-handoff/tests/test_ci_wall.py
@@ -621,7 +688,8 @@ jobs:
           skills/session-handoff/tests/test_waste_block.py
       - name: Recall index
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 193 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-09.xml" skills/_lib/recall/tests
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-09.xml" skills/_lib/recall/tests
       - name: Evidence identity and disclosure check
         id: evidence
         if: ${{ !cancelled() }}
@@ -686,10 +754,14 @@ jobs:
 
   seats-nested:
     if: ${{ !github.event.repository.private }}
-    runs-on: macos-15
     # The nested pass runs the launch-seat children once and their own lines run
-    # them again; launch-rows-cases.sh alone takes about nine minutes.
-    timeout-minutes: 60
+    # them again; launch-rows-cases.sh alone takes about nine minutes on macOS.
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -703,19 +775,38 @@ jobs:
       - name: Test dependencies
         run: |
           python3 -m pip install "$PIN_PYTEST" "$PIN_TIMEOUT" pyyaml
-          brew install coreutils jq
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update; sudo apt-get install -y zsh dash jq coreutils; fi
+          if [ "$RUNNER_OS" = macOS ]; then brew install coreutils jq; fi
           npm install --global @openai/codex
           codex sandbox --help
+      - name: Allow user namespaces for the sandbox binary only
+        # The hosted ubuntu-24.04 image denies unprivileged user namespaces
+        # through AppArmor, so the sandbox CLI's own bwrap cannot start and the
+        # confined checks cannot run. Grant them to that one binary: no sysctl
+        # change, no profile for any other program. macOS needs no such step.
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          found=$(find "$(npm root --global)/@openai/codex" -type f -name bwrap)
+          test "$(printf '%s\n' "$found" | grep -c .)" = 1
+          bwrap_bin=$(readlink -f "$found")
+          test -x "$bwrap_bin"
+          # AppArmor reads a path as a pattern, so refuse any character that could broaden it.
+          test -z "$(printf '%s' "$bwrap_bin" | LC_ALL=C tr -d 'A-Za-z0-9/._@+-')"
+          printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile lanes-ci-bwrap %s flags=(unconfined) {\n  userns,\n}\n' "$bwrap_bin" | sudo tee /etc/apparmor.d/lanes-ci-bwrap > /dev/null
+          sudo apparmor_parser -r /etc/apparmor.d/lanes-ci-bwrap
       - name: Shell recorder
-        # Runs one shell suite and writes its report from that suite's own exit code.
+        # Runs one shell suite, prints how many of its checks passed, and writes its
+        # report from that suite's own exit code.
         if: ${{ !cancelled() }}
         run: |
           mkdir -p "$RUNNER_TEMP/evidence"
           cat > "$RUNNER_TEMP/rec.sh" <<'EOF'
           script=$1
           shift 2
-          rc=0
-          "$@" || rc=$?
+          log=$(mktemp "$RUNNER_TEMP/rec.XXXXXX") || exit 1
+          "$@" 2>&1 | tee "$log"
+          rc=${PIPESTATUS[0]}
+          echo "suite count: $script on $RUNNER_OS: $(grep -c '^PASS: ' "$log") passed, $(grep -c '^FAIL' "$log") failed, exit $rc"
           python3 - "$script" "$rc" <<'PY'
           import hashlib, os, sys
           from xml.etree import ElementTree as E
@@ -731,25 +822,32 @@ jobs:
           PY
           exit "$rc"
           EOF
-      - name: Roll queue git directory envelope (Seatbelt)
+      - name: Roll queue git directory envelope
+        if: ${{ !cancelled() }}
+        timeout-minutes: 90
         run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-queue-gitdir-envelope.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-roll-queue-gitdir-envelope.sh
       - name: Run launch-seat nested-probe pass
         if: ${{ !cancelled() }}
+        timeout-minutes: 90
         run: bash "$RUNNER_TEMP/rec.sh" test-launch-seat.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash test-launch-seat.sh --nested-probe-only
       # The nested pass keeps the full suite's output in a scratch file and shows
       # only its own assertions, so nothing it prints proves these three ran.
       - name: test-watcher-process-matches.sh
         if: ${{ !cancelled() }}
+        timeout-minutes: 90
         run: bash "$RUNNER_TEMP/rec.sh" test-watcher-process-matches.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash test-watcher-process-matches.sh
       - name: test-quote-word.sh
         if: ${{ !cancelled() }}
+        timeout-minutes: 90
         run: bash "$RUNNER_TEMP/rec.sh" test-quote-word.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash test-quote-word.sh
       - name: launch-rows-cases.sh
         if: ${{ !cancelled() }}
+        timeout-minutes: 90
         run: bash "$RUNNER_TEMP/rec.sh" skills/launch-seat/tests/launch-rows-cases.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash skills/launch-seat/tests/launch-rows-cases.sh
       - name: Recall index
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 193 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/seats-nested-01.xml" skills/_lib/recall/tests
+        timeout-minutes: 90
+        run: bash scripts/ci/run-suite.sh --min-tests 1 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/seats-nested-01.xml" skills/_lib/recall/tests
       - name: Evidence identity and disclosure check
         id: evidence
         if: ${{ !cancelled() }}

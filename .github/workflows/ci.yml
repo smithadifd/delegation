@@ -1,9 +1,9 @@
+# TRIAL BRANCH, NOT FOR MERGE. This workflow does not run on this branch: its
+# jobs are already green on the base, and the trial is about loop-seats.yml.
+# Only the trigger differs from the base.
 name: Tests
 "on":
-  push:
-    branches: [main]
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
 permissions:
   contents: read
 env:

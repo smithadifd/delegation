@@ -2427,7 +2427,7 @@ DRIFT_STEPS = {
             'smithadifd/delegation" >&2\n'
             '  exit 1\n'
             'fi\n'
-            'if ! printf \'%s\' "$sha" | grep -Eqx \'[0-9a-f]{40}\'; then\n'
+            'if ! printf \'%s\' "$sha" | grep -Eqx \'^[0-9a-f]{40}$\'; then\n'
             '  echo "lanes-vendor.pin has no single 40-hex sha line" >&2\n'
             '  exit 1\n'
             'fi\n'

@@ -1,4 +1,4 @@
-sha 92d3d9a63135a0030867bcef2bf43939bf111adb
+sha 93e3e711b4fb05fa00193fd7bdebeb8224c25eac
 9c6a1074821af7e3231a3540aacf6c7b97c6b8e6 .github/scripts/check_agent_frontmatter.py
 5043a29b6ac8990fa4172830b85e63042e1b4d0e .github/scripts/check_effort_pins.py
 fa87ed2e93d07274e0b19957445f14b3b9f13f21 .github/scripts/check_skill_descriptions.py
@@ -50,7 +50,7 @@ cddc030699cc10dc37ff3dad7dc28b83eb8638e0 scripts/check-core-vendor.py
 e527732838e2cbb6d53201530689333a5009b971 scripts/check-review-gate-vendor.py
 faa0c45e137f1332d00dff7bbd897c96fe9a9b3d scripts/check_patched_tree.py
 bd045c4a0837875f9df34a65b7d34f3d6e94f58b scripts/checkin.sh
-1b5297e12de6694c0d82eef398a9d73c11fe7033 scripts/ci/check-suite-inventory.py
+01b085303db22eaf1ebee013db9b222e60dda8a0 scripts/ci/check-suite-inventory.py
 cc85de2e4197f65cf1adfd74491447c91c7248af scripts/ci/main_tree_proof.py
 d93e1660c6f46a1bee473671d8d96d91cb214c2f scripts/ci/part-suite-state.json
 c327cc28e854e53ead6f86e95949979d978f4797 scripts/ci/pytest_shard.py
@@ -1250,4 +1250,4 @@ e2a49b9a50aa307d815c752255c18f989d8f0961 tests/fixtures/spawn_ledger/omp_models_
 21c1cb90dfbf62132737954dfb10a73681d1e9f6 tests/fixtures/spawn_ledger/session_compaction_only_redacted.jsonl
 50adb36b65326aaa5627018413da755ae77ac237 tests/fixtures/spawn_ledger/session_diet_warn_redacted.jsonl
 707bdeb7b80bd7ba2d08685e1c6472753162d3c0 tests/fixtures/spawn_ledger/session_under_redacted.jsonl
-442018de581334675960ddfc4e3c52666ff7ba7c vendor-parts.json
+120ca9ad9d353024ab5f6c1d2db4b261d54b178d vendor-parts.json

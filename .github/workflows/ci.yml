@@ -6,6 +6,11 @@ name: Tests
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
+env:
+  # pytest 9.2.0 shortens long parameter ids, which renames cases.
+  PIN_PYTEST: pytest==9.1.1
+  PIN_TIMEOUT: pytest-timeout==2.4.0
+  PIN_XDIST: pytest-xdist==3.9.0
 # Each job runs one plain command on both runners, in parallel. Test jobs run
 # through scripts/ci/min-tests.sh, so a run that passed fewer tests than its
 # pinned floor (none at all included) fails. The copied ledger's own tests
@@ -59,7 +64,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest pyyaml
+        run: python3 -m pip install "$PIN_PYTEST" pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -91,7 +96,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest pytest-xdist pyyaml
+        run: python3 -m pip install "$PIN_PYTEST" "$PIN_XDIST" pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -105,8 +110,10 @@ jobs:
         # The file left out on Linux needs a file system that folds case; the macOS leg runs it.
         # scripts/tests/test_review_records.py is here for the helpers other suites
         # import; its own cases' home: the toolkit until the review runner moves.
-        # One worker per core of each runner: Linux 4, macOS 3.
-        run: bash scripts/ci/min-tests.sh --pytest 10122 -- python3 -m pytest -q -p no:cacheprovider scripts/tests --ignore=scripts/tests/test_lane_launch_work_kind.py --ignore=scripts/tests/test_review_records.py $([ "$RUNNER_OS" = Linux ] && echo --ignore=scripts/tests/test_receipt_store_aliases_macos.py) -n $([ "$RUNNER_OS" = Linux ] && echo 4 || echo 3) --junitxml="$RUNNER_TEMP/evidence/scripts-tests-01.xml"
+        # loop-seats.yml runs test_roll_land_post_ready.py on both systems and, on
+        # Linux, test_merge_pr.py, so they are left out here. Each system has its own
+        # floor. Two workers, not one per core: many cases start processes of their own.
+        run: bash scripts/ci/min-tests.sh --pytest $([ "$RUNNER_OS" = Linux ] && echo 6804 || echo 9428) -- python3 -m pytest -q -p no:cacheprovider scripts/tests --ignore=scripts/tests/test_lane_launch_work_kind.py --ignore=scripts/tests/test_review_records.py --ignore=scripts/tests/test_roll_land_post_ready.py $([ "$RUNNER_OS" = Linux ] && echo --ignore=scripts/tests/test_merge_pr.py --ignore=scripts/tests/test_receipt_store_aliases_macos.py) -n 2 --junitxml="$RUNNER_TEMP/evidence/scripts-tests-01.xml"
       - name: Evidence identity and disclosure check
         id: evidence
         if: ${{ !cancelled() }}
@@ -191,7 +198,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest pyyaml
+        run: python3 -m pip install "$PIN_PYTEST" pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -199,7 +206,7 @@ jobs:
       - name: Sandbox CLI
         run: npm install --global @openai/codex
       - name: Test
-        run: bash scripts/ci/min-tests.sh --pytest 402 -- python3 -m pytest -q -p no:cacheprovider scripts/lanes/tests
+        run: bash scripts/ci/min-tests.sh --pytest 404 -- python3 -m pytest -q -p no:cacheprovider scripts/lanes/tests
   lib-tests:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
@@ -223,7 +230,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest pytest-timeout pyyaml
+        run: python3 -m pip install "$PIN_PYTEST" "$PIN_TIMEOUT" pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -255,7 +262,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest pyyaml
+        run: python3 -m pip install "$PIN_PYTEST" pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -287,7 +294,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest pyyaml
+        run: python3 -m pip install "$PIN_PYTEST" pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -319,7 +326,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest pyyaml
+        run: python3 -m pip install "$PIN_PYTEST" pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -370,7 +377,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest pyyaml
+        run: python3 -m pip install "$PIN_PYTEST" pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -402,7 +409,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest pyyaml
+        run: python3 -m pip install "$PIN_PYTEST" pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -437,7 +444,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest pyyaml
+        run: python3 -m pip install "$PIN_PYTEST" pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.

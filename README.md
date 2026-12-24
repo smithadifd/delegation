@@ -187,7 +187,7 @@ Create a virtual environment outside the checkout, then activate it:
 ```sh
 python3.13 -m venv ../lanes-venv
 . ../lanes-venv/bin/activate
-python3 -m pip install pytest pyyaml
+python3 -m pip install pytest==9.1.1 pyyaml
 ```
 
 Running a real lane needs files the offline tests do not. Both go in the
@@ -228,7 +228,7 @@ three workflows beside it.
 # Offline acceptance
 python3 -B scripts/check-lanes-core.py
 python3 -m pytest -q -p no:cacheprovider scripts/tests/test_lane_launch_work_kind.py
-python3 -m pytest -q -p no:cacheprovider scripts/tests --ignore=scripts/tests/test_lane_launch_work_kind.py --ignore=scripts/tests/test_review_records.py
+python3 -m pytest -q -p no:cacheprovider scripts/tests --ignore=scripts/tests/test_lane_launch_work_kind.py --ignore=scripts/tests/test_review_records.py --ignore=scripts/tests/test_roll_land_post_ready.py
 python3 -m pytest -q -p no:cacheprovider scripts/lanes/tests
 python3 -m pytest -q -p no:cacheprovider skills/_lib/tests
 python3 -m pytest -q -p no:cacheprovider skills/orchestrate/tests
@@ -248,12 +248,17 @@ passed and no failed or error; for a shell suite, at least that many lines must
 begin with `PASS: ` and one line must be exactly `ALL TESTS PASSED`. To apply
 the same minimum locally, run a job's `Test` line from the workflow as it is;
 the `scripts-tests` line also writes a report, so set `RUNNER_TEMP` to a
-scratch folder first. On Ubuntu that job leaves out
-`scripts/tests/test_receipt_store_aliases_macos.py`, which needs a file system
-that ignores case, and the macOS job runs it; to leave it out of a local run on
-Linux, set `RUNNER_OS=Linux` too. `scripts/tests/test_review_records.py` is left
-out everywhere: other suites import its helpers, and its own tests run in the
+scratch folder first. That job pins one minimum for each system. On Ubuntu it
+leaves out `scripts/tests/test_receipt_store_aliases_macos.py`, which needs a
+file system that ignores case, and `scripts/tests/test_merge_pr.py`, which the
+`loop-merge` job of `.github/workflows/loop-seats.yml` runs; the macOS job runs
+both. For the same command and minimum in a local run on Linux, set
+`RUNNER_OS=Linux` too. `scripts/tests/test_review_records.py` is left out
+everywhere: other suites import its helpers, and its own tests run in the
 toolkit until the review runner moves.
+`scripts/tests/test_roll_land_post_ready.py` is left out too: the
+`loop-post-ready` job of `.github/workflows/loop-seats.yml` runs it on both
+systems, in one process.
 The tests of the copied ledger, under `skills/_lib/ledger/`, are not run here:
 the first command checks the copied core and ledger files byte for byte
 against `core-vendor.pin` instead.
@@ -270,9 +275,10 @@ The export carries four GitHub Actions workflows.
   the loop and seats suites that `.github/workflows/loop-seats.yml` does not
   name, and saves an evidence artifact as described below.
 - `.github/workflows/loop-seats.yml` (`Loop and seats`) runs on the same pull
-  request events and on pushes to `main`. Its four jobs run the loop and seats
-  suites, three on Ubuntu 24.04 and one on macOS 15. They are all skipped
-  while the repository is private. It reads no repository secret.
+  request events and on pushes to `main`. Its five jobs run the loop and seats
+  suites: three on Ubuntu 24.04, one on macOS 15 and `loop-post-ready` on both.
+  They are all skipped while the repository is private. It reads no repository
+  secret.
 - `.github/workflows/no-person.yml` (`No person`) runs on the same pull request
   events and on pushes to `main`, while the repository is private too. It runs
   `scripts/check-no-person.py` over every tracked file and path name, which
@@ -301,9 +307,9 @@ and the time stamps are removed first. The reason a test gives to `pytest.skip`
 stays, with the workspace path written as `$WORKSPACE` and the home folder as
 `$HOME`. The job fails, and uploads nothing, when a shell
 suite left no record or a file still holds the runner's host name, home folder
-or workspace path. An uploaded artifact does not mean a complete job: after a
-pytest command fails, the job skips the commands that follow and can still
-upload the reports it has. Read the job's own result as well.
+or workspace path. An uploaded artifact does not mean a passing job: after a
+suite fails, the job still runs the suites that follow, uploads their reports
+and ends as failed. Read the job's own result as well.
 
 ## Offline install and uninstall
 

@@ -1,0 +1,3 @@
+The documentation contains the example:
+“This request will automatically deny this request in 3:41”
+This is quoted file content, not an active prompt.

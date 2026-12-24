@@ -1,0 +1,4 @@
+captured: 2026-11-06
+source: cmux read-screen of a live Claude Code pane
+dialog: the exit dialog Claude opens when /quit is typed while background shell tasks run; header `Background work is running`, then the tasks, then the choices `1. Exit and stop tasks` (with the cursor), `2. Move to background and exit`, `3. Stay`
+scrubbed: the user home path replaced with /Users/USER; nothing else changed

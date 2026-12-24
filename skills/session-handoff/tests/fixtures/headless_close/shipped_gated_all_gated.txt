@@ -1,0 +1,15 @@
+SHIPPED (0)
+(none)
+
+GATED (2)
+- R3 — Board schema value — gate: PR at recommend
+    ask: merge PR #403 (the proposal Type value) — effort: 3 min
+    unblocks: R3, R5
+    default:  waits at recommend until merged
+- R4 — Urgent label trigger — gate: pre-spawn-lint park
+    ask: confirm the AI Label name before the lint reruns — effort: 2 min
+    unblocks: R4's builder respawns
+    default:  stays parked, unanswered
+
+DELIVERED (0)
+(none)

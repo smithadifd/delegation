@@ -1,0 +1,69 @@
+{
+  "lane": "sol",
+  "served_model": "gpt-5.6-sol",
+  "pr": 343,
+  "pr_repo": "smithadifd/foundry",
+  "reviewed_head": "fb6b6ad321f5b914355e319c17a12321c74aed32",
+  "round": 5,
+  "round_order": "enforced",
+  "verdict": "changes_requested",
+  "open_bugs": 0,
+  "severity_rubric": "v2",
+  "findings": [
+    {
+      "file": "roadmaps/merge-train-2026-11-02.md",
+      "line": 69,
+      "description": "Base-branch code leaves TRAIN-R-H2 as actionable even though claude-toolkit #1264 already landed the runnable merge-line fix, so the roadmap can dispatch duplicate work. Mark TRAIN-R-H2 DONE with #1264. [reach: concurrent (the target repository landed #1264 before this update merge); breaks: docs; evidence: probed]",
+      "reach": "concurrent",
+      "reach_reason": "the target repository landed #1264 before this update merge",
+      "breaks": "docs",
+      "evidence": "probed",
+      "cell": "nit",
+      "cell_reason": null,
+      "if_minor": false
+    },
+    {
+      "file": "roadmaps/merge-train-2026-11-02.md",
+      "line": 88,
+      "description": "Base-branch code leaves TRAIN-R-H3 and TRAIN-R-H4 actionable even though claude-toolkit #1266 already landed both fixes, so both roadmap rows are stale. Mark both tickets DONE with #1266. [reach: concurrent (the target repository landed #1266 before this update merge); breaks: docs; evidence: probed]",
+      "reach": "concurrent",
+      "reach_reason": "the target repository landed #1266 before this update merge",
+      "breaks": "docs",
+      "evidence": "probed",
+      "cell": "nit",
+      "cell_reason": null,
+      "if_minor": false
+    }
+  ],
+  "cells": {
+    "block": 0,
+    "harden": 0,
+    "nit": 2
+  },
+  "hardened_carried": [],
+  "resolved_carried": [],
+  "standing_carried": [],
+  "unsettled_carried": [],
+  "result_path": "/work/scratch/rs12-instance-1/review/pr-343-sol-r5.result.output.md",
+  "result_sha256": "c6ee8d1bf0323c9f1c7b35416940f807f526196d7799cc54f17d1e8e570eeb87",
+  "tier": "code",
+  "class_claimed": "code",
+  "class_from_diff": "code",
+  "class_culprits": [
+    "scripts/tests/instance-template.test.sh"
+  ],
+  "changed_files_sha256": "703e2a71f2814f44b9e905baf90a509a8221dcbdea428dd75d4eecb52da6fa80",
+  "requested_model": "openai-codex/gpt-5.6-sol",
+  "requested_effort": null,
+  "requested_thinking": "high",
+  "counts_toward_cap": false,
+  "cap_rounds": 4,
+  "ci_run_id": null,
+  "skills_ci_run_id": null,
+  "ci_workflows": [],
+  "ci_first": false,
+  "uncounted_reason": "update_branch_only",
+  "merged_base_tip": "91fb62a4b17dd8b09c9820727ef4e4f95d0f6865",
+  "update_branch_base": "7b475a3928381c6f8998f25668878252ba3ebaa9",
+  "update_branch_first_parent": "7b475a3928381c6f8998f25668878252ba3ebaa9"
+}

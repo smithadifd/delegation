@@ -1,0 +1,14 @@
+[
+  {"conclusion":"success","createdAt":"2026-09-29T10:00:00Z","event":"pull_request","status":"completed","updatedAt":"2026-09-29T10:10:00Z","workflowName":"Skills CI"},
+  {"conclusion":"success","createdAt":"2026-09-29T10:01:00Z","event":"pull_request","status":"completed","updatedAt":"2026-09-29T10:21:00Z","workflowName":"Skills CI"},
+  {"conclusion":"success","createdAt":"2026-09-29T10:02:00Z","event":"pull_request","status":"completed","updatedAt":"2026-09-29T10:32:00Z","workflowName":"Skills CI"},
+  {"conclusion":"success","createdAt":"2026-09-29T10:03:00Z","event":"pull_request","status":"completed","updatedAt":"2026-09-29T10:43:00Z","workflowName":"Skills CI"},
+  {"conclusion":"success","createdAt":"2026-09-29T10:04:00Z","event":"pull_request","status":"completed","updatedAt":"2026-09-29T10:54:00Z","workflowName":"Skills CI"},
+  {"conclusion":"success","createdAt":"2026-09-29T10:05:00Z","event":"pull_request","status":"completed","updatedAt":"2026-09-29T10:17:00Z","workflowName":"Security"},
+  {"conclusion":"failure","createdAt":"2026-09-29T10:06:00Z","event":"pull_request","status":"completed","updatedAt":"2026-09-29T11:46:00Z","workflowName":"Skills CI"},
+  {"conclusion":"cancelled","createdAt":"2026-09-29T10:06:30Z","event":"pull_request","status":"completed","updatedAt":"2026-09-29T10:07:00Z","workflowName":"Skills CI"},
+  {"conclusion":"success","createdAt":"2026-09-29T09:59:00Z","event":"pull_request","status":"completed","updatedAt":"2026-09-29T11:39:00Z","workflowName":"Skills CI"},
+  {"conclusion":"success","createdAt":"2026-09-29T11:00:00Z","event":"pull_request","status":"completed","updatedAt":"2026-09-29T12:40:00Z","workflowName":"Skills CI"},
+  {"conclusion":"success","createdAt":"2026-09-29T10:07:00Z","event":"push","status":"completed","updatedAt":"2026-09-29T11:47:00Z","workflowName":"Skills CI"},
+  {"conclusion":"success","createdAt":"2026-09-29T10:08:00Z","event":"pull_request","status":"in_progress","updatedAt":"2026-09-29T11:48:00Z","workflowName":"Skills CI"}
+]

@@ -1,0 +1,11 @@
+context: headless — no interactive markers (git-guard.sh interactive_context)
+rail: origin-write → ran
+rail: registry-write → ran
+rail: pr-count → ran
+close-escalation-reviewer → ran
+headless-default: S2 step-3b(a)/escalation-reviewer-election → park (ship the flag as drafted; the banner entry keeps its question)
+headless-default: S3 step-3b(a)/ELECTION-class-routing → park (ship the flag as drafted; the banner entry keeps its question)
+headless-default: S6 safety-rails/SHARPEN-never-posed → no-op (reference — no call site)
+headless-default: S7 gotchas/you-wrote-the-options → no-op (reference — no call site)
+headless-implied: --write (ADR 0020 § Amendment — 2026-09-02, GRANT item 1)
+push: STOP-AND-REPORT — BX10's scoped git-guard exception (GIT_GUARD_ALLOW_PUSH_REPOS) is absent from the git-guard source; ADR 0020 § Amendment — 2026-09-02 reads STATUS: PROPOSED, not RATIFIED; the harness root's origin push remote could not be resolved to a github.com owner/repo, so the push scope cannot be checked. Diff left on disk at /fixture/close.diff — nothing pushed, nothing silently skipped.

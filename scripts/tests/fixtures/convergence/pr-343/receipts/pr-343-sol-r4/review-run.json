@@ -1,0 +1,40 @@
+{
+  "lane": "sol",
+  "served_model": "gpt-5.6-sol",
+  "pr": 343,
+  "pr_repo": "smithadifd/foundry",
+  "reviewed_head": "7b475a3928381c6f8998f25668878252ba3ebaa9",
+  "round": 4,
+  "round_order": "enforced",
+  "verdict": "approved",
+  "open_bugs": 0,
+  "severity_rubric": "v2",
+  "findings": [],
+  "cells": {
+    "block": 0,
+    "harden": 0,
+    "nit": 0
+  },
+  "hardened_carried": [],
+  "resolved_carried": [],
+  "standing_carried": [],
+  "unsettled_carried": [],
+  "result_path": "/work/scratch/rs12-instance-1/review/pr-343-sol-r4.result.output.md",
+  "result_sha256": "67c9f77c2279016ee9621157b33d5aa5ebe4dd3a3f7a476fc841e35f667d7444",
+  "tier": "code",
+  "class_claimed": "code",
+  "class_from_diff": "code",
+  "class_culprits": [
+    "scripts/tests/instance-template.test.sh"
+  ],
+  "changed_files_sha256": "703e2a71f2814f44b9e905baf90a509a8221dcbdea428dd75d4eecb52da6fa80",
+  "requested_model": "openai-codex/gpt-5.6-sol",
+  "requested_effort": null,
+  "requested_thinking": "high",
+  "counts_toward_cap": true,
+  "cap_rounds": 4,
+  "ci_run_id": null,
+  "skills_ci_run_id": null,
+  "ci_workflows": [],
+  "ci_first": false
+}

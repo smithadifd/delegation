@@ -1,0 +1,7 @@
+VERDICT: APPROVE_WITH_FINDINGS
+
+FINDINGS:
+- `test-pool-gate.sh` §3 does not block bash exec-sleep, so the matching argv is dropped.
+
+ANALYSIS:
+The production fix is correct. The coverage gap is the remaining finding.

@@ -1,0 +1,213 @@
+diff --git a/skills/orchestrate/builder_return_check.py b/skills/orchestrate/builder_return_check.py
+index 6d1b4d27..4bc0c187 100755
+--- a/skills/orchestrate/builder_return_check.py
++++ b/skills/orchestrate/builder_return_check.py
+@@ -1790 +1790 @@ def _patch_gate_refusals(text: str, handback: Path) -> list[str]:
+-# that defines a shell function is skipped.
++# that defines a shell function is skipped. Every site on a line counts.
+@@ -1793 +1793,3 @@ def _patch_gate_refusals(text: str, handback: Path) -> list[str]:
+-#   S2  a Python raise of a constructed exception (no literal: not a site);
++#   S2  a Python raise of a constructed exception (no literal: not a site),
++#       at line start or after a same-line colon or semicolon that is not
++#       inside a string literal or comment;
+@@ -1797 +1799,3 @@ def _patch_gate_refusals(text: str, handback: Path) -> list[str]:
+-#       followed by a quoted word;
++#       followed by a quoted word; a command position is line start, `;`,
++#       `{`, `||`, `&&`, the keywords then, else, do and elif outside quotes,
++#       and a case arm's `pattern)` at line start;
+@@ -1803 +1807,4 @@ def _patch_gate_refusals(text: str, handback: Path) -> list[str]:
+-# is unnamed. The name is taken from the first literal that yields one: strip
++# is unnamed. An added line that holds a name literal and no site of its own,
++# inside the still-open ARGS of an S1-S3 opener on a context line at most 3
++# lines above it, is that opener's site: ARGS and site line read from HEAD.
++# The name is taken from the first literal that yields one: strip
+@@ -1816 +1823 @@ _SITE_CALL = re.compile(r"(?<![\w.])(?:[A-Za-z0-9_]*refuse[A-Za-z0-9_]*|_?fail|_
+-_SITE_RAISE = re.compile(r"^\s*raise\s+[A-Za-z_][\w.]*\(")
++_SITE_RAISE = re.compile(r"(?:^|[:;])\s*raise\s+[A-Za-z_][\w.]*\(")
+@@ -1820,0 +1828,7 @@ _SITE_SHELL_HELPER = re.compile(
++_SHELL_HELPER_WORD = r"(?:[A-Za-z0-9_]*refuse[A-Za-z0-9_]*|die|fail)"
++_SITE_SHELL_KEYWORD = re.compile(
++    rf"(?<![^\s;])(?:then|else|do|elif)\s+{_SHELL_HELPER_WORD}\s+[\"']"
++)
++_SITE_SHELL_CASE_ARM = re.compile(
++    rf"^\s*\(?[^\s()$;&|]+(?:\|[^\s()$;&|]+)*\)\s*{_SHELL_HELPER_WORD}\s+[\"']"
++)
+@@ -2104,0 +2119,5 @@ def _call_site(
++    return _args_site(window, local, kind)
++
++
++def _args_site(window: list[str], local: frozenset[str], kind: str) -> str | None:
++    """S1, S2 or S3 whose ARGS start ``window[0]``: the name, ``_UNNAMED``, or None."""
+@@ -2138 +2157,64 @@ def _exit_site(
+-def _line_site(
++def _python_literal_at(text: str, position: int) -> bool:
++    """Whether ``text[position]`` is inside a string literal or comment of one line."""
++    index = 0
++    while index < position:
++        char = text[index]
++        if char == "#":
++            return True
++        if char in "\"'":
++            quote = char * 3 if text.startswith(char * 3, index) else char
++            end = index + len(quote)
++            while end < len(text) and not text.startswith(quote, end):
++                end += 2 if text[end] == "\\" else 1
++            if end >= position:
++                return True
++            index = end + len(quote)
++            continue
++        index += 1
++    return False
++
++
++def _shell_quoted_at(text: str, position: int) -> bool:
++    """Whether ``text[position]`` is inside single or double quotes of one shell line."""
++    quote = None
++    index = 0
++    while index < position:
++        char = text[index]
++        if char == "\\" and quote != "'":
++            index += 2
++            continue
++        if quote is None:
++            if char in "\"'":
++                quote = char
++        elif char == quote:
++            quote = None
++        index += 1
++    return quote is not None
++
++
++def _python_openers(text: str) -> list[tuple[int, tuple[str, ...]]]:
++    """Every S1-S3 opening paren on one line, with the site kinds to try in order."""
++    kinds: dict[int, list[str]] = {}
++    for match in _SITE_RAISE.finditer(text):
++        if not _python_literal_at(text, match.start()):
++            kinds.setdefault(match.end() - 1, []).append("raise")
++    for match in _SITE_CALL.finditer(text):
++        kinds.setdefault(match.end() - 1, []).append("call")
++    for match in _SITE_CHANNEL.finditer(text):
++        kinds.setdefault(match.end() - 1, []).append("channel")
++    return [(open_at, tuple(kinds[open_at])) for open_at in sorted(kinds)]
++
++
++def _shell_helper_starts(text: str) -> list[int]:
++    """The opening quote of the first word after every S4 helper on one line."""
++    starts = {match.end() - 1 for match in _SITE_SHELL_HELPER.finditer(text)}
++    starts.update(
++        match.end() - 1
++        for match in _SITE_SHELL_KEYWORD.finditer(text)
++        if not _shell_quoted_at(text, match.start())
++    )
++    starts.update(match.end() - 1 for match in _SITE_SHELL_CASE_ARM.finditer(text))
++    return sorted(starts)
++
++
++def _line_sites(
+@@ -2140,2 +2222,2 @@ def _line_site(
+-) -> str | None:
+-    """The refusal site on ``added[index]``: its name, ``_UNNAMED``, or None."""
++) -> list[str]:
++    """Every refusal site on ``added[index]``: each one's name or ``_UNNAMED``."""
+@@ -2143,16 +2225,9 @@ def _line_site(
+-    raised = _SITE_RAISE.match(text)
+-    if raised is not None:
+-        site = _call_site(added, index, raised.end() - 1, local, "raise")
+-        if site is not None:
+-            return site
+-    call = _SITE_CALL.search(text)
+-    if call is not None:
+-        return _call_site(added, index, call.end() - 1, local, "call")
+-    channel = _SITE_CHANNEL.search(text)
+-    if channel is not None:
+-        site = _call_site(added, index, channel.end() - 1, local, "channel")
+-        if site is not None:
+-            return site
+-    helper = _SITE_SHELL_HELPER.search(text)
+-    if helper is not None:
+-        return _first_name(_shell_words(text[helper.end() - 1 :]), local)
++    sites: list[str] = []
++    for open_at, kinds in _python_openers(text):
++        for kind in kinds:
++            site = _call_site(added, index, open_at, local, kind)
++            if site is not None:
++                sites.append(site)
++                break
++    for start in _shell_helper_starts(text):
++        sites.append(_first_name(_shell_words(text[start:]), local))
+@@ -2160,2 +2235,44 @@ def _line_site(
+-        return _exit_site(added, index, local)
+-    return None
++        site = _exit_site(added, index, local)
++        if site is not None:
++            sites.append(site)
++    return sites
++
++
++def _holds_name_literal(text: str, local: frozenset[str]) -> bool:
++    """Whether a quoted word on the line yields a name."""
++    return any(_literal_name(word, local) for word in _shell_words(text))
++
++
++def _context_opener_sites(
++    head_lines: list[str],
++    line_number: int,
++    added_numbers: set[int],
++    local: frozenset[str],
++) -> list[tuple[int, str]]:
++    """``(opener line, site)`` for S1-S3 openers on a context line whose ARGS are open.
++
++    The nearest of the 3 HEAD lines above ``line_number`` holding an opener
++    whose balanced ARGS have not closed before ``line_number`` gives the
++    sites; each is read from the HEAD blob over the ARGS window.
++    """
++    for opener in range(line_number - 1, max(0, line_number - 1 - _ARGS_WINDOW), -1):
++        if opener in added_numbers or opener > len(head_lines):
++            continue
++        text = head_lines[opener - 1]
++        stripped = text.strip()
++        if not stripped or _SKIPPED_LINE.match(stripped) or _SHELL_FUNCTION.match(text):
++            continue
++        found: list[tuple[int, str]] = []
++        for open_at, kinds in _python_openers(text):
++            before = [text[open_at:], *head_lines[opener : line_number - 1]]
++            if _python_arguments("\n".join(before))[0]:
++                continue
++            window = [text[open_at:], *head_lines[opener : opener + _ARGS_WINDOW]]
++            for kind in kinds:
++                site = _args_site(window, local, kind)
++                if site is not None:
++                    found.append((opener, site))
++                    break
++        if found:
++            return found
++    return []
+@@ -2206,0 +2324 @@ def _added_guard_refusals(
++    unnamed_seen: set[tuple[str, int]] = set()
+@@ -2209 +2327,4 @@ def _added_guard_refusals(
+-        for added in _guard_file_hunks(worktree, base, path):
++        head_lines = head_text.split("\n")
++        hunks = _guard_file_hunks(worktree, base, path)
++        added_numbers = {line_number for added in hunks for line_number, _ in added}
++        for added in hunks:
+@@ -2218,7 +2339,13 @@ def _added_guard_refusals(
+-                site = _line_site(added, index, local)
+-                if site is None:
+-                    continue
+-                if site == _UNNAMED:
+-                    unnamed.append((path, line_number, stripped[:_UNNAMED_WIDTH]))
+-                elif site not in known and site not in new:
+-                    new[site] = f"{path}:{line_number}"
++                sites = [(line_number, site) for site in _line_sites(added, index, local)]
++                if not sites and _holds_name_literal(text, local):
++                    sites = _context_opener_sites(
++                        head_lines, line_number, added_numbers, local
++                    )
++                for site_line, site in sites:
++                    if site == _UNNAMED:
++                        if (path, site_line) not in unnamed_seen:
++                            unnamed_seen.add((path, site_line))
++                            site_text = head_lines[site_line - 1].strip()
++                            unnamed.append((path, site_line, site_text[:_UNNAMED_WIDTH]))
++                    elif site not in known and site not in new:
++                        new[site] = f"{path}:{site_line}"

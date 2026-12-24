@@ -1,0 +1,8 @@
+VERDICT: APPROVE_WITH_FINDINGS
+
+FINDINGS:
+- The helper truncates the first FINDINGS bullet at 120 characters so the orchestrator stays on a diet.
+- A second finding exists so the count is two, not one.
+
+ANALYSIS:
+Preamble and analysis must not be counted as findings.

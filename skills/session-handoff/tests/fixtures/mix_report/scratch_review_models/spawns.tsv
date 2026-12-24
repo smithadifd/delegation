@@ -1,0 +1,5 @@
+2026-09-24T10:00:00Z	build:DH9 r1	openai-codex/gpt-5.6-sol	kind=build(omp -p --thinking high)	DH9/build.json
+2026-09-24T10:05:00Z	review-empirical:DH9-GEM r1	openai-codex/gpt-5.6-sol	kind=review(omp -p --thinking high)	DH9/review.json
+2026-09-24T10:10:00Z	build:DH7 r1	xai-oauth/grok-4.6	kind=build(omp -p --thinking high)	DH7/build.json
+2026-09-24T10:15:00Z	review:DH7 r1	google-antigravity/gemini-3.8-flash	kind=review(omp -p --no-tools)	DH7/review.json
+2026-09-24T10:20:00Z	review-empirical:DH8-SOL r1	openai-codex/gpt-5.6-sol	kind=review(omp -p --thinking high)	DH8/review.json

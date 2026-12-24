@@ -1,0 +1,120 @@
+{
+  "lane": "sol",
+  "served_model": "gpt-5.6-sol",
+  "pr": 1273,
+  "pr_repo": "smithadifd/claude-toolkit",
+  "reviewed_head": "77dbfc189a4caf316fefa49ef53709c29b243482",
+  "round": 2,
+  "round_order": "enforced",
+  "verdict": "changes_requested",
+  "open_bugs": 3,
+  "severity_rubric": "v2",
+  "findings": [
+    {
+      "file": "skills/orchestrate/builder_return_check.py",
+      "line": 2234,
+      "description": "The round-two \u201cevery color\u201d path still reads the last column only once a card, so a made-up card holding `red` and `pink` there printed one label with a tray count of 1; read each color in the column and pair it with its nearest heading. [reach: lane (a card can hold more than one color in its last column); breaks: gate; evidence: probed]",
+      "reach": "lane",
+      "reach_reason": "a card can hold more than one color in its last column",
+      "breaks": "gate",
+      "evidence": "probed",
+      "cell": "block",
+      "cell_reason": null,
+      "if_minor": false
+    },
+    {
+      "file": "skills/orchestrate/builder_return_check.py",
+      "line": 2340,
+      "description": "Color changes on an old two-line card still print nothing when the new line looks like a card of its own; the made-up card `green (was blue)` gave a tray count of 0, so read the old card and the new line apart. [reach: lane (a two-line card can hold text shaped like a card); breaks: gate; evidence: probed]",
+      "reach": "lane",
+      "reach_reason": "a two-line card can hold text shaped like a card",
+      "breaks": "gate",
+      "evidence": "probed",
+      "cell": "block",
+      "cell_reason": null,
+      "if_minor": false
+    },
+    {
+      "file": "skills/orchestrate/builder_return_check.py",
+      "line": 1829,
+      "description": "The color-list fix still leaves out `pink` and `red`; made-up cards for both gave a tray count of 0, so read the list from the sample card rather than naming selected colors. [reach: lane (a card can carry another color from the sample card); breaks: gate; evidence: probed]",
+      "reach": "lane",
+      "reach_reason": "a card can carry another color from the sample card",
+      "breaks": "gate",
+      "evidence": "probed",
+      "cell": "block",
+      "cell_reason": null,
+      "if_minor": false
+    },
+    {
+      "file": "skills/orchestrate/builder_return_check.py",
+      "line": 2214,
+      "description": "The new color matcher skips quoted text but not margin notes, so a made-up margin note naming `teal` was sent back as a card; leave margin notes out before matching a color. [reach: lane (a card can carry an ordinary margin note); breaks: avail; evidence: probed]",
+      "reach": "lane",
+      "reach_reason": "a card can carry an ordinary margin note",
+      "breaks": "avail",
+      "evidence": "probed",
+      "cell": "harden",
+      "cell_reason": null,
+      "if_minor": false
+    }
+  ],
+  "cells": {
+    "block": 3,
+    "harden": 1,
+    "nit": 0
+  },
+  "hardened_carried": [
+    {
+      "file": "skills/orchestrate/builder_return_check.py",
+      "line": 2148,
+      "description": "the label reader does not tell a card from a note, so a made-up note that mentions `blue` was counted as a card and sent back. Read the card's own heading before counting it. [reach: lane (an ordinary note can mention a color); breaks: avail; evidence: probed]",
+      "reach": "lane",
+      "reach_reason": "an ordinary note can mention a color",
+      "breaks": "avail",
+      "evidence": "probed",
+      "cell": "harden",
+      "cell_reason": null,
+      "if_minor": false
+    }
+  ],
+  "resolved_carried": [],
+  "standing_carried": [
+    {
+      "file": "skills/orchestrate/builder_return_check.py",
+      "line": 2148,
+      "description": "the label reader does not tell a card from a note, so a made-up note that mentions `blue` was counted as a card and sent back. Read the card's own heading before counting it. [reach: lane (an ordinary note can mention a color); breaks: avail; evidence: probed]",
+      "reach": "lane",
+      "reach_reason": "an ordinary note can mention a color",
+      "breaks": "avail",
+      "evidence": "probed",
+      "cell": "harden",
+      "cell_reason": null,
+      "if_minor": false
+    }
+  ],
+  "unsettled_carried": [],
+  "result_path": "/work/scratch/guard-builds-1/review/GMI/pr-1273-sol-r2.result.output.md",
+  "result_sha256": "d6370b61990a24292349aa79f18ac14f53a006c48779900899c3c08043524951",
+  "tier": "guard",
+  "class_claimed": "guard",
+  "class_from_diff": "guard",
+  "class_culprits": [
+    "scripts/roll-verify.sh",
+    "skills/orchestrate/builder_return_check.py",
+    "skills/orchestrate/tests/test_builder_return_check_guard_inventory.py"
+  ],
+  "changed_files_sha256": "e4956522bad54906ea2829afbc7d70f8415555c76d570b73b82916cba8a37abd",
+  "requested_model": "openai-codex/gpt-5.6-sol",
+  "requested_effort": null,
+  "requested_thinking": "xhigh",
+  "counts_toward_cap": true,
+  "cap_rounds": 2,
+  "ci_run_id": 41730356872,
+  "skills_ci_run_id": 41730356531,
+  "ci_workflows": [
+    "CI",
+    "Skills CI"
+  ],
+  "ci_first": true
+}

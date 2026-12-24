@@ -1,0 +1,12 @@
+✻ Sautéed for 36m 19s · done 10:24 AM
+3 background task updates waiting while this panel is open
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+   Background work is running
+   The following will stop when you exit:
+
+   shell · bash /Users/USER/work/director-2026-10-30/disk-…
+   shell · bash /Users/USER/work/director-2026-10-30/disk-…
+   shell · bash /Users/USER/work/director-2026-10-30/disk-…
+
+  
+   Enter to confirm · Esc to cancel

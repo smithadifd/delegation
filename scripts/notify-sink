@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""Deliver one canonical notification through a zero-credential local sink."""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+from typing import Any
+from urllib.parse import urlparse
+
+ADAPTER_TIMEOUT_SECONDS = 2.0
+REQUIRED_FIELDS = {
+    "urgency",
+    "title",
+    "body",
+    "source_session_id",
+    "correlation_id",
+    "timestamp",
+}
+OPTIONAL_FIELDS = {"deep_link", "context"}
+CONTEXT_FIELDS = {"why", "effort", "default_action"}
+
+
+def fail(message: str) -> int:
+    print(f"notify-sink: {message}", file=sys.stderr)
+    return 2
+
+
+def parser() -> argparse.ArgumentParser:
+    result = argparse.ArgumentParser(
+        description="Send a blocking or FYI notification to the default local sink.",
+        allow_abbrev=False,
+    )
+    result.add_argument(
+        "--json", action="store_true", help="read a canonical JSON payload from stdin"
+    )
+    result.add_argument("--type", dest="urgency", choices=("blocking", "fyi"))
+    result.add_argument("--title")
+    result.add_argument("--source", dest="source_session_id")
+    result.add_argument("--correlation", dest="correlation_id")
+    result.add_argument("--why")
+    result.add_argument("--effort")
+    result.add_argument("--default", dest="default_action")
+    return result
+
+
+def payload_from_flags(args: argparse.Namespace, body: str) -> dict[str, Any]:
+    required = {
+        "--type": args.urgency,
+        "--title": args.title,
+        "--source": args.source_session_id,
+        "--correlation": args.correlation_id,
+    }
+    missing = [name for name, value in required.items() if value is None]
+    if missing:
+        raise ValueError(f"missing required arguments: {', '.join(missing)}")
+
+    payload: dict[str, Any] = {
+        "urgency": args.urgency,
+        "title": args.title,
+        "body": body,
+        "source_session_id": args.source_session_id,
+        "correlation_id": args.correlation_id,
+        "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+    }
+    context = {
+        key: value
+        for key, value in (
+            ("why", args.why),
+            ("effort", args.effort),
+            ("default_action", args.default_action),
+        )
+        if value is not None
+    }
+    if context:
+        payload["context"] = context
+    return payload
+
+
+def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON field: {key}")
+        result[key] = value
+    return result
+
+
+def parse_payload(args: argparse.Namespace, raw_input: str) -> dict[str, Any]:
+    flag_values = (
+        args.urgency,
+        args.title,
+        args.source_session_id,
+        args.correlation_id,
+        args.why,
+        args.effort,
+        args.default_action,
+    )
+    if args.json:
+        if any(value is not None for value in flag_values):
+            raise ValueError("--json cannot be combined with notification flags")
+        try:
+            payload = json.loads(raw_input, object_pairs_hook=unique_object)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"malformed JSON: {error.msg}") from error
+        if not isinstance(payload, dict):
+            raise ValueError("JSON payload must be an object")
+        return payload
+    return payload_from_flags(args, raw_input)
+
+def validate_text(name: str, value: str) -> None:
+    if "\0" in value:
+        raise ValueError(f"{name} contains a NUL character")
+    if any("\ud800" <= character <= "\udfff" for character in value):
+        raise ValueError(f"{name} contains a lone surrogate")
+
+
+def validate_payload(payload: dict[str, Any]) -> None:
+    keys = set(payload)
+    missing = sorted(REQUIRED_FIELDS - keys)
+    if missing:
+        raise ValueError(f"missing required fields: {', '.join(missing)}")
+    extra = sorted(keys - REQUIRED_FIELDS - OPTIONAL_FIELDS)
+    if extra:
+        raise ValueError(f"unknown fields: {', '.join(extra)}")
+
+    for name in REQUIRED_FIELDS:
+        if not isinstance(payload[name], str):
+            raise ValueError(f"{name} must be a string")
+        validate_text(name, payload[name])
+    if payload["urgency"] not in ("blocking", "fyi"):
+        raise ValueError("urgency must be 'blocking' or 'fyi'")
+    if len(payload["title"]) > 128:
+        raise ValueError("title exceeds 128 characters")
+    if len(payload["body"]) > 4096:
+        raise ValueError("body exceeds 4096 characters")
+
+    timestamp = payload["timestamp"]
+    try:
+        parsed_timestamp = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise ValueError("timestamp must be an ISO-8601 date-time") from error
+    if parsed_timestamp.tzinfo is None or parsed_timestamp.utcoffset() != timezone.utc.utcoffset(None):
+        raise ValueError("timestamp must be UTC")
+
+    if "deep_link" in payload:
+        deep_link = payload["deep_link"]
+        if not isinstance(deep_link, str) or not urlparse(deep_link).scheme:
+            raise ValueError("deep_link must be a URI")
+        validate_text("deep_link", deep_link)
+
+    if "context" in payload:
+        context = payload["context"]
+        if not isinstance(context, dict):
+            raise ValueError("context must be an object")
+        extra_context = sorted(set(context) - CONTEXT_FIELDS)
+        if extra_context:
+            raise ValueError(f"unknown context fields: {', '.join(extra_context)}")
+        for name, value in context.items():
+            if not isinstance(value, str):
+                raise ValueError(f"context.{name} must be a string")
+            validate_text(f"context.{name}", value)
+
+
+def strip_terminal_controls(
+    value: str, *, allow_newline_and_tab: bool = False
+) -> str:
+    return "".join(
+        character
+        for character in value
+        if (
+            (allow_newline_and_tab and character in ("\n", "\t"))
+            or not (ord(character) < 0x20 or 0x7F <= ord(character) <= 0x9F)
+        )
+    )
+
+
+def run_transport(argv: list[str], *, input_text: str | None = None) -> int | None:
+    try:
+        process = subprocess.Popen(
+            argv,
+            stdin=subprocess.PIPE if input_text is not None else None,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            start_new_session=True,
+        )
+    except OSError:
+        return None
+
+    try:
+        _, stderr = process.communicate(input_text, timeout=ADAPTER_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        process.communicate()
+        print(
+            f"notify-sink: transport timed out after {ADAPTER_TIMEOUT_SECONDS:g} seconds",
+            file=sys.stderr,
+        )
+        return 1
+
+    if process.returncode != 0:
+        detail = stderr.strip()
+        suffix = f": {detail}" if detail else ""
+        print(
+            f"notify-sink: transport exited {process.returncode}{suffix}",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+def dispatch(payload: dict[str, Any]) -> int:
+    workspace_id = os.environ.get("CMUX_WORKSPACE_ID")
+    if workspace_id:
+        result = run_transport(
+            [
+                "cmux",
+                "notify",
+                f"--title={payload['title']}",
+                f"--subtitle={payload['correlation_id']}",
+                f"--body={payload['body']}",
+                f"--workspace={workspace_id}",
+            ]
+        )
+        if result is not None:
+            return result
+
+    if shutil.which("osascript") is not None:
+        sound = ' sound name "Submarine"' if payload["urgency"] == "blocking" else ""
+        apple_script = (
+            "on run argv\n"
+            "  set theTitle to item 1 of argv\n"
+            "  set theBody to item 2 of argv\n"
+            f"  display notification theBody with title theTitle{sound}\n"
+            "end run\n"
+        )
+        result = run_transport(
+            ["osascript", "-", payload["title"], payload["body"]],
+            input_text=apple_script,
+        )
+        if result is not None:
+            return result
+
+    title = strip_terminal_controls(payload["title"])
+    correlation_id = strip_terminal_controls(payload["correlation_id"])
+    body = strip_terminal_controls(payload["body"], allow_newline_and_tab=True)
+
+    if payload["urgency"] == "blocking":
+        prefix = "\a\n\033[1;31m[BLOCKING ATTENTION REQUIRED]\033[0m"
+    else:
+        prefix = "\033[1;36m[FYI]\033[0m"
+    sys.stderr.write(
+        f"{prefix} {title}: {correlation_id}\n"
+        f"{body}\n\n"
+    )
+    return 0
+
+
+def main() -> int:
+    args = parser().parse_args()
+    try:
+        raw_input = sys.stdin.buffer.read().decode("utf-8")
+    except UnicodeDecodeError:
+        return fail("stdin is not valid UTF-8")
+    try:
+        payload = parse_payload(args, raw_input)
+        validate_payload(payload)
+    except ValueError as error:
+        return fail(str(error))
+    return dispatch(payload)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

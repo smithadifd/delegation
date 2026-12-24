@@ -1,0 +1,6 @@
+╭────────────────────────────────────────────────────────────╮
+│ Which delay should the command use?                           │
+│ ❯ 1. sleep 1:30                                             │
+│   2. Cancel                                                   │
+╰────────────────────────────────────────────────────────────╯
+Enter to select · ↑/↓ to navigate · Esc to cancel

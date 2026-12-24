@@ -1,0 +1,106 @@
+{
+  "lane": "sol",
+  "served_model": "gpt-5.6-sol",
+  "pr": 1273,
+  "pr_repo": "smithadifd/claude-toolkit",
+  "reviewed_head": "50ee36d5d2dc533219735812b0f0c56f4a621855",
+  "round": 1,
+  "round_order": "enforced",
+  "verdict": "changes_requested",
+  "open_bugs": 4,
+  "severity_rubric": "v2",
+  "findings": [
+    {
+      "file": "skills/orchestrate/builder_return_check.py",
+      "line": 2148,
+      "description": "The label reader stops at the first color on a card, so a made-up card listing `blue, green` prints one label and the tray count reads 1. Read every color on each card and count each distinct one. [reach: lane (the branch author controls every color on the added card); breaks: gate; evidence: probed]",
+      "reach": "lane",
+      "reach_reason": "the branch author controls every color on the added card",
+      "breaks": "gate",
+      "evidence": "probed",
+      "cell": "block",
+      "cell_reason": null,
+      "if_minor": false
+    },
+    {
+      "file": "skills/orchestrate/builder_return_check.py",
+      "line": 2209,
+      "description": "The label reader looks only at new cards, so changing the color on an old made-up card from `blue` to `green` prints nothing. Read enough of the old card to tie the new color to it. [reach: lane (the branch author controls a color change on an old card); breaks: gate; evidence: probed]",
+      "reach": "lane",
+      "reach_reason": "the branch author controls a color change on an old card",
+      "breaks": "gate",
+      "evidence": "probed",
+      "cell": "block",
+      "cell_reason": null,
+      "if_minor": false
+    },
+    {
+      "file": "skills/orchestrate/builder_return_check.py",
+      "line": 1818,
+      "description": "The color list leaves out `teal`, so a made-up teal card gave a tray count of 0. Read the colors from the sample card, or list every color it names. [reach: lane (the branch author controls the color on a card); breaks: gate; evidence: probed]",
+      "reach": "lane",
+      "reach_reason": "the branch author controls the color on a card",
+      "breaks": "gate",
+      "evidence": "probed",
+      "cell": "block",
+      "cell_reason": null,
+      "if_minor": false
+    },
+    {
+      "file": "skills/orchestrate/builder_return_check.py",
+      "line": 1816,
+      "description": "The label reader takes a color only at the start of a card, so a made-up card that opens with its number gave a tray count of 0. Read the color wherever the card holds it. [reach: lane (the branch author controls where a card holds its color); breaks: gate; evidence: probed]",
+      "reach": "lane",
+      "reach_reason": "the branch author controls where a card holds its color",
+      "breaks": "gate",
+      "evidence": "probed",
+      "cell": "block",
+      "cell_reason": null,
+      "if_minor": false
+    },
+    {
+      "file": "skills/orchestrate/builder_return_check.py",
+      "line": 2148,
+      "description": "the label reader does not tell a card from a note, so a made-up note that mentions `blue` was counted as a card and sent back. Read the card's own heading before counting it. [reach: lane (an ordinary note can mention a color); breaks: avail; evidence: probed]",
+      "reach": "lane",
+      "reach_reason": "an ordinary note can mention a color",
+      "breaks": "avail",
+      "evidence": "probed",
+      "cell": "harden",
+      "cell_reason": null,
+      "if_minor": false
+    }
+  ],
+  "cells": {
+    "block": 4,
+    "harden": 1,
+    "nit": 0
+  },
+  "hardened_carried": [],
+  "resolved_carried": [],
+  "standing_carried": [],
+  "unsettled_carried": [],
+  "result_path": "/work/scratch/guard-builds-1/review/GMI/pr-1273-sol-r1.result.output.md",
+  "result_sha256": "706fe052489245f3b4e7c26d25abfa4615d453802c8b53316190b6db8001e027",
+  "tier": "guard",
+  "class_claimed": "guard",
+  "class_from_diff": "guard",
+  "class_culprits": [
+    "scripts/roll-verify.sh",
+    "skills/orchestrate/builder_return_check.py",
+    "skills/orchestrate/tests/test_builder_return_check_guard_inventory.py"
+  ],
+  "changed_files_sha256": "e4956522bad54906ea2829afbc7d70f8415555c76d570b73b82916cba8a37abd",
+  "requested_model": "openai-codex/gpt-5.6-sol",
+  "requested_effort": null,
+  "requested_thinking": "xhigh",
+  "counts_toward_cap": true,
+  "cap_rounds": 1,
+  "ci_run_id": 41721767928,
+  "skills_ci_run_id": 41721767920,
+  "ci_workflows": [
+    "CI",
+    "Skills CI"
+  ],
+  "ci_first": true
+}

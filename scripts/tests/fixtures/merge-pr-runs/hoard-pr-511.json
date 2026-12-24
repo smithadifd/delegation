@@ -1,0 +1,56 @@
+{
+  "provenance": "captured 2026-12-21T04:06:11Z by gh api, repo smithadifd/hoard, PR 511, head ff1306304a0e151183e983085172e40d10a543c9; reduced from pr-511.json, runs-for-head.json and jobs-<run id>.json",
+  "pr": {
+    "number": 511,
+    "url": "https://github.com/smithadifd/hoard/pull/511",
+    "headRefName": "fix/fresh-install-release-status",
+    "headRefOid": "ff1306304a0e151183e983085172e40d10a543c9"
+  },
+  "workflow_runs": [
+    {
+      "id": 50709558151, "name": "PR Title", "path": ".github/workflows/pr-title.yml",
+      "event": "pull_request", "head_sha": "ff1306304a0e151183e983085172e40d10a543c9",
+      "head_branch": "fix/fresh-install-release-status",
+      "head_repository": {"full_name": "smithadifd/hoard"}, "repository": {"full_name": "smithadifd/hoard"},
+      "created_at": "2026-12-21T01:45:15Z", "run_attempt": 1, "status": "completed", "conclusion": "success"
+    },
+    {
+      "id": 50709558138, "name": "Docs", "path": ".github/workflows/docs.yml",
+      "event": "pull_request", "head_sha": "ff1306304a0e151183e983085172e40d10a543c9",
+      "head_branch": "fix/fresh-install-release-status",
+      "head_repository": {"full_name": "smithadifd/hoard"}, "repository": {"full_name": "smithadifd/hoard"},
+      "created_at": "2026-12-21T01:45:15Z", "run_attempt": 1, "status": "completed", "conclusion": "success"
+    },
+    {
+      "id": 50709558132, "name": "CI", "path": ".github/workflows/ci.yml",
+      "event": "pull_request", "head_sha": "ff1306304a0e151183e983085172e40d10a543c9",
+      "head_branch": "fix/fresh-install-release-status",
+      "head_repository": {"full_name": "smithadifd/hoard"}, "repository": {"full_name": "smithadifd/hoard"},
+      "created_at": "2026-12-21T01:45:15Z", "run_attempt": 1, "status": "completed", "conclusion": "success"
+    },
+    {
+      "id": 50709554847, "name": "PR #511", "path": "dynamic/github-code-scanning/codeql",
+      "event": "dynamic", "head_sha": "ff1306304a0e151183e983085172e40d10a543c9",
+      "head_branch": "refs/pull/511/head",
+      "head_repository": {"full_name": "smithadifd/hoard"}, "repository": {"full_name": "smithadifd/hoard"},
+      "created_at": "2026-12-21T01:45:13Z", "run_attempt": 1, "status": "completed", "conclusion": "success"
+    }
+  ],
+  "jobs": {
+    "50709558151": {"jobs": [
+      {"id": 156476703840, "name": "Conventional Commit title", "status": "completed", "conclusion": "success"}
+    ]},
+    "50709558138": {"jobs": [
+      {"id": 156476704425, "name": "Build", "status": "completed", "conclusion": "success"},
+      {"id": 156476860246, "name": "Deploy to Pages", "status": "completed", "conclusion": "skipped"}
+    ]},
+    "50709558132": {"jobs": [
+      {"id": 156476704077, "name": "Docker Build", "status": "completed", "conclusion": "success"},
+      {"id": 156476704366, "name": "Lint & Build", "status": "completed", "conclusion": "success"}
+    ]},
+    "50709554847": {"jobs": [
+      {"id": 156476700690, "name": "Analyze (javascript-typescript)", "status": "completed", "conclusion": "success"},
+      {"id": 156476700851, "name": "Analyze (actions)", "status": "completed", "conclusion": "success"}
+    ]}
+  }
+}

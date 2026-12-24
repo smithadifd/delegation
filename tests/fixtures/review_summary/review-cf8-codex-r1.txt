@@ -1,0 +1,12 @@
+codex
+VERDICT: <APPROVE | APPROVE_WITH_FINDINGS | REQUEST_CHANGES>
+
+Some preamble a reviewer might echo from the brief.
+
+VERDICT: REQUEST_CHANGES
+
+FINDINGS:
+- [BUG] never cat a verdict file into context; this is the first bullet the seat should see.
+
+ANALYSIS:
+The template VERDICT line above is not the real verdict.

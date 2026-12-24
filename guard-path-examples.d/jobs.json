@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "examples": [
+    ["jobs/ai-coding-tasks/direct_lane.py", "jobs/ai-coding-tasks/direct_lane.py"],
+    ["jobs/ai-coding-tasks/triage_taxonomy.py", "jobs/ai-coding-tasks/triage_taxonomy.py"],
+    ["jobs/portfolio-health/portfolio-health-run.sh", "jobs/portfolio-health/portfolio-health-run.sh"],
+    ["jobs/portfolio-health/layer1_dead_man.py", "jobs/portfolio-health/layer1_dead_man.py"],
+    ["jobs/portfolio-health/SKILL.md", "jobs/portfolio-health/SKILL.md"],
+    ["jobs/_lib/**", "jobs/_lib/validate_recipe.py"],
+    ["jobs/ai-coding-tasks/merge_tick.py", "jobs/ai-coding-tasks/merge_tick.py"],
+    ["jobs/ai-coding-tasks/merge_grant.py", "jobs/ai-coding-tasks/merge_grant.py"],
+    ["jobs/ai-coding-tasks/SKILL.md", "jobs/ai-coding-tasks/SKILL.md"],
+    ["jobs/dependabot-sweep/SKILL.md", "jobs/dependabot-sweep/SKILL.md"],
+    ["jobs/homelab-sweep/SKILL.md", "jobs/homelab-sweep/SKILL.md"],
+    ["jobs/*/recipe.json", "jobs/dependabot-sweep/recipe.json"],
+    ["**/*guard*", "launchd-kit/loop_chain_guard.py"],
+    ["**/*.plist", "jobs/portfolio-health/com.andrew.portfolio-health.plist"]
+  ]
+}

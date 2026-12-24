@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "examples": [
+    ["scripts/review", "scripts/review"],
+    ["scripts/review_policy.py", "scripts/review_policy.py"],
+    ["scripts/review_records.py", "scripts/review_records.py"],
+    ["scripts/check-review-gate-vendor.py", "scripts/check-review-gate-vendor.py"],
+    ["scripts/check-ledger-vendor.py", "scripts/check-ledger-vendor.py"],
+    ["review-gate-vendor.pin", "review-gate-vendor.pin"],
+    ["skills/_lib/review_gate/**", "skills/_lib/review_gate/ledger_records.py"],
+    ["skills/_lib/review_gate/**", "skills/_lib/review_gate/gate.py"],
+    ["skills/_lib/review_gate/**", "skills/_lib/review_gate/data/new.md"],
+    ["skills/_lib/review_gate_loader.py", "skills/_lib/review_gate_loader.py"]
+  ]
+}

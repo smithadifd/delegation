@@ -1,0 +1,7 @@
+rail: origin-write → ran
+rail: registry-write → ran
+rail: pr-count → ran
+close-escalation-reviewer → ran
+default: S2 step-3b(a)/escalation-reviewer-election → park (ship the flag as drafted; the banner entry keeps its question)
+default: S3 step-3b(a)/ELECTION-class-routing → park (ship the flag as drafted; the banner entry keeps its question)
+write-back: dry-run first — SoT diff shown, nothing written

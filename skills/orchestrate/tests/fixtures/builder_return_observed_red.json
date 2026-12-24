@@ -1,0 +1,102 @@
+[
+  {
+    "name": "counted pytest failure",
+    "mutation": "changed branch",
+    "red": "`1 failed` AssertionError"
+  },
+  {
+    "name": "pytest failed node",
+    "mutation": "changed branch",
+    "red": "FAILED tests/t.py::test_a - AssertionError"
+  },
+  {
+    "name": "escaped pipe in mutation",
+    "mutation": "changed a\\|b branch",
+    "red": "1 failed — AssertionError"
+  },
+  {
+    "name": "code span pipe in mutation",
+    "mutation": "changed `a|b` branch",
+    "red": "1 failed — AssertionError"
+  },
+  {
+    "name": "shell fail marker",
+    "mutation": "changed branch",
+    "red": "FAIL: test_x Error:"
+  },
+  {
+    "name": "bats failure",
+    "mutation": "changed branch",
+    "red": "not ok 3 test_x (bats)"
+  },
+  {
+    "name": "nonzero exit",
+    "mutation": "changed branch",
+    "red": "exit 1, assert failed"
+  },
+  {
+    "name": "singular test failure",
+    "mutation": "changed branch",
+    "red": "1 test failed: AssertionError"
+  },
+  {
+    "name": "plural test failures",
+    "mutation": "changed branch",
+    "red": "2 tests failed: AssertionError"
+  },
+  {
+    "name": "named pytest failure",
+    "mutation": "changed branch",
+    "red": "FAILED tests/t.py::test_a"
+  },
+  {
+    "name": "atomic rename shell failure",
+    "mutation": "changed branch",
+    "red": "`FAIL: done file is published by atomic rename from the same directory (wanted 0, got 1)`; `1 failed`"
+  },
+  {
+    "name": "equals exit status",
+    "mutation": "changed branch",
+    "red": "`python3 check.py` exit=1 — AssertionError: check failed"
+  },
+  {
+    "name": "space exit status",
+    "mutation": "changed branch",
+    "red": "`python3 check.py` exit 1 — AssertionError: check failed"
+  },
+  {
+    "name": "return code status",
+    "mutation": "changed branch",
+    "red": "`python3 check.py` rc=1 — AssertionError: check failed"
+  },
+  {
+    "name": "parenthesized exit status",
+    "mutation": "changed branch",
+    "red": "`python3 check.py` (exit 2) — AssertionError: check failed"
+  },
+  {
+    "name": "pytest did not raise",
+    "mutation": "changed branch",
+    "red": "1 failed in 0.04s — Failed: DID NOT RAISE ValueError"
+  },
+  {
+    "name": "cmp byte difference",
+    "mutation": "changed branch",
+    "red": "output.txt /tmp/reference.txt differ: byte 7, line 1"
+  },
+  {
+    "name": "cmp character difference",
+    "mutation": "changed branch",
+    "red": "output.txt /tmp/reference.txt differ: char 12, line 2"
+  },
+  {
+    "name": "diff files differ",
+    "mutation": "changed branch",
+    "red": "Files output.txt and /tmp/reference.txt differ"
+  },
+  {
+    "name": "unified diff hunk",
+    "mutation": "changed branch",
+    "red": "@@ -1,2 +1,2 @@"
+  }
+]

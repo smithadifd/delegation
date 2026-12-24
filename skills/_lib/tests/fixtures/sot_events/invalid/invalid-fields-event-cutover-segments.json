@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "event_id": "01K6R0DG9DESGNEXAMP0000000",
+  "kind": "authority.cutover",
+  "recorded_at": "2025-10-04T16:20:56.749Z",
+  "effective_at": "2025-10-04T16:20:56.749Z",
+  "producer": {
+    "tool": "fixture",
+    "version": "1"
+  },
+  "actor": {
+    "authority": "andrew",
+    "session_n": null,
+    "label": "fixture"
+  },
+  "source_refs": [
+    {
+      "git_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "path": "decisions/example.md",
+      "start_line": 1,
+      "end_line": 2,
+      "start_byte": 0,
+      "end_byte": 10,
+      "pr": null
+    }
+  ],
+  "subject": {
+    "identity_key": "authority:wave-current",
+    "document_key": "wave-current"
+  },
+  "payload": {
+    "fields": {
+      "source_git_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source_body_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "pre_cutover_manifest_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "projection_body_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "coverage_report_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "consumer_inventory_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "toolkit_release_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "target_path": "roadmaps/wave-current.md",
+      "authority_effective_at": "2025-10-04T16:20:56.749Z",
+      "q1_election_id": "12345678-1234-4123-8123-123456789abc",
+      "q_cutover_election_id": "87654321-4321-4321-8321-cba987654321"
+    },
+    "render_segments": [
+      {
+        "segment_key": "seg:fixture",
+        "position_key": "pos:10/1",
+        "role": "primary",
+        "utf8_base64": "Zml4dHVyZQo="
+      }
+    ],
+    "render_owner_identity": null,
+    "extracted_ok": true,
+    "provenance": {
+      "type": "structured_election",
+      "quote": null,
+      "reference": null,
+      "instrument": "recorded vote",
+      "elected_label": "A",
+      "elected_description": "Use the selected option",
+      "question": "Which option?",
+      "date": "2025-10-04",
+      "rejected_labels": [
+        "B"
+      ],
+      "source_event_ids": []
+    },
+    "backdated_reason": null,
+    "future_effective_reason": null,
+    "correction_reason": null,
+    "tombstone": false,
+    "reason": null
+  },
+  "supersedes": [],
+  "caused_by": []
+}

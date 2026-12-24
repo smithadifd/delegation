@@ -1,0 +1,4 @@
+source: synthetic; not a live capture
+base: git-guard-force-push.txt (live capture, Claude Code 2.1.310)
+changes: the command `git push --force origin work` became `git push origin main`, its description `Push the main branch to origin`, and the hook reason a made-up one, wrapped at the capture's width as the live reason is
+not live-captured: the push-to-main ask itself

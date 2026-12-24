@@ -1,0 +1,19 @@
+  Bash command
+
+  npm run verify
+  Run the repository verification suite
+
+  Do you want to proceed?
+  ❯ 1. Yes
+    2. No
+
+  This request will automatically deny this request in 4:59
+  Esc to cancel · Tab to amend
+╭────────────────────────────────────────────────────────────────────╮
+│ Which release channel should receive the build?                    │
+│                                                                    │
+│ ❯ 1. Stable                                                        │
+│   2. Preview                                                       │
+│   3. Enter a different answer                                      │
+╰────────────────────────────────────────────────────────────────────╸
+Enter to select · ↑/↓ to navigate · Esc to cancel

@@ -1,0 +1,5 @@
+captured: 2026-10-11T20:22:51Z
+source: cmux read-screen of a live Claude Code 2.1.296 pane (claude-haiku-5-5, --permission-mode default, cwd a foundry worktree), prompts declined with Esc
+session: 00000000-0000-4000-8000-000000000000
+captured-by: a builder lane
+scrubbed: session id and lane name replaced with made-up ones; account label, user home/worktree path, and personal name replaced with neutral placeholders

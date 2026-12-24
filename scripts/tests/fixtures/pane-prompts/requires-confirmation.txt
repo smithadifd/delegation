@@ -1,0 +1,6 @@
+  Protected operation
+
+  Hook requires confirmation before continuing.
+
+  ❯ Approve once
+    Cancel

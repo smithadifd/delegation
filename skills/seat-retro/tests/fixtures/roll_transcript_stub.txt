@@ -1,0 +1,3 @@
+seat line: claude-opus-5 STANDARD worktree=/tmp/wt branch=cy/roll cmux=workspace:2 hook loaded
+tool: Write path=/tmp/scratch/ask-1.md
+tool_result: wrote ask-1.md

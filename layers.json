@@ -1,0 +1,1561 @@
+{
+  "version": 1,
+  "names": [
+    "skills",
+    "job-host",
+    "harness",
+    "integrations",
+    "jobs"
+  ],
+  "layers": {
+    "agents/builder.md": {
+      "level": 2,
+      "name": "harness"
+    },
+    "agents/close-escalation-reviewer.md": {
+      "level": 2,
+      "name": "harness"
+    },
+    "agents/contract-lint.md": {
+      "level": 2,
+      "name": "harness"
+    },
+    "integrations/deploy": {
+      "level": 3,
+      "name": "integrations"
+    },
+    "integrations/migrate-launchd-job": {
+      "level": 3,
+      "name": "integrations"
+    },
+    "integrations/migrate-secret-to-1password": {
+      "level": 3,
+      "name": "integrations"
+    },
+    "integrations/new-automation": {
+      "level": 3,
+      "name": "integrations"
+    },
+    "integrations/notion": {
+      "level": 3,
+      "name": "integrations"
+    },
+    "integrations/ticket_board.py": {
+      "level": 3,
+      "name": "integrations"
+    },
+    "integrations/policy-tuner": {
+      "level": 3,
+      "name": "integrations"
+    },
+    "integrations/second-family": {"level": 3, "name": "integrations"},
+    "integrations/question-herald": {
+      "level": 3,
+      "name": "integrations"
+    },
+    "integrations/roadmap-to-notion": {
+      "level": 3,
+      "name": "integrations"
+    },
+    "launchd-kit": {
+      "level": 2,
+      "name": "harness"
+    },
+    "job-host": {
+      "level": 2,
+      "name": "job-host",
+      "vendored": "job-host"
+    },
+    "launchd-kit/README.md": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/VERSION": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/discord-notify.md": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/discord-notify.sh": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/install-op-resolve.sh": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/lib": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/lib.sh": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/op-resolve.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/serotine_usage.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/telemetry/README.md": {
+      "level": 2,
+      "name": "harness"
+    },
+    "launchd-kit/telemetry/fixtures/invalid": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/telemetry/fixtures/trace": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/telemetry/fixtures/valid": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/telemetry/serotine-run-v1.schema.json": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/telemetry/serotine_spool.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/telemetry/serotine_trace.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/telemetry/validate_serotine_run.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/test-discord-notify.sh": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/test-install-op-resolve.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/test-op-resolve.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/test-serotine-trace.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/test-serotine-usage.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/test_discord_notify_dry_run.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/testdata/codex-exec-stdout-turn-completed.jsonl": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/testdata/grok-build-output-format-json-run.json": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "launchd-kit/testdata/omp-mode-json-bucket-grok-build.jsonl": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "job-host"
+    },
+    "scripts": {
+      "level": 2,
+      "name": "harness"
+    },
+    "skills/_lib": {
+      "level": 2,
+      "name": "harness"
+    },
+    "skills/_lib/terminal_markers.py": {
+      "level": 2,
+      "name": "harness"
+    },
+    "skills/_lib/standards": {
+      "level": 2,
+      "name": "harness",
+      "core": true
+    },
+    "skills/_lib/harness_root.py": {
+      "level": 2,
+      "name": "harness",
+      "core": true
+    },
+    "skills/_lib/config_path.py": {
+      "level": 2,
+      "name": "harness",
+      "core": true
+    },
+    "skills/_lib/ledger_plugins.py": {
+      "level": 2,
+      "name": "harness"
+    },
+    "skills/_lib/origin_grammar.py": {
+      "level": 2,
+      "name": "harness"
+    },
+    "skills/_lib/contract_grammar.py": {
+      "level": 2,
+      "name": "harness"
+    },
+    "skills/_lib/ledger": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "ledger"
+    },
+    "skills/_lib/ledger/tests": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "ledger"
+    },
+    "skills/_lib/review_gate": {
+      "level": 2,
+      "name": "harness"
+    },
+    "skills/_lib/recall": {
+      "level": 2,
+      "name": "harness",
+      "core": true
+    },
+    "skills/_lib/recall/tests": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "core"
+    },
+    "skills/_lib/tests/test_config_path.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "core"
+    },
+    "skills/_lib/tests/test_harness_root.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "core"
+    },
+    "skills/_lib/tests/test_onboarding_friction.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "core"
+    },
+    "skills/_lib/tests/test_onboarding_plan.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "core"
+    },
+    "skills/_lib/tests/test_overrides.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "core"
+    },
+    "skills/_lib/tests/test_pool_config.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "core"
+    },
+    "skills/_lib/tests/test_pool_config_assurance.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "core"
+    },
+    "skills/_lib/tests/test_pool_config_billing.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "core"
+    },
+    "skills/_lib/tests/test_standards_resolve_once.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "core"
+    },
+    "skills/_lib/tests/test_ticket_source.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "core"
+    },
+    "skills/_lib/tests/test_trust_keys_documented_resolution.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "core"
+    },
+    "skills/_lib/tests/fixtures/pool_config": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "core"
+    },
+    "skills/_lib/tests/fixtures/model_promotion/overlay.json": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "core"
+    },
+    "skills/_lib/pool_config.py": {
+      "level": 2,
+      "name": "harness",
+      "core": true
+    },
+    "skills/_lib/overrides.py": {
+      "level": 2,
+      "name": "harness",
+      "core": true
+    },
+    "skills/_lib/pool-defaults.json": {
+      "level": 2,
+      "name": "harness",
+      "core": true
+    },
+    "skills/_lib/model-windows.tsv": {
+      "level": 2,
+      "name": "harness",
+      "core": true
+    },
+    "skills/_lib/onboarding_friction.py": {
+      "level": 2,
+      "name": "harness",
+      "core": true
+    },
+    "skills/_lib/onboarding_plan.py": {
+      "level": 2,
+      "name": "harness",
+      "core": true
+    },
+    "skills/_lib/ticket_source.py": {
+      "level": 2,
+      "name": "harness",
+      "core": true
+    },
+    "scripts/omp-harness-rules.py": {
+      "level": 2,
+      "name": "harness",
+      "core": true
+    },
+    "scripts/review_records.py": {
+      "level": 2,
+      "name": "harness"
+    },
+    "scripts/review_reader_parity.py": {
+      "level": 2,
+      "name": "harness"
+    },
+    "scripts/tests/test_review_reader_parity.py": {
+      "level": 2,
+      "name": "harness"
+    },
+    "scripts/worktree-sweep.py": {
+      "level": 2,
+      "name": "harness",
+      "core": true
+    },
+    "install-profiles/linear.txt": {
+      "level": 2,
+      "name": "harness",
+      "core": true
+    },
+    "scripts/tests/test_omp_harness_rules.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "core"
+    },
+    "scripts/tests/test_worktree_sweep.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "core"
+    },
+    "scripts/tests/test_core_standards_names.py": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "core"
+    },
+    "jobs/_lib": {
+      "level": 2,
+      "name": "job-host"
+    },
+    "jobs/ai-coding-tasks": {
+      "level": 3,
+      "name": "integrations"
+    },
+    "skills/chart-wave": {
+      "level": 2,
+      "name": "harness"
+    },
+    "jobs/dependabot-sweep": {
+      "level": 3,
+      "name": "jobs"
+    },
+    "jobs/homelab-sweep": {
+      "level": 3,
+      "name": "integrations"
+    },
+    "skills/launch-seat": {
+      "level": 2,
+      "name": "integrations"
+    },
+    "skills/launchd-kit": {
+      "level": 2,
+      "name": "harness"
+    },
+    "skills/orchestrate": {
+      "level": 2,
+      "name": "harness"
+    },
+    "jobs/portfolio-health": {
+      "level": 3,
+      "name": "integrations"
+    },
+    "skills/seat-retro": {
+      "level": 2,
+      "name": "harness"
+    },
+    "skills/session-handoff": {
+      "level": 2,
+      "name": "harness"
+    },
+    "skills/session-handoff/initiative_gate_rail.py": {
+      "level": 2,
+      "name": "harness"
+    },
+    "skills/session-handoff/registry_write_rail.py": {
+      "level": 2,
+      "name": "harness"
+    },
+    "skills/triage-ticket": {
+      "level": 2,
+      "name": "integrations"
+    },
+    "skills/work": {
+      "level": 2,
+      "name": "harness"
+    },
+    "launchd-kit/loop-chain-run.sh": {
+      "level": 2,
+      "name": "jobs",
+      "loop_recipe": true
+    },
+    "launchd-kit/triage-wave-run.sh": {
+      "level": 2,
+      "name": "jobs",
+      "loop_recipe": true
+    },
+    "launchd-kit/templates/com.andrew.wave-slot.plist": {
+      "level": 2,
+      "name": "jobs",
+      "loop_recipe": true
+    },
+    "docs": {
+      "level": 2,
+      "name": "harness"
+    },
+    "hooks": {
+      "level": 2,
+      "name": "harness"
+    },
+    "skills-archive": {
+      "level": 2,
+      "name": "skills"
+    },
+    "skills-upstream.pin": {
+      "level": 2,
+      "name": "skills"
+    },
+    "review-gate-vendor.pin": {
+      "level": 2,
+      "name": "harness"
+    },
+    "job-host-vendor.pin": {
+      "level": 2,
+      "name": "harness"
+    },
+    "core-vendor.pin": {
+      "level": 2,
+      "name": "harness"
+    },
+    "lanes-vendor.pin": {
+      "level": 2,
+      "name": "harness"
+    },
+    "vendor-parts.json": {
+      "level": 2,
+      "name": "harness"
+    },
+    "test-install-targets.sh": {
+      "level": 2,
+      "name": "harness"
+    },
+    "test-install-omp.sh": {
+      "level": 2,
+      "name": "harness"
+    },
+    "test-install-update.sh": {
+      "level": 2,
+      "name": "harness"
+    },
+    "test-install-upstream.sh": {
+      "level": 2,
+      "name": "harness"
+    },
+    "test-launch-seat.sh": {
+      "level": 2,
+      "name": "harness"
+    },
+    "test-mcp-json-rail.sh": {
+      "level": 2,
+      "name": "harness"
+    },
+    "test-omp-sandbox.sh": {
+      "level": 2,
+      "name": "harness"
+    },
+    "test-pool-gate.sh": {
+      "level": 2,
+      "name": "harness",
+      "vendored": "lanes"
+    },
+    "test-post-merge-worktree-guard.sh": {
+      "level": 2,
+      "name": "harness"
+    },
+    "test-quote-word.sh": {
+      "level": 2,
+      "name": "harness"
+    },
+    "test-seat-launcher.sh": {
+      "level": 2,
+      "name": "harness"
+    },
+    "test-watcher-process-matches.sh": {
+      "level": 2,
+      "name": "harness"
+    },
+    "tests": {
+      "level": 2,
+      "name": "harness"
+    },
+    "tools": {
+      "level": 2,
+      "name": "harness"
+    },
+    "workflows": {
+      "level": 2,
+      "name": "harness"
+    },
+    ".lanes-executables": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "guard-path-examples.d/lanes.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/claude-lane.sh": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/claude_lane.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lane-launch.sh": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lane-stop.sh": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lane_engine.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lane_engine_identity.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lane_pick.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lane_process.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lane_result.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lane_roots.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lanes/anthropic_usage.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lanes/close_paths_meter_contract.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lanes/meter_board.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lanes/spawn_fields.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lanes/spawn_ledger.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lanes/tests/close_config.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lanes/tests/conftest.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lanes/tests/fixtures/close-config/close-evidence.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lanes/tests/fixtures/close-config/close-paths-meter.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lanes/tests/fixtures/close-config/close-roots.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lanes/tests/fixtures/meter_board_runway.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lanes/tests/fixtures/omp_usage_sample_2026-09-28.txt": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lanes/tests/fixtures/spawn_ledger/agent_calls_synthetic.jsonl": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lanes/tests/test_anthropic_usage.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lanes/tests/test_meter_board.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lanes/tests/test_meter_board_guidance.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lanes/tests/test_spawn_ledger.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lanes/tests/usage_engine_setup.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lib/claimed-commit-check.sh": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lib/detach-session.sh": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lib/lane-done.sh": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lib/lane-launch-op.sh": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/lib/sandbox-envelope.sh": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/managed_hook_policy.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/model-identity.sh": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/model-selection.sh": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/pool-gate.sh": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/row_base.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/conftest.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/fixtures/lane-launch-models-without-sol.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/fixtures/lane-launch-models.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/fixtures/lane-result-aborted.jsonl": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/fixtures/lane-result-agent-end-nonterminal.jsonl": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/fixtures/lane-result-completed.jsonl": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/fixtures/lane-result-empty.jsonl": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/fixtures/lane-result-error.jsonl": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/fixtures/lane-result-malformed.jsonl": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/fixtures/lane-result-model-unattributed.jsonl": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/fixtures/lane-result-nonterminal.jsonl": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/fixtures/lane-result-synthetic-bare-completed.jsonl": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/fixtures/lane-result-waiting.jsonl": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/fixtures/lanes-engine/adapter.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/fixtures/lanes-engine/engine.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/fixtures/lanes-engine/model-policy.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/fixtures/lanes-engine/pool-defaults.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/fixtures/pool-gate-engine/adapter.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/fixtures/pool-gate-engine/engine.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/fixtures/pool-gate-engine/model-policy.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/fixtures/work_kind_identity/lane-launch.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/parity_record_base.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test-lane-gitdir-envelope.sh": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test-lane-launch.sh": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test-pool-gate-sandbox-tree.sh": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test-sandbox-envelope.sh": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test_claimed_commit_check.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test_claude_lane.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test_cutover_guard.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test_cutover_rows.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test_lane_engine.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test_lane_engine_counterfactual.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test_lane_engine_identity.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test_lane_engine_identity_cli.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test_lane_launch_op.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test_lane_launch_work_kind.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test_lane_pick.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test_lane_pick_retired_pool.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test_lane_result.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test_lane_roots.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test_lane_stop.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test_model_identity_shell.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test_model_selection.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test_wait_lane_result_race.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/tests/test_work_kind_parity.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/wait-lane": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "scripts/work_kind_model.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/election_record.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/lane_picks.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/lean_claude.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/model-registry.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/model_card.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/model_promotion.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/model_registry.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/conftest.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/fixtures/model_card/synthetic-regression/README.md": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/fixtures/model_card/synthetic-regression/hits.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/fixtures/model_card/synthetic-regression/replay.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/fixtures/pool_config_toolkit/claude-only.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/fixtures/pool_config_toolkit/codex-only.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/fixtures/pool_config_toolkit/defaults.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/fixtures/pool_config_toolkit/invalid-model.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/fixtures/pool_config_toolkit/missing-field.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/fixtures/pool_config_toolkit/one-api-pool-overlay.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/fixtures/pool_config_toolkit/one-api-pool.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/fixtures/pool_config_toolkit/override.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/fixtures/pool_config_toolkit/promote-grok.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/test_lane_picks.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/test_lean_claude.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/test_model_card.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/test_model_promotion.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/test_model_registry.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/test_overrides_toolkit.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/test_pool_config_assurance_toolkit.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/test_pool_config_billing_toolkit.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/_lib/tests/test_pool_config_toolkit.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/orchestrate/confinement_probe.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/orchestrate/envelope_preflight.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/orchestrate/git_state_guard.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/orchestrate/managed_hook_prereq.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/orchestrate/references/codex-exec-form.md": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/orchestrate/tests/fixtures/confinement_evidence_denied.jsonl": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/orchestrate/tests/fixtures/confinement_evidence_wrote.jsonl": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/orchestrate/tests/test_confinement_probe.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/orchestrate/tests/test_envelope_preflight.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/orchestrate/tests/test_git_state_guard.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "skills/orchestrate/tests/test_managed_hook_prereq.py": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "tests/fixtures/spawn_ledger/claude_corrupt_redacted.jsonl": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "tests/fixtures/spawn_ledger/claude_over_redacted.jsonl": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "tests/fixtures/spawn_ledger/claude_under_redacted.jsonl": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "tests/fixtures/spawn_ledger/omp_models_extended.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "tests/fixtures/spawn_ledger/omp_models_standard.json": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "tests/fixtures/spawn_ledger/session_324_redacted.jsonl": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "tests/fixtures/spawn_ledger/session_compaction_only_redacted.jsonl": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "tests/fixtures/spawn_ledger/session_diet_warn_redacted.jsonl": {"level": 2, "name": "harness", "vendored": "lanes"},
+    "tests/fixtures/spawn_ledger/session_under_redacted.jsonl": {"level": 2, "name": "harness", "vendored": "lanes"}
+  },
+  "allow": [
+    {"from": "scripts/ci/suite-inventory.txt", "to": "integrations/second-family", "reason": "The CI inventory registers the adapter-owned identity tests in the portable job; it does not load adapter data.", "follow_up": "Remove when the legacy layer scan distinguishes CI inventory paths from executable dependencies."},
+    {"from": "scripts/tests/test_roll_post_fix_adapter_toolkit.py", "to": "integrations/second-family", "reason": "It holds the shipped adapter's own delta-check defaults, and stays in this repository.", "follow_up": "Remove it if the adapter's defaults move to the adapter's own tests."},
+    {"from": "scripts/tests/test-roll-post-fix.sh", "to": "integrations/second-family", "reason": "Delta-check parity pins a temporary declaration over byte copies of the shipped adapter.", "follow_up": "Keep this allowance confined to the post-fix engine fixture."},
+    {
+      "from": "launchd-kit/test-continuation.py",
+      "to": "integrations/question-herald",
+      "reason": "Real broker fixtures declare the real adapter and enumerate its Python sources for the inertness scans.",
+      "follow_up": "Keep this test-only allowance while the shipped adapter is integration-tested; remove it if those tests move with the adapter."
+    },
+    {
+      "from": "scripts/ci/suite-inventory.txt",
+      "to": "integrations/question-herald",
+      "reason": "The CI inventory registers the adapter-owned transport contracts; it does not load adapter data.",
+      "follow_up": "Remove when the legacy layer scan distinguishes CI inventory paths from executable dependencies."
+    },
+    {
+      "from": "skills/orchestrate/tests/test_mid_wave_ask.py",
+      "to": "integrations/question-herald",
+      "reason": "The real-minter suite loads the actual adapter to preserve the checkpoint and native mint contracts.",
+      "follow_up": "Keep the adapter load confined to this integration test as broker and close callers migrate."
+    },
+    {
+      "from": "skills/session-handoff/tests/test_wakeup_report.py",
+      "to": "integrations/question-herald",
+      "reason": "The declared-adapter fixture preserves report bytes, read-only attachments and render/send identity.",
+      "follow_up": "Remove this test-only entry if these tests move with the adapter."
+    },
+    {
+      "from": "skills/session-handoff/tests/wakeup_report_runner_smoke.mjs",
+      "to": "integrations/question-herald",
+      "reason": "The declared-adapter fixture exercises the relocated native report runner with synthetic state and fetch.",
+      "follow_up": "Remove this test-only entry if these tests move with the adapter."
+    },
+    {
+      "from": "jobs/_lib/tests/test_recipes.py",
+      "to": "jobs/dependabot-sweep",
+      "reason": "The recipe validator tests read the first real recipe and its layer entry as fixtures.",
+      "follow_up": "Replace with a synthetic fixture job if the real recipe moves."
+    },
+    {
+      "from": "launchd-kit/docs/notion-webhook.md",
+      "to": "integrations/notion",
+      "reason": "The webhook configuration documents the current task database configuration source.",
+      "follow_up": "Move the four scheduled personal integrations after the supervised service update, then point the webhook documentation at the integration boundary."
+    },
+    {
+      "from": "launchd-kit/hands-on-digest-run.sh",
+      "to": "jobs/ai-coding-tasks",
+      "reason": "The scheduled digest wrapper invokes the existing personal task integration entrypoint.",
+      "follow_up": "Move the scheduled task integration behind its integration boundary and repoint this wrapper."
+    },
+    {
+      "from": "launchd-kit/merge-tick-run.sh",
+      "to": "jobs/ai-coding-tasks",
+      "reason": "The scheduled merge decision wrapper invokes the existing personal task integration entrypoint.",
+      "follow_up": "Move the scheduled task integration behind its integration boundary and repoint this wrapper."
+    },
+    {
+      "from": "launchd-kit/test-merge-tick-run.sh",
+      "to": "jobs/ai-coding-tasks",
+      "reason": "The wrapper smoke test asserts the exact argv path of the personal task integration entrypoint the wrapper dispatches.",
+      "follow_up": "Update the assertion when the scheduled task integration moves behind its integration boundary and the wrapper is repointed."
+    },
+    {
+      "from": "launchd-kit/records.py",
+      "to": "integrations/notion",
+      "reason": "The record writer loads the existing task client by its repository path.",
+      "follow_up": "Move the scheduled personal integration after the supervised service update and inject its client through the integration boundary."
+    },
+    {
+      "from": "scripts/ci/suite-inventory.txt",
+      "to": "integrations/notion",
+      "reason": "The CI inventory registers the real Notion client contract tests; broker fixtures inject the client-module boundary.",
+      "follow_up": "Remove when the legacy layer scan distinguishes CI inventory paths from executable dependencies."
+    },
+    {
+      "from": "launchd-kit/templates/com.andrew.wave-slot.plist",
+      "to": "integrations/new-automation",
+      "reason": "The inert template records which integration owns its scheduling convention.",
+      "follow_up": "Move the six hand-run integrations, including new-automation, under integrations and update the template citation."
+    },
+    {
+      "from": "launchd-kit/test-triage-wave-run.sh",
+      "to": "jobs/ai-coding-tasks",
+      "reason": "The wrapper test names the separately tested task dispatch implementation.",
+      "follow_up": "Move the four scheduled personal integrations after the supervised service update and inject the integration path into this test."
+    },
+    {
+      "from": "launchd-kit/triage-wave-run.sh",
+      "to": "jobs/ai-coding-tasks",
+      "reason": "The current service wrapper directly locates two task integration entrypoints.",
+      "follow_up": "At the supervised service update, move the four scheduled personal integrations and repoint the wrapper to their integration paths."
+    },
+    {
+      "from": "scripts/coupling_gauge.py",
+      "to": "jobs/portfolio-health",
+      "reason": "The metric documentation cites the health check that exposed its first blind spot.",
+      "follow_up": "Move the four scheduled personal integrations after the supervised service update and retain this history without a source-tree path."
+    },
+    {
+      "from": "scripts/dev/sonnet-pin-launchd-exclusions.txt",
+      "to": "jobs/portfolio-health",
+      "reason": "The maintenance exclusion list names scheduled integration files that require separate handling.",
+      "follow_up": "Move the four scheduled personal integrations after the supervised service update and regenerate this exclusion list for the new paths."
+    },
+    {
+      "from": "scripts/dev/sonnet-pin-launchd-exclusions.txt",
+      "to": "jobs/ai-coding-tasks",
+      "reason": "The maintenance exclusion list names scheduled integration files that require separate handling.",
+      "follow_up": "Move the four scheduled personal integrations after the supervised service update and regenerate this exclusion list for the new paths."
+    },
+    {
+      "from": "scripts/tests/test_install_loop.py",
+      "to": "jobs/ai-coding-tasks",
+      "reason": "The loop install inventory test pins the documented closure, which includes the current task client.",
+      "follow_up": "Update the inventory assertion when the task client moves behind the integration boundary."
+    },
+    {
+      "from": "scripts/test_coupling_gauge.py",
+      "to": "jobs/portfolio-health",
+      "reason": "The regression fixture preserves the original health-check path that exposed a counting defect.",
+      "follow_up": "Move the four scheduled personal integrations after the supervised service update and revise the fixture to the integration path."
+    },
+    {
+      "from": "skills/_lib/tests/test_defect_round_trip.py",
+      "to": "jobs/ai-coding-tasks",
+      "reason": "The cross-component test loads the task taxonomy from its current repository location.",
+      "follow_up": "Test against the integration contract after the scheduled personal integration moves."
+    },
+    {
+      "from": "scripts/adapters/roles.json",
+      "to": "integrations/ticket_board.py",
+      "reason": "The board role declaration names the board adapter, which selects a source through the protocol and supplies that source its task-client loader.",
+      "follow_up": "Retire this allowance when the board role no longer names the adapter."
+    },
+    {
+      "from": "scripts/sprint_run.py",
+      "to": "integrations/notion",
+      "reason": "The sprint runner supplies the existing task client path to the shared ticket adapter.",
+      "follow_up": "Inject the task client through the integration boundary after the scheduled personal integration moves."
+    },
+    {
+      "from": "skills/chart-wave/references/11-step-1-locate-sot.md",
+      "to": "integrations/notion",
+      "reason": "The current procedure invokes the task reporting integration as an input source.",
+      "follow_up": "Move the four scheduled personal integrations after the supervised service update and invoke them through the integration boundary."
+    },
+    {
+      "from": "skills/chart-wave/tests/fixtures/ready_tickets.json",
+      "to": "jobs/ai-coding-tasks",
+      "reason": "The captured ticket fixture contains a historical task integration path.",
+      "follow_up": "Move the four scheduled personal integrations after the supervised service update; refresh this fixture when its source contract changes."
+    },
+    {
+      "from": "skills/chart-wave/tests/test_triage_wave.py",
+      "to": "jobs/ai-coding-tasks",
+      "reason": "The ordering test cites the task integration contract that defines priority ordering.",
+      "follow_up": "Move the four scheduled personal integrations after the supervised service update and import the ordering contract through the integration boundary."
+    },
+    {
+      "from": "skills/chart-wave/triage_wave.py",
+      "to": "jobs/ai-coding-tasks",
+      "reason": "The current triage implementation loads task taxonomy and dispatch behavior from the integration.",
+      "follow_up": "Move the four scheduled personal integrations after the supervised service update and inject these dependencies from the integration boundary."
+    },
+    {
+      "from": "skills/orchestrate/references/review-briefs/delta-review.sh",
+      "to": "jobs/portfolio-health",
+      "reason": "The generated review instructions name an existing scheduled integration in their changed-file checks.",
+      "follow_up": "Move the four scheduled personal integrations after the supervised service update and regenerate the instruction inventory."
+    },
+    {
+      "from": "skills/orchestrate/references/review-briefs/mk-docs-review.sh",
+      "to": "jobs/portfolio-health",
+      "reason": "The generated review instructions name an existing scheduled integration in their changed-file checks.",
+      "follow_up": "Move the four scheduled personal integrations after the supervised service update and regenerate the instruction inventory."
+    },
+    {
+      "from": "skills/orchestrate/references/review-briefs/mk-review.sh",
+      "to": "jobs/portfolio-health",
+      "reason": "The generated review instructions name an existing scheduled integration in their changed-file checks.",
+      "follow_up": "Move the four scheduled personal integrations after the supervised service update and regenerate the instruction inventory."
+    },
+    {
+      "from": "skills/triage-ticket/triage_ticket.py",
+      "to": "jobs/ai-coding-tasks",
+      "reason": "The ticket tool loads the existing task client and taxonomy by their repository paths.",
+      "follow_up": "Load both dependencies through the integration boundary after the scheduled personal integration moves."
+    },
+    {
+      "from": "skills/triage-ticket/SKILL.md",
+      "to": "jobs/ai-coding-tasks",
+      "reason": "The ticket procedure currently calls and cites the task integration directly.",
+      "follow_up": "Move the four scheduled personal integrations after the supervised service update and expose ticket operations through the integration boundary."
+    },
+    {
+      "from": "skills/triage-ticket/SKILL.md",
+      "to": "integrations/notion",
+      "reason": "The ticket procedure invokes the Notion client at its integration path.",
+      "follow_up": "Expose ticket operations through the shared ticket-source interface."
+    },
+    {
+      "from": "skills/triage-ticket/tests/test_triage_ticket.py",
+      "to": "jobs/ai-coding-tasks",
+      "reason": "The test cross-checks taxonomy behavior against the task integration's contract.",
+      "follow_up": "Move the four scheduled personal integrations after the supervised service update and test against the integration contract at its new path."
+    },
+    {
+      "from": "skills/chart-wave/tests/test_triage_wave.py",
+      "to": "integrations/notion",
+      "reason": "The bridge test loads the Notion client from its integration home.",
+      "follow_up": "Inject the client through a stable interface when the bridge is packaged."
+    },
+    {
+      "from": "skills/chart-wave/triage_wave.py",
+      "to": "integrations/notion",
+      "reason": "The bridge loads the Notion client from its integration home.",
+      "follow_up": "Inject the client through a stable interface when the bridge is packaged."
+    },
+    {
+      "from": "skills/triage-ticket/triage_ticket.py",
+      "to": "integrations/notion",
+      "reason": "The ticket tool invokes the Notion client at its integration path.",
+      "follow_up": "Replace the direct path with the ticket-source interface."
+    },
+    {
+      "from": "skills/orchestrate/design_tier.py",
+      "to": "jobs/ai-coding-tasks",
+      "reason": "MERGE_PATH_PATTERNS names the merge jobs of this component by path, a subset of GUARD_PATTERNS, so a row that edits them computes the merge-path design signal; it reads and imports nothing from them.",
+      "follow_up": "Repoint the paths with the review-tier table when the scheduled personal integrations move behind the integration boundary."
+    },
+    {
+      "from": "scripts/ci/check-suite-inventory.py",
+      "to": "jobs/ai-coding-tasks",
+      "reason": "The skills profile pins skills-ci.yml's test-2 steps text for text, and two of them run this component's resume-guard script and rollup smoke tests.",
+      "follow_up": "Update the pinned step text when those two test-2 steps move or the task client moves behind the integration boundary."
+    },
+    {
+      "from": "scripts/ci/check-suite-inventory.py",
+      "to": "integrations/policy-tuner",
+      "reason": "The skills profile pins skills-ci.yml's test-2 steps text for text, and one verify step's message names this component's test file.",
+      "follow_up": "Update the pinned step text when that verify step's message changes."
+    }
+  ],
+  "parts": {
+    "scripts/lane_engine_identity.py": "lanes",
+    "scripts/lib/lane-launch-op.sh": "lanes",
+    "scripts/tests/test_lane_launch_op.py": "lanes",
+    "scripts/model-identity.sh": "lanes",
+    "integrations/second-family/test_second_family_adapter.py": "adapters",
+    "scripts/tests/test_lane_engine_identity.py": "lanes",
+    "integrations/second-family/test_lane_engine_identity_adapter.py": "adapters",
+    "scripts/tests/test_lane_engine_identity_cli.py": "lanes",
+    "scripts/tests/test_cutover_guard.py": "lanes",
+    "scripts/tests/test_cutover_rows.py": "lanes",
+    "scripts/tests/test_cutover_loop.py": "loop",
+    "scripts/tests/test_cutover_seats.py": "seats",
+    "scripts/lanes/tests/test_spawn_ledger_loop.py": "loop",
+    "scripts/tests/test_work_kind_parity.py": "lanes",
+    "scripts/tests/parity_record_base.py": "lanes",
+    "scripts/tests/test_lane_engine_counterfactual.py": "lanes",
+    "scripts/tests/test_model_identity_shell.py": "lanes",
+    ".claude-plugin": "plumbing",
+    ".github": "plumbing",
+    ".gitignore": "plumbing",
+    "AGENTS.md": "plumbing",
+    "CHANGELOG.md": "plumbing",
+    "CLAUDE.md": "plumbing",
+    "GLOSSARY.md": "plumbing",
+    "KNOWN-LIMITS.md": "plumbing",
+    "LICENSE": "plumbing",
+    "README.md": "plumbing",
+    "START-HERE.md": "plumbing",
+    "agents": "loop",
+    "designs": "plumbing",
+    "docs": "plumbing",
+    "docs/walk-ledger-admission.md": "review-runner",
+    "guard-path-examples.d/.keep": "loop",
+    "guard-path-examples.d/adapters.json": "adapters",
+    "guard-path-examples.d/jobs.json": "jobs",
+    "guard-path-examples.d/lanes.json": "lanes",
+    "guard-path-examples.d/mirror.json": "mirror",
+    "guard-path-examples.d/plumbing.json": "plumbing",
+    "guard-path-examples.d/review-runner.json": "review-runner",
+    "guard-path-examples.d/seats.json": "seats",
+    "guard-path-examples.json": "loop",
+    "guard-paths.json": "loop",
+    "hooks": "plumbing",
+    "install-profiles": "plumbing",
+    "install.sh": "plumbing",
+    "integrations": "adapters",
+    "integrations/second-family/account_install.py": "adapters",
+    "integrations/second-family/test_account_install.py": "adapters",
+    "job-host": "mirror",
+    "job-host-vendor.pin": "plumbing",
+    "core-vendor.pin": "plumbing",
+    "lanes-vendor.pin": "plumbing",
+    "vendor-parts.json": "plumbing",
+    ".lanes-executables": "plumbing",
+    "jobs": "jobs",
+    "launchd-kit": "jobs",
+    "launchd-kit/README.md": "mirror",
+    "launchd-kit/VERSION": "mirror",
+    "launchd-kit/check-harness-root.sh": "plumbing",
+    "launchd-kit/continuation.py": "seats",
+    "launchd-kit/discord-notify.md": "mirror",
+    "launchd-kit/discord-notify.sh": "mirror",
+    "launchd-kit/docs": "adapters",
+    "launchd-kit/elect.sh": "seats",
+    "launchd-kit/elicitation.py": "seats",
+    "launchd-kit/fixtures": "plumbing",
+    "launchd-kit/install-op-resolve.sh": "mirror",
+    "launchd-kit/lib": "mirror",
+    "launchd-kit/lib.sh": "mirror",
+    "launchd-kit/needs-andrew.sh": "adapters",
+    "launchd-kit/notify-owner.sh": "adapters",
+    "launchd-kit/notion-webhook-receiver.config.json": "adapters",
+    "launchd-kit/notion-webhook-receiver.py": "adapters",
+    "launchd-kit/op-resolve.py": "mirror",
+    "launchd-kit/owed-flush.sh": "adapters",
+    "launchd-kit/records.py": "seats",
+    "launchd-kit/serotine_usage.py": "mirror",
+    "launchd-kit/telemetry": "adapters",
+    "launchd-kit/telemetry/fixtures/invalid": "mirror",
+    "launchd-kit/telemetry/fixtures/trace": "mirror",
+    "launchd-kit/telemetry/fixtures/valid": "mirror",
+    "launchd-kit/telemetry/serotine-run-v1.schema.json": "mirror",
+    "launchd-kit/telemetry/serotine_spool.py": "mirror",
+    "launchd-kit/telemetry/serotine_trace.py": "mirror",
+    "launchd-kit/telemetry/validate_serotine_run.py": "mirror",
+    "launchd-kit/test-check-harness-root.sh": "plumbing",
+    "launchd-kit/test-continuation.py": "seats",
+    "launchd-kit/test-discord-notify.sh": "mirror",
+    "launchd-kit/test-elect.sh": "seats",
+    "launchd-kit/test-elicitation.py": "seats",
+    "launchd-kit/test-install-op-resolve.py": "mirror",
+    "launchd-kit/test-lib.sh": "plumbing",
+    "launchd-kit/test-notify-owner.sh": "adapters",
+    "launchd-kit/test-notion-webhook-receiver.py": "adapters",
+    "launchd-kit/test-op-resolve.py": "mirror",
+    "launchd-kit/test-records.py": "seats",
+    "launchd-kit/test-serotine-fixture-pins.py": "plumbing",
+    "launchd-kit/test-serotine-spool.py": "plumbing",
+    "launchd-kit/test-serotine-trace.py": "mirror",
+    "launchd-kit/test-serotine-usage.py": "mirror",
+    "launchd-kit/test_discord_notify_dry_run.py": "mirror",
+    "launchd-kit/test_elect_identity.py": "seats",
+    "launchd-kit/test_needs_andrew_shim.py": "adapters",
+    "launchd-kit/test_notifier_dry_run.py": "adapters",
+    "launchd-kit/test_notify_config.py": "adapters",
+    "launchd-kit/test_notify_owner_modes.py": "adapters",
+    "launchd-kit/test_owed_flush.py": "adapters",
+    "launchd-kit/testdata/codex-exec-stdout-turn-completed.jsonl": "mirror",
+    "launchd-kit/testdata/grok-build-output-format-json-run.json": "mirror",
+    "launchd-kit/testdata/notion-webhook": "adapters",
+    "launchd-kit/testdata/omp-mode-json-bucket-grok-build.jsonl": "mirror",
+    "layers.json": "plumbing",
+    "review-gate-vendor.pin": "review-runner",
+    "scripts": "plumbing",
+    "scripts/adapter_registry.py": "loop",
+    "scripts/apply-reviewed-patch.sh": "loop",
+    "scripts/apply_reviewed_patch.py": "loop",
+    "scripts/base_in_head.py": "loop",
+    "scripts/birth_probe.py": "seats",
+    "scripts/birth_probe.sh": "seats",
+    "scripts/check-ledger-vendor.py": "review-runner",
+    "scripts/check-patched-tree.sh": "loop",
+    "scripts/check-review-gate-vendor.py": "review-runner",
+    "scripts/check_patched_tree.py": "loop",
+    "scripts/checkin.sh": "seats",
+    "scripts/ci_wait.py": "review-runner",
+    "scripts/claude-lane.sh": "lanes",
+    "scripts/claude_lane.py": "lanes",
+    "scripts/ff-push.sh": "loop",
+    "scripts/hardening_debt.py": "loop",
+    "scripts/lane-launch.sh": "lanes",
+    "scripts/lane-stop.sh": "lanes",
+    "scripts/lane_engine.py": "lanes",
+    "scripts/managed_hook_policy.json": "lanes",
+    "scripts/lane_pick.py": "lanes",
+    "scripts/lane_process.py": "lanes",
+    "scripts/lane_result.py": "lanes",
+    "scripts/lane_roots.py": "lanes",
+    "scripts/adapters": "adapters",
+    "scripts/adapters/test_usage_guard.py": "jobs",
+    "scripts/adapters/usage_guard.py": "jobs",
+    "scripts/launch-seat.sh": "seats",
+    "scripts/ledger": "loop",
+    "scripts/ledger-admission.py": "review-runner",
+    "scripts/ledger-drift.py": "loop",
+    "scripts/ledger-triage.py": "loop",
+    "scripts/lib/bounded-run.py": "plumbing",
+    "scripts/lib/claimed-commit-check.sh": "lanes",
+    "scripts/lib/detach-session.sh": "lanes",
+    "scripts/lib/lane-done.sh": "lanes",
+    "scripts/lib/sandbox-envelope.sh": "lanes",
+    "scripts/loop-adapter.sh": "loop",
+    "scripts/loop_adapter.py": "loop",
+    "scripts/mcp-json-rail.sh": "seats",
+    "scripts/merge-pr.sh": "loop",
+    "scripts/merge_pr_decisions.py": "loop",
+    "scripts/merge_pr_context.py": "loop",
+    "scripts/merge_pr_gate.py": "loop",
+    "scripts/merge_pr_harden_sources.py": "loop",
+    "scripts/merge_pr_records.py": "loop",
+    "scripts/merge_pr_runs.py": "loop",
+    "scripts/merge-pr-expected-skips.guard.json": "loop",
+    "scripts/merge_pr_stage8.py": "loop",
+    "scripts/merge_pr_unrelated.py": "loop",
+    "scripts/mk-builder-brief.py": "loop",
+    "scripts/mk-fix-brief.py": "loop",
+    "scripts/model-selection.sh": "lanes",
+    "scripts/notify-sink": "adapters",
+    "scripts/notify-sink.md": "adapters",
+    "scripts/pool-gate.sh": "lanes",
+    "scripts/posture-probe.py": "seats",
+    "scripts/receipt-lane-folders.txt": "adapters",
+    "scripts/receipt-sandbox-roots.txt": "loop",
+    "scripts/receipt-temp-roots.txt": "loop",
+    "scripts/review": "review-runner",
+    "scripts/review_migration.py": "loop",
+    "scripts/review_migration_apply.py": "loop",
+    "scripts/review_migration_legacy.py": "loop",
+    "scripts/review_reader_parity.py": "loop",
+    "scripts/review_policy.py": "review-runner",
+    "scripts/review_receipts.py": "loop",
+    "scripts/review_records.py": "review-runner",
+    "scripts/roadmap-status-probe.py": "loop",
+    "scripts/roll-dispatch.sh": "loop",
+    "scripts/roll-land.sh": "loop",
+    "scripts/roll-prepare-decisions.py": "loop",
+    "scripts/roll-post-fix.sh": "loop",
+    "scripts/roll-queue.sh": "loop",
+    "scripts/roll-verify.sh": "loop",
+    "scripts/roll_land_required.py": "loop",
+    "scripts/row-item.sh": "loop",
+    "scripts/row-state.py": "loop",
+    "scripts/row_assurance.py": "loop",
+    "scripts/row_base.py": "lanes",
+    "scripts/row_close_key.py": "loop",
+    "scripts/row_item.py": "loop",
+    "scripts/row_pr_link.py": "review-runner",
+    "scripts/safe-send.sh": "seats",
+    "scripts/seat-log.sh": "seats",
+    "scripts/seat-open.sh": "seats",
+    "scripts/seat-ping.sh": "seats",
+    "scripts/seat_attrib.py": "seats",
+    "scripts/seat_holder.py": "loop",
+    "scripts/sprint-run.sh": "jobs",
+    "scripts/sprint_run.py": "jobs",
+    "scripts/summarize-handback": "loop",
+    "scripts/walk_account_preflight.py": "plumbing",
+    "scripts/tests/conftest.py": "lanes",
+    "scripts/tests/fixtures/apply_reviewed_patch": "loop",
+    "scripts/tests/fixtures/claude-review-blocks": "review-runner",
+    "scripts/tests/fixtures/convergence": "review-runner",
+    "scripts/tests/fixtures/lane-launch-models-without-sol.json": "lanes",
+    "scripts/tests/fixtures/lane-launch-models.json": "lanes",
+    "scripts/tests/fixtures/lane-result-aborted.jsonl": "lanes",
+    "scripts/tests/fixtures/lane-result-agent-end-nonterminal.jsonl": "lanes",
+    "scripts/tests/fixtures/lane-result-synthetic-bare-completed.jsonl": "lanes",
+    "scripts/tests/fixtures/lane-result-completed.jsonl": "lanes",
+    "scripts/tests/fixtures/lane-result-empty.jsonl": "lanes",
+    "scripts/tests/fixtures/lane-result-error.jsonl": "lanes",
+    "scripts/tests/fixtures/lane-result-malformed.jsonl": "lanes",
+    "scripts/tests/fixtures/lane-result-model-unattributed.jsonl": "lanes",
+    "scripts/tests/fixtures/lane-result-nonterminal.jsonl": "lanes",
+    "scripts/tests/fixtures/lane-result-waiting.jsonl": "lanes",
+    "scripts/tests/fixtures/nested-bullets-r2.md": "review-runner",
+    "scripts/tests/fixtures/nested-bullets-r3.md": "review-runner",
+    "scripts/tests/fixtures/pane-prompts": "seats",
+    "scripts/tests/fixtures/lanes-engine": "lanes",
+    "scripts/tests/fixtures/pool-gate-engine": "lanes",
+    "scripts/tests/fixtures/posture-probe": "seats",
+    "scripts/tests/fixtures/review-adapter-pinned": "review-runner",
+    "scripts/tests/fixtures/roadmap_status_probe": "loop",
+    "scripts/tests/fixtures/settle-lane": "review-runner",
+    "scripts/tests/fixtures/unlocated-bug": "review-runner",
+    "scripts/tests/fixtures/waste-audit": "loop",
+    "scripts/tests/fixtures/work_kind_identity/lane-launch.json": "lanes",
+    "scripts/tests/fixtures/work_kind_identity/launch-seat.json": "seats",
+    "scripts/tests/launch-seat-refusal-allowlist.txt": "seats",
+    "scripts/tests/merge_pr_gate_stub.py": "loop",
+    "scripts/tests/receipt_rig.py": "review-runner",
+    "scripts/tests/test-lane-gitdir-envelope.sh": "lanes",
+    "scripts/tests/test-lane-launch.sh": "lanes",
+    "scripts/tests/test-pool-gate-sandbox-tree.sh": "lanes",
+    "scripts/tests/test-roll-land.sh": "loop",
+    "scripts/tests/test-roll-post-fix-reviewed-base.sh": "loop",
+    "scripts/tests/test-roll-post-fix.sh": "loop",
+    "scripts/tests/test-roll-queue-gitdir-envelope.sh": "loop",
+    "scripts/tests/test-roll-queue.sh": "loop",
+    "scripts/tests/test-sandbox-envelope.sh": "lanes",
+    "scripts/tests/test-worktree-census.sh": "seats",
+    "scripts/tests/test_apply_reviewed_patch.py": "loop",
+    "scripts/tests/test_adapter_registry.py": "loop",
+    "scripts/tests/test_birth_probe.py": "seats",
+    "scripts/tests/test_checkin.py": "seats",
+    "scripts/tests/test_claimed_commit_check.py": "lanes",
+    "scripts/tests/test_claude_lane.py": "lanes",
+    "scripts/tests/test_claude_launch_spec.py": "seats",
+    "scripts/tests/test_elect_notifier_toolkit.py": "seats",
+    "scripts/tests/test_director_tools.py": "seats",
+    "scripts/tests/test_ff_push.py": "loop",
+    "scripts/tests/test_hardening_debt.py": "loop",
+    "scripts/tests/test_lane_engine.py": "lanes",
+    "scripts/tests/test_lane_launch_mix_report.py": "seats",
+    "scripts/tests/test_lane_launch_work_kind.py": "lanes",
+    "scripts/tests/test_lane_pick.py": "lanes",
+    "scripts/tests/test_lane_pick_packet_rail.py": "seats",
+    "scripts/tests/test_lane_pick_retired_pool.py": "lanes",
+    "scripts/tests/test_lane_result.py": "lanes",
+    "scripts/tests/test_lane_roots.py": "lanes",
+    "scripts/tests/test_lane_stop.py": "lanes",
+    "scripts/tests/test_lanes_home.py": "adapters",
+    "scripts/tests/test_launch_seat_degraded_ledger.py": "seats",
+    "scripts/tests/test_launch_seat_director.py": "seats",
+    "scripts/tests/test_launch_seat_handoff.py": "seats",
+    "scripts/tests/test_launch_seat_idle_watch.py": "seats",
+    "scripts/tests/test_launch_seat_lane_scratch_asks.py": "seats",
+    "scripts/tests/test_launch_seat_lifecycle.py": "seats",
+    "scripts/tests/test_launch_seat_refusals.py": "seats",
+    "scripts/tests/test_launch_seat_retry_trust.py": "seats",
+    "scripts/tests/test_launch_seat_safe_send.py": "seats",
+    "scripts/tests/test_launch_seat_session_discovery.py": "seats",
+    "scripts/tests/test_launch_seat_session_name.py": "seats",
+    "scripts/tests/test_launch_seat_watch_by_session_id.py": "seats",
+    "scripts/tests/test_launch_seat_watch_refusal.py": "seats",
+    "scripts/tests/test_launch_seat_work_kind.py": "seats",
+    "scripts/tests/test_launch_seat_worktree.py": "seats",
+    "scripts/tests/test_ledger_admission.py": "review-runner",
+    "scripts/tests/test_ledger_drift.py": "loop",
+    "scripts/tests/test_ledger_triage.py": "loop",
+    "scripts/tests/test_loop_adapter.py": "loop",
+    "scripts/tests/test_loop_adapter_close.py": "loop",
+    "scripts/tests/test_merge_pr.py": "loop",
+    "scripts/tests/test_merge_pr_toolkit.py": "loop",
+    "scripts/tests/test_roll_post_fix_adapter_toolkit.py": "loop",
+    "scripts/tests/test_mk_builder_brief.py": "loop",
+    "scripts/tests/test_model_selection.py": "lanes",
+    "scripts/tests/test_model_selection_dispatchers.py": "loop",
+    "scripts/tests/test_notifier_contract_doc.py": "adapters",
+    "scripts/tests/test_notify_sink.py": "adapters",
+    "scripts/tests/test_posture_probe.py": "seats",
+    "scripts/tests/test_walk_account_preflight.py": "plumbing",
+    "scripts/tests/test_receipt_lane_folders_adapters.py": "adapters",
+    "scripts/tests/test_receipt_store_aliases_macos.py": "loop",
+    "scripts/tests/test_receipt_store_boundary.py": "loop",
+    "scripts/tests/test_review_gate_loader.py": "loop",
+    "scripts/tests/test_review_migration.py": "loop",
+    "scripts/tests/test_review_reader_parity.py": "loop",
+    "scripts/tests/test_review_records.py": "review-runner",
+    "scripts/tests/test_review_run.py": "review-runner",
+    "scripts/tests/test_review_run_loop.py": "loop",
+    "scripts/tests/test_reviewed_head.py": "loop",
+    "scripts/tests/test_roadmap_status_probe.py": "loop",
+    "scripts/tests/test_roll_land_post_ready.py": "loop",
+    "scripts/tests/test_roll_land_post_ready_toolkit.py": "loop",
+    "scripts/tests/test_row_item.py": "loop",
+    "scripts/tests/test_row_phase_scripts.py": "loop",
+    "scripts/tests/test_sandbox_envelope_inner_codex.py": "adapters",
+    "scripts/tests/test_seat_attrib.py": "seats",
+    "scripts/tests/test_seat_helpers.py": "seats",
+    "scripts/tests/test_seat_open.py": "seats",
+    "scripts/tests/test_board_adapter_resolution.py": "loop",
+    "scripts/tests/test_ticket_source_cli.py": "loop",
+    "scripts/tests/test_train_pr.py": "loop",
+    "scripts/tests/test_train_reader.py": "loop",
+    "scripts/tests/test_wait_lane_result_race.py": "lanes",
+    "scripts/tests/test_wait_pr.py": "loop",
+    "scripts/tests/test_waste_audit.py": "loop",
+    "scripts/tests/test_watch_pane_prompt.py": "seats",
+    "scripts/tests/test_watch_pane_prompt_toolkit.py": "seats",
+    "scripts/tests/test_worktree_sweep.py": "seats",
+    "scripts/tests/test_worktree_sweep_toolkit.py": "seats",
+    "scripts/ticket_source.py": "loop",
+    "scripts/train-pr.sh": "loop",
+    "scripts/train_lock.py": "loop",
+    "scripts/train_pr.py": "loop",
+    "scripts/unattended": "adapters",
+    "scripts/verify": "loop",
+    "scripts/wait-lane": "lanes",
+    "scripts/wait-pr": "loop",
+    "scripts/wait-reply.py": "seats",
+    "scripts/waste-audit.py": "loop",
+    "scripts/watch-pane-prompt.py": "seats",
+    "scripts/work_kind_model.py": "lanes",
+    "scripts/worktree-census.sh": "seats",
+    "scripts/worktree-sweep.py": "lanes",
+    "skills-archive": "plumbing",
+    "skills-upstream.pin": "plumbing",
+    "skills/_lib": "loop",
+    "skills/_lib/config_path.py": "adapters",
+    "skills/_lib/election_record.py": "lanes",
+    "skills/_lib/lane_picks.py": "lanes",
+    "skills/_lib/lean_claude.py": "lanes",
+    "skills/_lib/ledger": "mirror",
+    "skills/_lib/model-registry.json": "lanes",
+    "skills/_lib/model-windows.tsv": "lanes",
+    "skills/_lib/model_card.py": "lanes",
+    "skills/_lib/model_promotion.py": "lanes",
+    "skills/_lib/model_registry.py": "lanes",
+    "skills/_lib/onboarding_friction.py": "plumbing",
+    "skills/_lib/onboarding_plan.py": "plumbing",
+    "skills/_lib/overrides.py": "lanes",
+    "skills/_lib/pool-defaults.json": "lanes",
+    "skills/_lib/pool_config.py": "lanes",
+    "skills/_lib/review_gate": "review-runner",
+    "skills/_lib/review_gate_loader.py": "review-runner",
+    "skills/_lib/skills_upstream.py": "plumbing",
+    "skills/_lib/stamp_lint.py": "seats",
+    "skills/_lib/standards": "plumbing",
+    "skills/_lib/tests/conftest.py": "lanes",
+    "skills/_lib/tests/fixtures/model_card": "lanes",
+    "skills/_lib/tests/fixtures/model_promotion": "lanes",
+    "skills/_lib/tests/fixtures/pool_config": "lanes",
+    "skills/_lib/tests/fixtures/pool_config_toolkit": "lanes",
+    "skills/_lib/tests/test_config_path.py": "adapters",
+    "skills/_lib/tests/test_defect_round_trip.py": "jobs",
+    "skills/_lib/tests/test_lane_picks.py": "lanes",
+    "skills/_lib/tests/test_lean_claude.py": "lanes",
+    "skills/_lib/tests/test_model_card.py": "lanes",
+    "skills/_lib/tests/test_model_promotion.py": "lanes",
+    "skills/_lib/tests/test_model_registry.py": "lanes",
+    "skills/_lib/tests/test_onboarding_friction.py": "plumbing",
+    "skills/_lib/tests/test_onboarding_plan.py": "plumbing",
+    "skills/_lib/tests/test_one_plan_start_here.py": "plumbing",
+    "skills/_lib/tests/test_overrides.py": "lanes",
+    "skills/_lib/tests/test_overrides_toolkit.py": "lanes",
+    "skills/_lib/tests/test_pool_config.py": "lanes",
+    "skills/_lib/tests/test_pool_config_assurance.py": "lanes",
+    "skills/_lib/tests/test_pool_config_assurance_toolkit.py": "lanes",
+    "skills/_lib/tests/test_pool_config_billing.py": "lanes",
+    "skills/_lib/tests/test_pool_config_billing_toolkit.py": "lanes",
+    "skills/_lib/tests/test_pool_config_toolkit.py": "lanes",
+    "skills/_lib/tests/test_skills_upstream_resolver.py": "plumbing",
+    "skills/_lib/tests/test_stamp_lint.py": "seats",
+    "skills/_lib/tests/test_standards_resolve_once.py": "plumbing",
+    "skills/_lib/tests/test_standards_resolve_once_toolkit.py": "plumbing",
+    "skills/_lib/tests/test_trust_keys_documented_resolution.py": "plumbing",
+    "skills/_lib/tests/test_trust_keys_documented_resolution_toolkit.py": "plumbing",
+    "skills/_lib/tests/test_zero_behaviour_change.py": "plumbing",
+    "skills/chart-wave": "loop",
+    "skills/chart-wave/config.json": "adapters",
+    "skills/chart-wave/sot-caller-allowlist.txt": "jobs",
+    "skills/chart-wave/tests/fixtures/doneness_tickets.json": "jobs",
+    "skills/chart-wave/tests/fixtures/quick_ticket.json": "jobs",
+    "skills/chart-wave/tests/fixtures/ready_tickets.json": "jobs",
+    "skills/chart-wave/tests/test_chart_wave_private_config.py": "adapters",
+    "skills/chart-wave/tests/test_triage_wave.py": "jobs",
+    "skills/chart-wave/tests/test_triage_wave_dirty_scope.py": "jobs",
+    "skills/chart-wave/tests/test_triage_wave_mint_worktree.py": "jobs",
+    "skills/chart-wave/tests/test_triage_wave_origin_person.py": "jobs",
+    "skills/chart-wave/tests/test_triage_wave_sot_path_resolver.py": "jobs",
+    "skills/chart-wave/triage_wave.py": "jobs",
+    "skills/launch-seat": "seats",
+    "skills/launch-seat/launch_rows.py": "loop",
+    "skills/launch-seat/tests/launch-rows-cases.sh": "loop",
+    "skills/launch-seat/tests/test_launch_rows.py": "loop",
+    "skills/launchd-kit": "jobs",
+    "skills/orchestrate": "loop",
+    "skills/orchestrate/codex_builder_launcher.py": "loop",
+    "skills/orchestrate/confinement_probe.py": "lanes",
+    "skills/orchestrate/design-triggers.d/seats.json": "seats",
+    "skills/orchestrate/envelope_preflight.py": "lanes",
+    "skills/orchestrate/git_state_guard.py": "lanes",
+    "skills/orchestrate/grant_writer.py": "loop",
+    "skills/orchestrate/managed_hook_prereq.py": "lanes",
+    "skills/orchestrate/packet_final_target.py": "seats",
+    "skills/orchestrate/packet_pr_diff.py": "seats",
+    "skills/orchestrate/packet_writer.py": "seats",
+    "skills/orchestrate/references/codex-exec-form.md": "lanes",
+    "skills/orchestrate/references/codex-private-consumers.md": "loop",
+    "skills/orchestrate/references/design-seat-brief.md": "seats",
+    "skills/orchestrate/references/director-seat.md": "seats",
+    "skills/orchestrate/references/handoff-packet-template.md": "seats",
+    "skills/orchestrate/references/mandate-template.md": "seats",
+    "skills/orchestrate/references/overlay-deny-task.yml": "adapters",
+    "skills/orchestrate/references/seat-cards": "seats",
+    "skills/orchestrate/references/seat-read-delegation.md": "seats",
+    "skills/orchestrate/references/second-harness-seat-form.md": "seats",
+    "skills/orchestrate/review_runner_adapter.py": "loop",
+    "skills/orchestrate/tests/_seat_card.py": "seats",
+    "skills/orchestrate/tests/fixtures/confinement_evidence_denied.jsonl": "lanes",
+    "skills/orchestrate/tests/fixtures/confinement_evidence_wrote.jsonl": "lanes",
+    "skills/orchestrate/tests/test_codex_builder_launcher.py": "loop",
+    "skills/orchestrate/tests/test_codex_exec_form_model_pin.py": "loop",
+    "skills/orchestrate/tests/test_codex_smoke_scope.py": "loop",
+    "skills/orchestrate/tests/test_confinement_artifacts.py": "jobs",
+    "skills/orchestrate/tests/test_confinement_probe.py": "lanes",
+    "skills/orchestrate/tests/test_envelope_preflight.py": "lanes",
+    "skills/orchestrate/tests/test_git_state_guard.py": "lanes",
+    "skills/orchestrate/tests/test_handoff_packet_template.py": "seats",
+    "skills/orchestrate/tests/test_managed_hook_prereq.py": "lanes",
+    "skills/orchestrate/tests/test_mandate_template.py": "seats",
+    "skills/orchestrate/tests/test_packet_final_target.py": "seats",
+    "skills/orchestrate/tests/test_packet_writer.py": "seats",
+    "skills/orchestrate/tests/test_packet_writer_picks.py": "seats",
+    "skills/orchestrate/tests/test_roll_card_envelope_file_edit_rule.py": "seats",
+    "skills/orchestrate/tests/test_roll_card_helper_paths.py": "seats",
+    "skills/orchestrate/tests/test_roll_card_packet_shape.py": "seats",
+    "skills/orchestrate/tests/test_roll_card_pause_waker.py": "seats",
+    "skills/orchestrate/tests/test_seat_card_loop_pins.py": "seats",
+    "skills/orchestrate/tests/test_seat_cards_records.py": "seats",
+    "skills/orchestrate/tests/test_seat_context_posture.py": "seats",
+    "skills/orchestrate/tests/test_seat_read_delegation.py": "seats",
+    "skills/orchestrate/tests/test_sot_rows_cross_consumer.py": "seats",
+    "skills/orchestrate/tests/test_watched_seat_successor_rule.py": "seats",
+    "skills/seat-retro": "seats",
+    "skills/session-handoff": "loop",
+    "scripts/lanes/anthropic_usage.py": "lanes",
+    "scripts/lanes/close_paths_meter_contract.py": "lanes",
+    "scripts/lanes/meter_board.py": "lanes",
+    "scripts/lanes/spawn_fields.py": "lanes",
+    "scripts/lanes/spawn_ledger.py": "lanes",
+    "scripts/lanes/tests/conftest.py": "lanes",
+    "scripts/lanes/tests/close_config.py": "lanes",
+    "scripts/lanes/tests/fixtures/close-config/close-evidence.json": "lanes",
+    "scripts/lanes/tests/fixtures/close-config/close-roots.json": "lanes",
+    "scripts/lanes/tests/fixtures/close-config/close-paths-meter.json": "lanes",
+    "scripts/lanes/tests/fixtures/meter_board_runway.json": "lanes",
+    "scripts/lanes/tests/fixtures/omp_usage_sample_2026-09-28.txt": "lanes",
+    "scripts/lanes/tests/fixtures/spawn_ledger": "lanes",
+    "scripts/lanes/tests/test_anthropic_usage.py": "lanes",
+    "scripts/lanes/tests/test_meter_board.py": "lanes",
+    "scripts/lanes/tests/test_meter_board_guidance.py": "lanes",
+    "scripts/lanes/tests/test_spawn_ledger.py": "lanes",
+    "scripts/lanes/tests/usage_engine_setup.py": "lanes",
+    "skills/session-handoff/tests/wakeup_report_runner_smoke.mjs": "adapters",
+    "integrations/question-herald/wakeup_report_runner.mjs": "adapters",
+    "skills/triage-ticket": "adapters",
+    "skills/work": "loop",
+    "skills/work/tests/test_check_adr0037_clause4.py": "plumbing",
+    "test-install-omp.sh": "plumbing",
+    "test-install-targets.sh": "plumbing",
+    "test-install-update.sh": "plumbing",
+    "test-install-upstream.sh": "plumbing",
+    "test-launch-seat.sh": "seats",
+    "test-mcp-json-rail.sh": "seats",
+    "test-omp-sandbox.sh": "adapters",
+    "test-pool-gate.sh": "lanes",
+    "test-post-merge-worktree-guard.sh": "plumbing",
+    "test-quote-word.sh": "seats",
+    "test-seat-launcher.sh": "adapters",
+    "test-watcher-process-matches.sh": "seats",
+    "tests": "plumbing",
+    "tests/fixtures/close-rest/roots": "loop",
+    "tests/fixtures/omp_error_ledger": "loop",
+    "tests/fixtures/review_split": "loop",
+    "tests/fixtures/review_summary": "loop",
+    "tests/fixtures/spawn_ledger": "lanes",
+    "tools": "adapters",
+    "uninstall.sh": "plumbing",
+    "workflows": "plumbing"
+  },
+  "cuts": {
+    "A": {
+      "agents/close-escalation-reviewer.md": "seats",
+      "scripts/ledger-triage.py": "seats",
+      "scripts/roadmap-status-probe.py": "seats",
+      "scripts/tests/fixtures/roadmap_status_probe": "seats",
+      "scripts/tests/test_ledger_triage.py": "seats",
+      "scripts/tests/test_roadmap_status_probe.py": "seats",
+      "skills/chart-wave": "seats",
+      "skills/session-handoff/SKILL.md": "seats",
+      "skills/session-handoff/calibration_line_rail.py": "seats",
+      "skills/session-handoff/candidates_from_stamp.py": "seats",
+      "skills/session-handoff/ci_wall.py": "seats",
+      "skills/session-handoff/close_ask_rail.py": "seats",
+      "skills/session-handoff/close_ledger.py": "seats",
+      "skills/session-handoff/close_records_rail.py": "seats",
+      "skills/session-handoff/delivery.py": "seats",
+      "skills/session-handoff/draft_review_gate.py": "seats",
+      "skills/session-handoff/efficiency_line.py": "seats",
+      "skills/session-handoff/headless_close.py": "seats",
+      "skills/session-handoff/initiative_gate_rail.py": "seats",
+      "skills/session-handoff/inseat_build_rail.py": "seats",
+      "skills/session-handoff/mix_report.py": "seats",
+      "skills/session-handoff/needs_you_census.py": "seats",
+      "skills/session-handoff/needs_you_ledger_sync.py": "seats",
+      "skills/session-handoff/next_wave_offer.py": "seats",
+      "skills/session-handoff/omp_error_ledger.py": "seats",
+      "skills/session-handoff/origin_write_rail.py": "seats",
+      "skills/session-handoff/owed_design_passes.py": "seats",
+      "skills/session-handoff/pr_count_autodiff.py": "seats",
+      "skills/session-handoff/pr_head_sha_check.py": "seats",
+      "skills/session-handoff/primary_clean_rail.py": "seats",
+      "skills/session-handoff/references": "seats",
+      "skills/session-handoff/registry_write_rail.py": "seats",
+      "skills/session-handoff/row_state_lint.py": "seats",
+      "skills/session-handoff/single_family_docs_batch.py": "seats",
+      "skills/session-handoff/sot_claim_rail.py": "seats",
+      "skills/session-handoff/stamp_first_rail.py": "seats",
+      "skills/session-handoff/step9_meter_resample.py": "seats",
+      "skills/session-handoff/tests/fixtures/ci_wall_runs.json": "seats",
+      "skills/session-handoff/tests/fixtures/close_records": "seats",
+      "skills/session-handoff/tests/fixtures/headless_close": "seats",
+      "skills/session-handoff/tests/fixtures/initiative_gate": "seats",
+      "skills/session-handoff/tests/fixtures/mix_report": "seats",
+      "skills/session-handoff/tests/fixtures/needs_you_census.md": "seats",
+      "skills/session-handoff/tests/fixtures/sot_reads": "seats",
+      "skills/session-handoff/tests/fixtures/wave_card": "seats",
+      "skills/session-handoff/tests/test_calibration_line_rail.py": "seats",
+      "skills/session-handoff/tests/test_candidates_from_stamp.py": "seats",
+      "skills/session-handoff/tests/test_ci_wall.py": "seats",
+      "skills/session-handoff/tests/test_close_ask_rail.py": "seats",
+      "skills/session-handoff/tests/test_close_ledger_dual_write.py": "seats",
+      "skills/session-handoff/tests/test_close_receipts.py": "seats",
+      "skills/session-handoff/tests/test_close_records_rail.py": "seats",
+      "skills/session-handoff/tests/test_close_sot_section_consumers.py": "seats",
+      "skills/session-handoff/tests/test_close_sot_shadow.py": "seats",
+      "skills/session-handoff/tests/test_close_sot_whole_file_reads.py": "seats",
+      "skills/session-handoff/tests/test_close_surfaces_from_harness_root.py": "seats",
+      "skills/session-handoff/tests/test_degraded_state.py": "seats",
+      "skills/session-handoff/tests/test_delivery.py": "seats",
+      "skills/session-handoff/tests/test_draft_review_gate.py": "seats",
+      "skills/session-handoff/tests/test_efficiency_line.py": "seats",
+      "skills/session-handoff/tests/test_headless_close.py": "seats",
+      "skills/session-handoff/tests/test_initiative_gate_rail.py": "seats",
+      "skills/session-handoff/tests/test_inseat_build_rail.py": "seats",
+      "skills/session-handoff/tests/test_merge_decision_paths.py": "seats",
+      "skills/session-handoff/tests/test_mix_report.py": "seats",
+      "skills/session-handoff/tests/test_needs_you_census.py": "seats",
+      "skills/session-handoff/tests/test_needs_you_ledger_dual_write.py": "seats",
+      "skills/session-handoff/tests/test_next_session_kickoff_read_budget.py": "seats",
+      "skills/session-handoff/tests/test_next_wave_offer.py": "seats",
+      "skills/session-handoff/tests/test_omp_error_ledger.py": "seats",
+      "skills/session-handoff/tests/test_origin_write_rail.py": "seats",
+      "skills/session-handoff/tests/test_owed_design_passes.py": "seats",
+      "skills/session-handoff/tests/test_pr_count_autodiff.py": "seats",
+      "skills/session-handoff/tests/test_pr_head_sha_check.py": "seats",
+      "skills/session-handoff/tests/test_primary_clean_from_worktree.py": "seats",
+      "skills/session-handoff/tests/test_registry_write_rail.py": "seats",
+      "skills/session-handoff/tests/test_sectioned_close_chapters.py": "seats",
+      "skills/session-handoff/tests/test_session_handoff_harness_root_resolution.py": "seats",
+      "skills/session-handoff/tests/test_single_family_docs_batch.py": "seats",
+      "skills/session-handoff/tests/test_sot_claim_rail.py": "seats",
+      "skills/session-handoff/tests/test_stamp_first_rail.py": "seats",
+      "skills/session-handoff/tests/test_step9_meter_resample.py": "seats",
+      "skills/session-handoff/tests/test_ticket_lifecycle.py": "seats",
+      "skills/session-handoff/tests/test_wakeup_report.py": "seats",
+      "skills/session-handoff/tests/test_wave_card.py": "seats",
+      "skills/session-handoff/ticket_lifecycle.py": "seats",
+      "skills/session-handoff/wakeup_report.py": "seats",
+      "skills/session-handoff/wave_card.py": "seats",
+      "tests/fixtures/omp_error_ledger": "seats"
+    }
+  }
+}

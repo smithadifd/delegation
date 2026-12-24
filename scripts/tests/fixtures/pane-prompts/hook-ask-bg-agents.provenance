@@ -1,0 +1,4 @@
+source: synthetic; reconstructed, not a live capture
+dialog: a PreToolUse:Bash hook ask raised by a subagent, as Claude Code draws it while a background agent runs
+footer: ` Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents`, as read from a live pane on 2026-11-01; the plain ` Esc to cancel · Tab to amend` is shown when no background agent runs
+body: the header, hook reason and options follow a dialog seen on the same pane; the command line is a neutral stand-in

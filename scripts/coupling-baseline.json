@@ -1,0 +1,376 @@
+{
+  "agents": {
+    "builder": {
+      "main": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      },
+      "tests": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      }
+    },
+    "close-escalation-reviewer": {
+      "main": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      },
+      "tests": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      }
+    },
+    "contract-lint": {
+      "main": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      },
+      "tests": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      }
+    }
+  },
+  "skills": {
+    "_lib": {
+      "main": {
+        "foundry": 3,
+        "herald": 0,
+        "memory_index": 2,
+        "personal_home": 0,
+        "total": 5
+      },
+      "tests": {
+        "foundry": 22,
+        "herald": 1,
+        "memory_index": 5,
+        "personal_home": 0,
+        "total": 28
+      }
+    },
+    "ai-coding-tasks": {
+      "main": {
+        "foundry": 3,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 3
+      },
+      "tests": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      }
+    },
+    "chart-wave": {
+      "main": {
+        "foundry": 5,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 5
+      },
+      "tests": {
+        "foundry": 22,
+        "herald": 0,
+        "memory_index": 2,
+        "personal_home": 0,
+        "total": 24
+      }
+    },
+    "dependabot-sweep": {
+      "main": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      },
+      "tests": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      }
+    },
+    "deploy": {
+      "main": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      },
+      "tests": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      }
+    },
+    "homelab-sweep": {
+      "main": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      },
+      "tests": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      }
+    },
+    "launch-seat": {
+      "main": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      },
+      "tests": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      }
+    },
+    "launchd-kit": {
+      "main": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      },
+      "tests": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      }
+    },
+    "migrate-launchd-job": {
+      "main": {
+        "foundry": 2,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 2
+      },
+      "tests": {
+        "foundry": 2,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 2
+      }
+    },
+    "migrate-secret-to-1password": {
+      "main": {
+        "foundry": 4,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 4
+      },
+      "tests": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      }
+    },
+    "new-automation": {
+      "main": {
+        "foundry": 3,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 3
+      },
+      "tests": {
+        "foundry": 2,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 2
+      }
+    },
+    "notion": {
+      "main": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      },
+      "tests": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      }
+    },
+    "orchestrate": {
+      "main": {
+        "foundry": 0,
+        "herald": 22,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 22
+      },
+      "tests": {
+        "foundry": 10,
+        "herald": 3,
+        "memory_index": 2,
+        "personal_home": 0,
+        "total": 15
+      }
+    },
+    "policy-tuner": {
+      "main": {
+        "foundry": 5,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 5
+      },
+      "tests": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      }
+    },
+    "portfolio-health": {
+      "main": {
+        "foundry": 15,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 15
+      },
+      "tests": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      }
+    },
+    "question-herald": {
+      "main": {
+        "foundry": 0,
+        "herald": 2,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 2
+      },
+      "tests": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      }
+    },
+    "roadmap-to-notion": {
+      "main": {
+        "foundry": 7,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 7
+      },
+      "tests": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      }
+    },
+    "seat-retro": {
+      "main": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      },
+      "tests": {
+        "foundry": 2,
+        "herald": 0,
+        "memory_index": 1,
+        "personal_home": 0,
+        "total": 3
+      }
+    },
+    "session-handoff": {
+      "main": {
+        "foundry": 4,
+        "herald": 30,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 34
+      },
+      "tests": {
+        "foundry": 25,
+        "herald": 7,
+        "memory_index": 1,
+        "personal_home": 0,
+        "total": 33
+      }
+    },
+    "triage-ticket": {
+      "main": {
+        "foundry": 0,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 0
+      },
+      "tests": {
+        "foundry": 1,
+        "herald": 0,
+        "memory_index": 0,
+        "personal_home": 0,
+        "total": 1
+      }
+    }
+  },
+  "tests_total": 108,
+  "total": 102
+}

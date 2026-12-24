@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "examples": [
+    ["skills/launch-seat/config.json", "skills/launch-seat/config.json"],
+    ["scripts/launch-seat.sh", "scripts/launch-seat.sh"],
+    ["scripts/mcp-json-rail.sh", "scripts/mcp-json-rail.sh"],
+    ["scripts/watch-pane-prompt.py", "scripts/watch-pane-prompt.py"],
+    ["scripts/safe-send.sh", "scripts/safe-send.sh"],
+    ["skills/orchestrate/references/seat-cards/roll.md", "skills/orchestrate/references/seat-cards/roll.md"],
+    ["skills/orchestrate/references/seat-cards/roll-wrap.md", "skills/orchestrate/references/seat-cards/roll-wrap.md"],
+    ["skills/orchestrate/references/seat-cards/roll-retire.md", "skills/orchestrate/references/seat-cards/roll-retire.md"],
+    ["skills/orchestrate/references/seat-cards/roll-close.md", "skills/orchestrate/references/seat-cards/roll-close.md"],
+    ["skills/orchestrate/references/seat-cards/merge-sweep.md", "skills/orchestrate/references/seat-cards/merge-sweep.md"],
+    ["skills/orchestrate/references/seat-cards/director.md", "skills/orchestrate/references/seat-cards/director.md"],
+    ["**/.claude/settings.json", "scripts/tests/fixtures/posture-probe/work-like/project/.claude/settings.json"],
+    ["**/.claude/settings.local.json", "scripts/tests/fixtures/posture-probe/work-like/project/.claude/settings.local.json"]
+  ]
+}

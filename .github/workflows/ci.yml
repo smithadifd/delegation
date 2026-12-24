@@ -6,13 +6,21 @@ name: Tests
     types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
-# Each job runs one plain command on both runners, in parallel. Test jobs run
-# through scripts/ci/min-tests.sh, so a run that passed fewer tests than its
-# pinned floor (none at all included) fails. The copied ledger's own tests
-# belong to the public ledger repository: the ownership job checks the
-# copied core and ledger files byte for byte against core-vendor.pin instead.
+env:
+  # pytest 9.2.0 shortens long parameter ids, which renames cases.
+  PIN_PYTEST: pytest==9.1.1
+  PIN_TIMEOUT: pytest-timeout==2.4.0
+  PIN_XDIST: pytest-xdist==3.9.0
+# Each job runs one plain command on both runners, in parallel; launch-kind runs
+# one more suite before its own. Test jobs run through scripts/ci/min-tests.sh, so
+# a run that passed fewer tests than its pinned floor (none at all included)
+# fails. The copied ledger's own tests run in the seats-shared job of
+# .github/workflows/loop-seats.yml; the ownership job checks the copied core and
+# ledger files byte for byte against core-vendor.pin.
 # Every job is gated off while this repository is private, so nothing is
 # billed; GitHub then shows the jobs as skipped, which is not a pass.
+# scripts-tests also saves a per-test report: it is the only job that runs the
+# loop and seats suites .github/workflows/loop-seats.yml does not name.
 jobs:
   ownership:
     if: ${{ !github.event.repository.private }}
@@ -57,19 +65,59 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest
+        run: python3 -m pip install "$PIN_PYTEST" pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
         run: if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y zsh dash; fi
       - name: Sandbox CLI
         run: npm install --global @openai/codex
+      - name: Review records
+        # 32 of this file's 207 cases are left out, each by its full id, because they import
+        # two files this repository does not carry: scripts/merge_pr_shadow.py (26 cases) and
+        # scripts/tests/test_merge_pr_records.py (6 cases).
+        # https://github.com/smithadifd/delegation/issues/11 tracks them.
+        run: >-
+          bash scripts/ci/min-tests.sh --pytest 175 --
+          python3 -m pytest -q -p no:cacheprovider scripts/tests/test_review_records.py
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[recovery-False]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[recovery-True]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[write-False]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[write-True]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[grant-False]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[grant-True]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[migration-apply-False]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[migration-apply-True]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[migration-reconcile-False]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[migration-reconcile-True]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[waiver-False]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[waiver-True]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[merge-False]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[merge-True]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[harden-sources-False]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[harden-sources-True]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[shadow-False]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[shadow-True]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[prospective-round-False]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[prospective-round-True]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[wire1_pr1-form-False]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[wire1_pr1-form-True]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[wire1_pr1-reviewed-False]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[wire1_pr1-reviewed-True]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[wire1_pr1-update-False]'
+          --deselect='scripts/tests/test_review_records.py::test_records_constructor_guard_set[wire1_pr1-update-True]'
+          --deselect='scripts/tests/test_review_records.py::test_a_published_alias_chain_keeps_two_hardens_and_asks_one_child_per_root[block]'
+          --deselect='scripts/tests/test_review_records.py::test_a_published_alias_chain_keeps_two_hardens_and_asks_one_child_per_root[nit]'
+          --deselect='scripts/tests/test_review_records.py::test_recovery_with_a_rerun_receipt_at_the_head_is_unchanged[recover-cli]'
+          --deselect='scripts/tests/test_review_records.py::test_recovery_with_a_rerun_receipt_at_the_head_is_unchanged[recover-human-cli]'
+          --deselect='scripts/tests/test_review_records.py::test_the_live_gate_counts_a_rerun_and_the_vendored_check_still_refuses_it[crashed]'
+          --deselect='scripts/tests/test_review_records.py::test_the_live_gate_counts_a_rerun_and_the_vendored_check_still_refuses_it[unparseable]'
       - name: Test
         run: bash scripts/ci/min-tests.sh --pytest 83 -- python3 -m pytest -q -p no:cacheprovider scripts/tests/test_lane_launch_work_kind.py
   scripts-tests:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -89,7 +137,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest
+        run: python3 -m pip install "$PIN_PYTEST" "$PIN_XDIST" pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -100,7 +148,78 @@ jobs:
         shell: bash
         run: if [ "$RUNNER_OS" = macOS ]; then brew install coreutils; fi
       - name: Test
-        run: bash scripts/ci/min-tests.sh --pytest 1285 -- python3 -m pytest -q -p no:cacheprovider scripts/tests --ignore=scripts/tests/test_lane_launch_work_kind.py
+        # scripts/tests/test_receipt_store_aliases_macos.py is left out on Linux because it
+        # needs a file system that folds case and Unicode normalization
+        # (https://github.com/smithadifd/delegation/issues/12); the macOS leg runs it.
+        # launch-kind runs scripts/tests/test_review_records.py on both systems.
+        # loop-seats.yml runs test_roll_land_post_ready.py and test_merge_pr.py on both
+        # systems; the first is left out here, the second on Linux. Each file both
+        # workflows run on a system runs there twice:
+        # it-f86f3582da25, https://github.com/smithadifd/delegation/issues/10.
+        # Each system has its own floor. Two workers, not one per core: many cases start
+        # processes of their own.
+        run: bash scripts/ci/min-tests.sh --pytest $([ "$RUNNER_OS" = Linux ] && echo 6804 || echo 9428) -- python3 -m pytest -q -p no:cacheprovider scripts/tests --ignore=scripts/tests/test_lane_launch_work_kind.py --ignore=scripts/tests/test_review_records.py --ignore=scripts/tests/test_roll_land_post_ready.py $([ "$RUNNER_OS" = Linux ] && echo --ignore=scripts/tests/test_merge_pr.py --ignore=scripts/tests/test_receipt_store_aliases_macos.py) -n 2 --junitxml="$RUNNER_TEMP/evidence/scripts-tests-01.xml"
+      - name: Evidence identity and disclosure check
+        id: evidence
+        if: ${{ !cancelled() }}
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Space-separated scripts this job must have a record for.
+          SHELL_SCRIPTS: ''
+        run: |
+          python3 - <<'PY'
+          import json, os, socket, subprocess, sys
+          from pathlib import Path
+          from xml.etree import ElementTree as E
+          e = os.environ
+          out = Path(e['RUNNER_TEMP'], 'evidence')
+          out.mkdir(parents=True, exist_ok=True)
+          missing = [s for s in e['SHELL_SCRIPTS'].split()
+                     if not (out / ('shell-' + s.replace('/', '__') + '.xml')).is_file()]
+          if missing:
+              sys.exit('no record for: ' + ' '.join(missing))
+          sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          (out / 'identity.json').write_text(json.dumps({
+              'repository': e['GITHUB_REPOSITORY'], 'sha': sha, 'head_sha': e['HEAD_SHA'],
+              'run_id': e['GITHUB_RUN_ID'], 'run_attempt': e['GITHUB_RUN_ATTEMPT'],
+              'job': e['GITHUB_JOB'], 'os': e['RUNNER_OS']}) + '\n')
+          # Drop message text; the element, and pytest's skip or xfail type, keep the outcome.
+          # A pytest.skip also keeps its reason, with the workspace path and then HOME
+          # replaced. An empty value would match between all characters and break up a
+          # path the check below looks for, so without both values the reason goes too.
+          workspace, home = e['GITHUB_WORKSPACE'], e['HOME']
+          for report in out.glob('*.xml'):
+              tree = E.parse(report)
+              for node in tree.iter():
+                  if node.tag == 'testsuite':
+                      node.attrib.pop('hostname', None)
+                      node.attrib.pop('timestamp', None)
+                  if node.tag in ('failure', 'error', 'skipped'):
+                      kind, reason = node.get('type'), node.get('message')
+                      node.attrib.clear()
+                      node.text = None
+                      if kind in ('pytest.skip', 'pytest.xfail'):
+                          node.set('type', kind)
+                      if node.tag == 'skipped' and kind == 'pytest.skip' and reason and workspace and home:
+                          node.set('message', reason.replace(workspace, '$WORKSPACE').replace(home, '$HOME'))
+              for parent in list(tree.iter()):
+                  for child in list(parent):
+                      if child.tag in ('system-out', 'system-err', 'properties'):
+                          parent.remove(child)
+              tree.write(report)
+          private = [v for v in (socket.gethostname(), e['HOME'], e['GITHUB_WORKSPACE']) if v]
+          for path in out.iterdir():
+              text = path.read_text(errors='replace')
+              if any(v in text for v in private):
+                  sys.exit('runner host name or path in ' + path.name)
+          PY
+      - name: Upload evidence
+        if: ${{ !cancelled() && steps.evidence.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: evidence-${{ github.job }}-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: error
   lanes-tests:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
@@ -124,7 +243,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest
+        run: python3 -m pip install "$PIN_PYTEST" pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -132,11 +251,11 @@ jobs:
       - name: Sandbox CLI
         run: npm install --global @openai/codex
       - name: Test
-        run: bash scripts/ci/min-tests.sh --pytest 402 -- python3 -m pytest -q -p no:cacheprovider scripts/lanes/tests
+        run: bash scripts/ci/min-tests.sh --pytest 404 -- python3 -m pytest -q -p no:cacheprovider scripts/lanes/tests
   lib-tests:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -156,7 +275,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest
+        run: python3 -m pip install "$PIN_PYTEST" "$PIN_TIMEOUT" pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -164,11 +283,11 @@ jobs:
       - name: Sandbox CLI
         run: npm install --global @openai/codex
       - name: Test
-        run: bash scripts/ci/min-tests.sh --pytest 843 -- python3 -m pytest -q -p no:cacheprovider skills/_lib/tests
+        run: bash scripts/ci/min-tests.sh --pytest 2713 -- python3 -m pytest -q -p no:cacheprovider skills/_lib/tests
   orchestrate-tests:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -188,7 +307,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest
+        run: python3 -m pip install "$PIN_PYTEST" pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -196,7 +315,7 @@ jobs:
       - name: Sandbox CLI
         run: npm install --global @openai/codex
       - name: Test
-        run: bash scripts/ci/min-tests.sh --pytest 997 -- python3 -m pytest -q -p no:cacheprovider skills/orchestrate/tests
+        run: bash scripts/ci/min-tests.sh --pytest 4841 -- python3 -m pytest -q -p no:cacheprovider skills/orchestrate/tests
   launch-suite:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
@@ -220,7 +339,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest
+        run: python3 -m pip install "$PIN_PYTEST" pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -252,7 +371,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest
+        run: python3 -m pip install "$PIN_PYTEST" pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -303,7 +422,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest
+        run: python3 -m pip install "$PIN_PYTEST" pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -335,7 +454,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest
+        run: python3 -m pip install "$PIN_PYTEST" pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.
@@ -370,7 +489,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test dependencies
-        run: python3 -m pip install pytest
+        run: python3 -m pip install "$PIN_PYTEST" pyyaml
       - name: Shells
         shell: bash
         # macOS ships zsh and dash; the Ubuntu image lacks zsh.

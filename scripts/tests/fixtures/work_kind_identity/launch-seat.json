@@ -1,0 +1,90 @@
+{
+  "about": "What scripts/launch-seat.sh printed with no --work-kind, for each identity scenario in scripts/tests/test_launch_seat_work_kind.py, after that module's named normalizations. Compared byte for byte by the identity test.",
+  "source_commit": "c0a614a4d48109def63083204a67e6c6b95c9196",
+  "source_launcher": "scripts/launch-seat.sh",
+  "source_blob": "1a23e6791b925d06fac920ea700aaee80a229755",
+  "regenerate": "python3 scripts/tests/regenerate_work_kind_identity_goldens.py c0a614a4d48109def63083204a67e6c6b95c9196",
+  "scenarios": {
+    "claude CHART with census, no watch": {
+      "exit": 0,
+      "stdout": [
+        "DRY-RUN <FIXTURE-ROOT>/tree/scripts/mcp-json-rail.sh <FIXTURE-ROOT>/cwd\n",
+        "DRY-RUN gh auth status\n",
+        "DRY-RUN git -C <FIXTURE-ROOT>/cwd rev-parse HEAD\n",
+        "DRY-RUN git -C <FIXTURE-ROOT>/cwd status --short\n",
+        "DRY-RUN gh pr list --repo \\<owner/repo-if-present\\> --state open --json number\\,title\\,isDraft\\,headRefName\n",
+        "DRY-RUN date -u\n",
+        "claude --model claude-sonnet-5\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/cmux new-workspace --name identity --cwd <FIXTURE-ROOT>/cwd --focus false\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/cmux send --workspace workspace:DRY-RUN -- claude\\ --model\\ claude-sonnet-5\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/cmux send-key --workspace workspace:DRY-RUN enter\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/pgrep -f -- \\^\\(\\[\\^\\[:space:\\]\\]\\*/\\)\\?claude\\(\\[\\[:space:\\]\\]+\\[\\^\\[:space:\\]\\]+\\)\\*\\[\\[:space:\\]\\]+--model\\[\\[:space:\\]\\]+claude-sonnet-5\\(\\[\\[:space:\\]\\]+\\[\\^\\[:space:\\]\\]+\\)\\*\\$\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/cmux send --workspace workspace:DRY-RUN -- Read\\ <FIXTURE-ROOT>/brief.md\\ in\\ full\\ before\\ any\\ other\\ tool\\ call\\ —\\ you\\ are\\ the\\ CHART\\ seat\\ it\\ describes.\\ Seat\\ card:\\ skills/orchestrate/references/seat-cards/chart.md\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/cmux send-key --workspace workspace:DRY-RUN enter\n"
+      ],
+      "stderr": [
+        "DRY-RUN NO-WATCH EXPLICIT BYPASS label=identity watcher_scratch=<FIXTURE-ROOT>/scratch/watch-identity\n"
+      ]
+    },
+    "claude ROLL with a [1m] id, auto-watch": {
+      "exit": 0,
+      "stdout": [
+        "DRY-RUN <FIXTURE-ROOT>/tree/scripts/mcp-json-rail.sh <FIXTURE-ROOT>/cwd\n",
+        "claude --model claude-opus-5\\[1m\\]\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/cmux new-workspace --name identity --cwd <FIXTURE-ROOT>/cwd --focus false\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/cmux send --workspace workspace:DRY-RUN -- claude\\ --model\\ claude-opus-5\\\\\\[1m\\\\\\]\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/cmux send-key --workspace workspace:DRY-RUN enter\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/pgrep -f -- \\^\\(\\[\\^\\[:space:\\]\\]\\*/\\)\\?claude\\(\\[\\[:space:\\]\\]+\\[\\^\\[:space:\\]\\]+\\)\\*\\[\\[:space:\\]\\]+--model\\[\\[:space:\\]\\]+claude-opus-5\\\\\\[1m\\\\\\]\\(\\[\\[:space:\\]\\]+\\[\\^\\[:space:\\]\\]+\\)\\*\\$\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/cmux send --workspace workspace:DRY-RUN -- Read\\ <FIXTURE-ROOT>/brief.md\\ in\\ full\\ before\\ any\\ other\\ tool\\ call\\ —\\ you\\ are\\ the\\ ROLL\\ seat\\ it\\ describes.\\ Seat\\ card:\\ skills/orchestrate/references/seat-cards/roll.md\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/cmux send-key --workspace workspace:DRY-RUN enter\n",
+        "DRY-RUN AUTO-WATCH harness=claude model=claude-opus-5\\[1m\\] label=identity scratch=<FIXTURE-ROOT>/scratch/watch-identity\n"
+      ],
+      "stderr": []
+    },
+    "claude ROLL with claude-opus-5-5, auto-watch": {
+      "exit": 0,
+      "stdout": [
+        "DRY-RUN <FIXTURE-ROOT>/tree/scripts/mcp-json-rail.sh <FIXTURE-ROOT>/cwd\n",
+        "claude --model claude-opus-5-5\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/cmux new-workspace --name identity --cwd <FIXTURE-ROOT>/cwd --focus false\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/cmux send --workspace workspace:DRY-RUN -- claude\\ --model\\ claude-opus-5-5\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/cmux send-key --workspace workspace:DRY-RUN enter\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/pgrep -f -- \\^\\(\\[\\^\\[:space:\\]\\]\\*/\\)\\?claude\\(\\[\\[:space:\\]\\]+\\[\\^\\[:space:\\]\\]+\\)\\*\\[\\[:space:\\]\\]+--model\\[\\[:space:\\]\\]+claude-opus-5-5\\(\\[\\[:space:\\]\\]+\\[\\^\\[:space:\\]\\]+\\)\\*\\$\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/cmux send --workspace workspace:DRY-RUN -- Read\\ <FIXTURE-ROOT>/brief.md\\ in\\ full\\ before\\ any\\ other\\ tool\\ call\\ —\\ you\\ are\\ the\\ ROLL\\ seat\\ it\\ describes.\\ Seat\\ card:\\ skills/orchestrate/references/seat-cards/roll.md\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/cmux send-key --workspace workspace:DRY-RUN enter\n",
+        "DRY-RUN AUTO-WATCH harness=claude model=claude-opus-5-5 label=identity scratch=<FIXTURE-ROOT>/scratch/watch-identity\n"
+      ],
+      "stderr": []
+    },
+    "omp CHART": {
+      "exit": 0,
+      "stdout": [
+        "DRY-RUN <FIXTURE-ROOT>/tree/scripts/mcp-json-rail.sh <FIXTURE-ROOT>/cwd\n",
+        "omp --cwd <FIXTURE-ROOT>/cwd --model openai-codex/gpt-5.6-sol --thinking high\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/cmux new-workspace --name identity --cwd <FIXTURE-ROOT>/cwd --focus false\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/cmux send --workspace workspace:DRY-RUN -- omp\\ --cwd\\ <FIXTURE-ROOT>/cwd\\ --model\\ openai-codex/gpt-5.6-sol\\ --thinking\\ high\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/cmux send-key --workspace workspace:DRY-RUN enter\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/pgrep -f -x -- omp\\ --cwd\\ <FIXTURE-ROOT>/cwd\\ --model\\ openai-codex/gpt-5\\\\.6-sol\\ --thinking\\ high\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/cmux send --workspace workspace:DRY-RUN -- Read\\ <FIXTURE-ROOT>/brief.md\\ in\\ full\\ before\\ any\\ other\\ tool\\ call\\ —\\ you\\ are\\ the\\ CHART\\ seat\\ it\\ describes.\\ Seat\\ card:\\ skills/orchestrate/references/seat-cards/chart.md\n",
+        "DRY-RUN <FIXTURE-ROOT>/bin/cmux send-key --workspace workspace:DRY-RUN enter\n"
+      ],
+      "stderr": [
+        "DRY-RUN NO-WATCH EXPLICIT BYPASS label=identity watcher_scratch=<FIXTURE-ROOT>/scratch/watch-identity\n"
+      ]
+    },
+    "claude with no model refuses": {
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "launch_seat_model_unpinned\n"
+      ]
+    },
+    "omp Gemini Pro refuses": {
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "gemini_pro_refused: Gemini Pro is not dispatched; use google-antigravity/gemini-3.8-flash\n"
+      ]
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "live": {
+    "extra_args": [],
+    "exit_code": 3,
+    "stderr": "headless_close_sot_absent: {sot}\n",
+    "writes_report": false
+  },
+  "report_only": {
+    "extra_args": ["--report-only-if-sot-absent"],
+    "exit_code": 0,
+    "stdout": "printout: no SoT at {sot} — report written, not a close\n",
+    "writes_report": true
+  }
+}

@@ -1,0 +1,5 @@
+VERDICT: APPROVE
+```markdown
+**Findings**
+- example
+```

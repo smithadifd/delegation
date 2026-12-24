@@ -1,0 +1,14 @@
+✻ Sautéed for 36m 19s · done 10:24 AM
+3 background task updates waiting while this panel is open
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+   Background work is running
+   The following will stop when you exit:
+
+   shell · tail -f /Users/USER/work/director-2026-10-30/disk-audit.log
+   shell · tail -F /Users/USER/work/director-2026-10-30/lane/watch.out
+
+   ❯ 1. Exit and stop tasks
+     2. Move to background and exit
+     3. Stay
+  
+   Enter to confirm · Esc to cancel

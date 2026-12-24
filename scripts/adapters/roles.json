@@ -1,0 +1,6 @@
+{
+  "board": "integrations/ticket_board.py",
+  "notify-owner": "launchd-kit/notify-owner.sh",
+  "notify-sink": "scripts/notify-sink",
+  "receipt-lane-folders": "scripts/receipt-lane-folders.txt"
+}

@@ -1,0 +1,3 @@
+2026-09-20T11:20:00Z	review:de1 r1 delta (claude-toolkit#501 aaa..bbb)	xai-oauth/grok-4.6	kind=review(omp -p --no-tools --mode json)	de1/grok-r1.json
+2026-09-20T11:25:00Z	ad-hoc probe	p/m	kind=x	de1/probe.json
+a	b	c

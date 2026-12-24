@@ -1,0 +1,587 @@
+#!/usr/bin/env python3
+"""Wait until a pull request or lane changes state and wake the seat exactly once.
+
+Usage:
+    wait-pr --repo <owner/name> --pr <N> [--ci --expect-checks <N>]
+            [--receipt-dir <dir>] [--round <N>] [--handback <path>]
+            [--deadline <minutes>] --state <file>
+            [--poll-gh <seconds>] [--poll-file <seconds>]
+            [--calm-interval <seconds>]
+
+--ci requires --expect-checks N: the minimum number of check runs that must
+be present in the rollup before a CI-terminal wake. --ci without it is
+refused. The CI wait is the calm-poll wait in ci_wait.py, the same function
+`review run` uses: it wakes only when every Actions run on the PR's current
+head is completed and the run set is unchanged on a poll at least
+--calm-interval seconds (default 60) after the first poll that saw it. A head
+change restarts the wait on the new head. The wake line names the run it
+judged per workflow, the newest non-cancelled one (a cancelled run superseded
+on the same head is ignored): `#1020 53374ab1 CI terminal: CI=123 success,
+Skills CI=124 failure`. A failed gh read keeps the CI wait going; at the
+deadline it prints `gh failure at deadline: <error>` and exits 1.
+Before the CI wait starts, --ci reads the PR's mergeable_state; `dirty` (a merge
+conflict, so no pull_request run can start) wakes at once with `#<N> CI cannot
+start: PR has a merge conflict (mergeable_state dirty); resolve it first` and
+exits 0. `unknown` is re-read up to MERGEABLE_STATE_READS reads in all; any
+other state, a still-unknown state and a failed read leave the wait unchanged.
+--round N: a receipt wakes only if its "round" equals N. A receipt also
+wakes only if its "reviewed_head" equals the PR's current head, and receipts
+already present at start (same path, mtime, sha256) never wake.
+
+Run by the seat as ONE background Bash call per PR or lane:
+    python3 scripts/wait-pr --repo owner/repo --pr 1020 --ci --expect-checks 4 --state /tmp/wait-pr-1020.state &
+
+The background process exits exactly once on state change, printing one
+summary line (<= 200 chars) on stdout. The harness turns that exit into the
+seat's single wake. The state file dedupes state-change wakes only; a
+deadline wake and a gh-unavailable wake always exit and print.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+DEFAULT_DEADLINE_MINUTES = 60.0
+DEFAULT_GH_POLL_SECONDS = 30.0
+DEFAULT_FILE_POLL_SECONDS = 5.0
+DEFAULT_CALM_INTERVAL_SECONDS = 60.0
+MAX_LINE_LENGTH = 200
+MAX_GH_FAILURES = 5
+MERGEABLE_STATE_READS = 4
+MERGEABLE_STATE_INTERVAL = 2.0
+
+
+def _format_line(line: str) -> str:
+    """Cap at MAX_LINE_LENGTH and ensure no newlines inside."""
+    single_line = " ".join(line.splitlines()).strip()
+    return single_line[:MAX_LINE_LENGTH]
+
+
+def _load_ci_wait() -> Any:
+    """Load the shared calm-poll CI wait, ci_wait.py, from beside this script.
+
+    `review run` loads the same file for its CI wait, so both run one
+    implementation. No bytecode is written beside the script.
+    """
+    path = Path(__file__).resolve().parent / "ci_wait.py"
+    spec = importlib.util.spec_from_file_location("wait_pr_ci_wait", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
+
+
+def _short_sha(sha: str) -> str:
+    """Return an 8-character abbreviation for a commit hash."""
+    clean = sha.strip()
+    return clean[:8] if len(clean) >= 8 else clean
+
+
+def _query_gh_pr(repo: str, pr: int) -> tuple[dict | None, str | None]:
+    """Query GitHub CLI for PR head and checks rollup."""
+    cmd = ["gh", "pr", "view", str(pr), "--repo", repo, "--json", "headRefOid,statusCheckRollup"]
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        return None, "gh not found on PATH"
+    except OSError as error:
+        return None, f"gh execution error: {error}"
+
+    if proc.returncode != 0:
+        err = proc.stderr.strip() or proc.stdout.strip() or f"exit code {proc.returncode}"
+        one_line_err = " ".join(err.splitlines()).strip()
+        return None, one_line_err
+
+    try:
+        data = json.loads(proc.stdout)
+        if not isinstance(data, dict):
+            return None, "unexpected response type"
+        return data, None
+    except json.JSONDecodeError:
+        return None, "invalid JSON output"
+
+
+class _GhReader:
+    """The one path for every GitHub read, with consecutive-failure accounting.
+
+    A successful read resets the count and a failed read increments it. When
+    the count reaches MAX_GH_FAILURES, read() returns the gh-unavailable wake
+    line, and the caller must exit with it through _try_wake.
+    """
+
+    def __init__(self, repo: str, pr: int) -> None:
+        self.repo = repo
+        self.pr = pr
+        self.failures = 0
+        self.last_error: str | None = None
+
+    def read(self) -> tuple[dict | None, str | None]:
+        """Return (data, unavailable_line); data is None when the read failed."""
+        data, err = _query_gh_pr(self.repo, self.pr)
+        if err is not None or data is None:
+            self.failures += 1
+            self.last_error = err or "unknown gh failure"
+            if self.failures >= MAX_GH_FAILURES:
+                return None, f"gh unavailable: {self.last_error}"
+            return None, None
+        self.failures = 0
+        self.last_error = None
+        return data, None
+
+
+def _fresh_head(gh: _GhReader) -> tuple[str | None, str | None]:
+    """Re-read the PR head. Returns (head, unavailable_line); head is None on failure."""
+    data, unavailable = gh.read()
+    if data is None:
+        return None, unavailable
+    return data.get("headRefOid") or "", None
+
+
+def _query_mergeable_state(repo: str, pr: int) -> str | None:
+    """GitHub's mergeable_state for the PR, or None when the read failed."""
+    cmd = ["gh", "api", "--jq", ".mergeable_state", f"repos/{repo}/pulls/{pr}"]
+    try:
+        proc = subprocess.run(
+            cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False
+        )
+    except OSError:
+        return None
+    state = proc.stdout.strip()
+    if proc.returncode != 0 or re.fullmatch(r"[a-z_]+", state) is None:
+        return None
+    return state
+
+
+def _pr_conflicted(repo: str, pr: int) -> bool:
+    """True when GitHub reports the PR `dirty`: no pull_request run can start on it.
+
+    "unknown" is re-read up to MERGEABLE_STATE_READS reads in all. Every other
+    state, a state still unknown after the last read and a failed read return
+    False, and the CI wait runs as before: this check only adds a wake, it
+    never skips the wait.
+    """
+    for read in range(MERGEABLE_STATE_READS):
+        if read:
+            time.sleep(MERGEABLE_STATE_INTERVAL)
+        state = _query_mergeable_state(repo, pr)
+        if state == "dirty":
+            return True
+        if state != "unknown":
+            return False
+    return False
+
+
+def _query_gh_runs(repo: str, head: str) -> tuple[list[dict] | None, str | None]:
+    """List every Actions run GitHub reports for an exact commit."""
+    cmd = [
+        "gh", "run", "list", "--repo", repo, "--commit", head, "--limit", "1000",
+        "--json", "databaseId,status,conclusion,createdAt,workflowName,attempt",
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    except FileNotFoundError:
+        return None, "gh not found on PATH"
+    except OSError as error:
+        return None, f"gh execution error: {error}"
+    if proc.returncode != 0:
+        error = proc.stderr.strip() or proc.stdout.strip() or f"exit code {proc.returncode}"
+        return None, " ".join(error.splitlines()).strip()
+    try:
+        runs = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        return None, "invalid run-list JSON output"
+    if not isinstance(runs, list):
+        return None, "unexpected run-list response type"
+    valid: list[dict] = []
+    for run in runs:
+        if not isinstance(run, dict):
+            return None, "invalid run-list entry"
+        run_id = run.get("databaseId")
+        if (
+            not isinstance(run_id, int) or isinstance(run_id, bool) or run_id <= 0
+            or not isinstance(run.get("workflowName"), str)
+            or not run["workflowName"]
+            or not isinstance(run.get("status"), str)
+            or not isinstance(run.get("conclusion"), str)
+            or not isinstance(run.get("createdAt"), str)
+        ):
+            return None, "invalid run-list entry"
+        valid.append(run)
+    return valid, None
+
+
+def _group_runs(runs: list[dict]) -> dict[str, list[dict]]:
+    grouped: dict[str, list[dict]] = {}
+    for run in runs:
+        grouped.setdefault(run["workflowName"], []).append(run)
+    return grouped
+
+
+def _ci_terminal_line(pr: int, head: str, selected: dict[str, dict]) -> str:
+    judged = ", ".join(
+        f"{workflow}={run['databaseId']} {str(run['conclusion']).lower()}"
+        for workflow, run in sorted(selected.items())
+    )
+    return f"#{pr} {_short_sha(head)} CI terminal: {judged}"
+
+
+def _snapshot_receipts(receipt_dir: Path) -> dict[str, tuple[int, str]]:
+    """Record (path -> (mtime_ns, sha256)) for every receipt present now."""
+    snap: dict[str, tuple[int, str]] = {}
+    if not receipt_dir.is_dir():
+        return snap
+    try:
+        for p in receipt_dir.rglob("review-run.json"):
+            try:
+                if p.is_file():
+                    snap[str(p)] = (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest())
+            except OSError:
+                continue
+    except OSError:
+        pass
+    return snap
+
+
+def _check_receipt(
+    receipt_dir: Path,
+    head: str | None,
+    round_n: int | None,
+    snapshot: dict[str, tuple[int, str]],
+) -> str | None:
+    """Check for a review-run.json that is new since start and matches head/round."""
+    if not head or not receipt_dir.is_dir():
+        return None
+    candidates: list[Path] = []
+    try:
+        candidates = [
+            p
+            for p in receipt_dir.rglob("review-run.json")
+            if p.is_file() and p.stat().st_size > 0
+        ]
+    except OSError:
+        return None
+
+    if not candidates:
+        return None
+
+    candidates.sort(key=lambda p: (p.stat().st_mtime, str(p)), reverse=True)
+    for path in candidates:
+        try:
+            raw = path.read_bytes()
+            st = path.stat()
+            if snapshot.get(str(path)) == (st.st_mtime_ns, hashlib.sha256(raw).hexdigest()):
+                continue
+            data = json.loads(raw.decode("utf-8"))
+            if isinstance(data, dict):
+                if data.get("reviewed_head") != head:
+                    continue
+                if round_n is not None and str(data.get("round")) != str(round_n):
+                    continue
+                lane = data.get("lane", "")
+                verdict = data.get("verdict", "")
+                open_bugs = data.get("open_bugs")
+                return f"receipt landed: lane={lane} verdict={verdict} open_bugs={open_bugs} path={path}"
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+    return None
+
+
+def _check_handback(handback_path: Path) -> str | None:
+    """Check if handback file exists and is non-empty."""
+    try:
+        if handback_path.is_file() and handback_path.stat().st_size > 0:
+            text = handback_path.read_text(encoding="utf-8", errors="replace")
+            lines = [line.strip() for line in text.splitlines() if line.strip()]
+            first_line = lines[0] if lines else ""
+            cut_line = first_line[:120]
+            return f"handback landed: {handback_path} ({cut_line})"
+    except OSError:
+        pass
+    return None
+
+
+def _try_wake(line: str, state_path: Path, dedupe: bool = True) -> bool:
+    """Emit line and update state file if line differs from stored state.
+
+    Returns True if line was printed and seat was woken.
+    Returns False if identical state was already stored (dedupe). Callers
+    pass dedupe=False for deadline and gh-unavailable wakes, which always print.
+    """
+    formatted = _format_line(line)
+    stored: str | None = None
+    if state_path.is_file():
+        try:
+            stored = state_path.read_text(encoding="utf-8").strip()
+        except OSError:
+            stored = None
+
+    if dedupe and stored is not None and stored == formatted:
+        return False
+
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(f"{formatted}\n", encoding="utf-8")
+    sys.stdout.write(f"{formatted}\n")
+    sys.stdout.flush()
+    return True
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--repo", required=True, help="GitHub repository owner/name")
+    parser.add_argument("--pr", required=True, type=int, help="Pull request number")
+    parser.add_argument("--ci", action="store_true", help="Wake when PR CI is terminal")
+    parser.add_argument(
+        "--expect-checks",
+        type=int,
+        default=0,
+        help="Minimum number of check runs that must be present before a CI-terminal wake "
+        "(required with --ci)",
+    )
+    parser.add_argument("--receipt-dir", type=Path, help="Directory to watch for review-run.json")
+    parser.add_argument(
+        "--round",
+        dest="round_n",
+        type=int,
+        help="Review round a receipt must carry (its reviewed_head must also equal the PR head)",
+    )
+    parser.add_argument("--handback", type=Path, help="Handback file path to watch")
+    parser.add_argument(
+        "--deadline",
+        type=float,
+        default=DEFAULT_DEADLINE_MINUTES,
+        help=f"Deadline in minutes (default: {DEFAULT_DEADLINE_MINUTES})",
+    )
+    parser.add_argument("--state", required=True, type=Path, help="State file for dedupe")
+    parser.add_argument(
+        "--poll-gh",
+        type=float,
+        default=DEFAULT_GH_POLL_SECONDS,
+        help=f"Poll interval for gh reads in seconds (default: {DEFAULT_GH_POLL_SECONDS})",
+    )
+    parser.add_argument(
+        "--poll-file",
+        type=float,
+        default=DEFAULT_FILE_POLL_SECONDS,
+        help=f"Poll interval for file checks in seconds (default: {DEFAULT_FILE_POLL_SECONDS})",
+    )
+    parser.add_argument(
+        "--calm-interval",
+        type=float,
+        default=DEFAULT_CALM_INTERVAL_SECONDS,
+        help="Seconds between the two polls that must see the same completed run set "
+        f"before a CI-terminal wake (default: {DEFAULT_CALM_INTERVAL_SECONDS})",
+    )
+
+    args = parser.parse_args(argv)
+
+    if not (args.ci or args.receipt_dir or args.handback):
+        parser.error("at least one of --ci, --receipt-dir, --handback is required")
+    if args.expect_checks < 0:
+        parser.error("--expect-checks must be >= 0")
+    if args.ci and args.expect_checks < 1:
+        parser.error("--ci requires --expect-checks N (N >= 1): the minimum number of check runs expected")
+    if not math.isfinite(args.deadline) or args.deadline <= 0:
+        parser.error("--deadline must be a positive finite number")
+    if not math.isfinite(args.poll_gh) or args.poll_gh <= 0:
+        parser.error("--poll-gh must be a positive finite number")
+    if not math.isfinite(args.poll_file) or args.poll_file <= 0:
+        parser.error("--poll-file must be a positive finite number")
+    if not math.isfinite(args.calm_interval) or args.calm_interval < 0:
+        parser.error("--calm-interval must be a non-negative finite number")
+    ci_wait: Any = None
+    if args.ci:
+        try:
+            ci_wait = _load_ci_wait()
+        except (ImportError, OSError, SyntaxError) as error:
+            parser.error(f"cannot load the shared CI wait: {error}")
+
+    waiting_items: list[str] = []
+    if args.ci:
+        waiting_items.append("CI")
+    if args.receipt_dir:
+        waiting_items.append("receipt")
+    if args.handback:
+        waiting_items.append("handback")
+    waiting_on_desc = ", ".join(waiting_items)
+
+    deadline_seconds = args.deadline * 60.0
+
+    initial_head: str | None = None
+    current_head: str | None = None
+    gh = _GhReader(args.repo, args.pr)
+    calm_state = ci_wait.CalmPollState() if ci_wait is not None else None
+    last_run_error: str | None = None
+    last_gh_check = 0.0
+    last_file_check = 0.0
+    receipt_snapshot = _snapshot_receipts(args.receipt_dir) if args.receipt_dir else {}
+
+    # A conflicted PR gets no pull_request run, so the CI wait could only run
+    # out its deadline: wake at once, before any CI read.
+    if args.ci and _pr_conflicted(args.repo, args.pr):
+        _try_wake(
+            f"#{args.pr} CI cannot start: PR has a merge conflict "
+            "(mergeable_state dirty); resolve it first",
+            args.state,
+            dedupe=False,
+        )
+        return 0
+
+    # The deadline clock starts after the mergeability preflight: its re-read
+    # sleeps do not count against --deadline.
+    end_time = time.monotonic() + deadline_seconds
+
+    while True:
+        now = time.monotonic()
+
+        # Deadline: always exits and prints, whatever the state file holds
+        if now >= end_time:
+            gh_error = last_run_error or gh.last_error
+            if args.ci and gh_error is not None:
+                _try_wake(f"gh failure at deadline: {gh_error}", args.state, dedupe=False)
+                return 1
+            _try_wake(f"deadline: still waiting on {waiting_on_desc}", args.state, dedupe=False)
+            return 0
+
+        # GitHub checks (head moved, CI terminal); polled before the file checks
+        # so a receipt is compared with the current head
+        # We query gh if --ci is set, or if we need to monitor head movement
+        needs_gh = args.ci or (args.repo and args.pr)
+        if needs_gh and ((now - last_gh_check) >= args.poll_gh or last_gh_check == 0.0):
+            last_gh_check = now
+            gh_data, gh_down = gh.read()
+            if gh_down is not None and not args.ci:
+                # Non-CI watchers retain the early unavailable wake. CI waits
+                # fail closed through their deadline so a transient read cannot
+                # be mistaken for a terminal run set.
+                _try_wake(gh_down, args.state, dedupe=False)
+                return 0
+            elif gh_data is not None:
+                current_head = gh_data.get("headRefOid") or ""
+                if initial_head is None:
+                    initial_head = current_head
+                elif current_head != initial_head:
+                    if args.ci:
+                        initial_head = current_head
+                    else:
+                        head_line = f"head moved {_short_sha(initial_head)}→{_short_sha(current_head)}"
+                        if _try_wake(head_line, args.state):
+                            return 0
+
+                if args.ci:
+                    checks = gh_data.get("statusCheckRollup")
+                    check_floor_met = isinstance(checks, list) and len(checks) >= args.expect_checks
+                    runs, run_error = _query_gh_runs(args.repo, current_head)
+                    if run_error is not None or runs is None:
+                        last_run_error = run_error or "unknown run-list failure"
+                    else:
+                        last_run_error = None
+                        selected = ci_wait.observe_calm_runs(
+                            calm_state,
+                            current_head,
+                            _group_runs(runs),
+                            now=now,
+                            calm_interval=args.calm_interval,
+                            ready=check_floor_met,
+                        )
+                        if selected is not None:
+                            fresh_head, _ = _fresh_head(gh)
+                            if fresh_head is None:
+                                continue
+                            if fresh_head != current_head:
+                                current_head = fresh_head
+                                initial_head = fresh_head
+                                calm_state.reset(fresh_head)
+                                continue
+                            line = _ci_terminal_line(args.pr, current_head, selected)
+                            if _try_wake(line, args.state):
+                                return 0
+
+        # File checks (receipt-dir, handback)
+        if (now - last_file_check) >= args.poll_file or last_file_check == 0.0:
+            last_file_check = now
+            if args.receipt_dir:
+                receipt_line = _check_receipt(
+                    args.receipt_dir, current_head, args.round_n, receipt_snapshot
+                )
+                if receipt_line:
+                    # Candidate receipt: re-read the head right now before deciding
+                    fresh_head, gh_down = _fresh_head(gh)
+                    if gh_down is not None:
+                        _try_wake(gh_down, args.state, dedupe=False)
+                        return 0
+                    if fresh_head is not None:
+                        if args.ci and initial_head is not None and fresh_head != initial_head:
+                            # A CI wait restarts on the new head rather than waking,
+                            # and the receipt is then judged against that head.
+                            current_head = fresh_head
+                            initial_head = fresh_head
+                            calm_state.reset(fresh_head)
+                        if initial_head is not None and fresh_head != initial_head:
+                            head_line = f"head moved {_short_sha(initial_head)}→{_short_sha(fresh_head)}"
+                            if _try_wake(head_line, args.state):
+                                return 0
+                        else:
+                            current_head = fresh_head
+                            receipt_line = _check_receipt(
+                                args.receipt_dir, fresh_head, args.round_n, receipt_snapshot
+                            )
+                            if receipt_line and _try_wake(receipt_line, args.state):
+                                return 0
+
+            if args.handback:
+                handback_line = _check_handback(args.handback)
+                if handback_line:
+                    # Candidate hand-back: re-read the head right now before deciding
+                    fresh_head, gh_down = _fresh_head(gh)
+                    if gh_down is not None:
+                        _try_wake(gh_down, args.state, dedupe=False)
+                        return 0
+                    if fresh_head is not None:
+                        if args.ci and initial_head is not None and fresh_head != initial_head:
+                            # A CI wait restarts on the new head rather than waking.
+                            current_head = fresh_head
+                            initial_head = fresh_head
+                            calm_state.reset(fresh_head)
+                        if initial_head is not None and fresh_head != initial_head:
+                            head_line = f"head moved {_short_sha(initial_head)}→{_short_sha(fresh_head)}"
+                            if _try_wake(head_line, args.state):
+                                return 0
+                        elif _try_wake(handback_line, args.state):
+                            return 0
+
+        # Calculate sleep duration to next event
+        now = time.monotonic()
+        time_to_deadline = max(0.0, end_time - now)
+        time_to_file = max(0.0, (last_file_check + args.poll_file) - now)
+        time_to_gh = max(0.0, (last_gh_check + args.poll_gh) - now) if needs_gh else time_to_deadline
+        sleep_dur = min(time_to_deadline, time_to_file, time_to_gh, 0.5)
+        time.sleep(max(0.01, sleep_dur))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

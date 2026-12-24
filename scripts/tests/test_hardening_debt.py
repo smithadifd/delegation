@@ -1,0 +1,927 @@
+"""Tests for scripts/hardening_debt.py, its roll-dispatch.sh fold and waste-audit's H-debt line.
+
+Every date is injected (`as_of`, `--as-of`); no test reads the wall clock.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import importlib.util
+import os
+import stat
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = ROOT / "scripts"
+HELPER = SCRIPTS / "hardening_debt.py"
+
+_spec = importlib.util.spec_from_file_location("hardening_debt", HELPER)
+hd = importlib.util.module_from_spec(_spec)
+sys.modules["hardening_debt"] = hd
+_spec.loader.exec_module(hd)
+
+DAY = dt.date(2026, 11, 2)
+
+
+REPO = "acme/app"
+
+
+def ticket(heading: str, body: str = "", repo: str | None = REPO) -> str:
+    target = "- Target repo: %s\n" % repo if repo else ""
+    return "### Ticket: %s\n%s%s\n" % (heading, target, body)
+
+
+def roadmap_dir(tmp_path: Path, files: dict) -> Path:
+    directory = tmp_path / "roadmaps"
+    directory.mkdir(exist_ok=True)
+    for name, text in files.items():
+        (directory / name).write_text(text, encoding="utf-8")
+    return directory
+
+
+def scope(directory: Path, group: str, repo: str | None = REPO) -> str:
+    tickets, unreadable = hd.load_roadmaps(directory)
+    return hd.render_scope(tickets, unreadable, hd.collision_group("Collision group: %s\n" % group), repo)
+
+
+def listed_ids(text: str) -> list:
+    return [line[2:].split(" ", 1)[0] for line in text.splitlines() if line.startswith("- ")]
+
+
+# --- scope ------------------------------------------------------------------
+
+
+def test_scope_prints_the_open_ticket_and_not_the_done_one_on_the_same_file(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": (
+        ticket("AA-H1 — open one", "- Prompt: fix scripts/a.py now.")
+        + ticket("AA-H2 — done one (DONE in #12)", "- Prompt: fixed scripts/a.py.")
+    )})
+    assert listed_ids(scope(directory, "scripts/a.py")) == ["AA-H1"]
+
+
+def test_scope_treats_each_accepted_done_form_as_done(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": (
+        ticket("B-H1 — heading plain (DONE)", "scripts/a.py")
+        + ticket("B-H2 — body bold", "scripts/a.py\n- **DONE 2026-11-01** in #5")
+        + ticket("B-H3 — body ai-able", "scripts/a.py\n- AI-able: yes — DONE: fixed in #7")
+        + ticket("B-H4 — still open", "scripts/a.py")
+    )})
+    out = scope(directory, "scripts/a.py")
+    assert listed_ids(out) == ["B-H4"]
+    assert "unparsed" not in out
+
+
+def test_scope_names_a_file_by_whole_path_token_not_by_substring(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": ticket(
+        "C-H1 — near miss", "- Target: scripts/review_receipts.py:12 and scripts/reviewer.py.")})
+    assert listed_ids(scope(directory, "scripts/review")) == []
+    assert listed_ids(scope(directory, "scripts/review_receipts.py")) == ["C-H1"]
+
+
+def test_scope_reads_a_path_at_a_sentence_end_and_with_a_line_number(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": ticket(
+        "D-H1 — t", "- It breaks `scripts/seat-log.sh:36`. Also scripts/review.")})
+    assert listed_ids(scope(directory, "scripts/seat-log.sh scripts/review")) == ["D-H1"]
+
+
+def test_scope_accepts_an_alias_suffix_heading(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": ticket(
+        "SWEEP-STALE-REFS-H1 (alias SWEEP-FILE-SCP) — scp-style", "scripts/w.py")})
+    out = scope(directory, "scripts/w.py")
+    assert listed_ids(out) == ["SWEEP-STALE-REFS-H1"]
+    assert "unparsed" not in out
+
+
+def test_scope_accepts_a_heading_with_no_title(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": ticket("E-H1", "scripts/a.py")})
+    assert listed_ids(scope(directory, "scripts/a.py")) == ["E-H1"]
+
+
+def test_an_unparseable_heading_is_printed_unparsed_never_dropped_or_done(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": (
+        ticket("lane-x LC6-H1 — space in the id", "scripts/a.py")
+        + ticket("F-H2: colon form", "scripts/a.py")
+        + ticket("F-H3 to F-H4 — a range", "scripts/a.py")
+    )})
+    out = scope(directory, "scripts/a.py")
+    assert out.splitlines()[-3:] == [
+        "unparsed: r-2026-11-01.md:1", "unparsed: r-2026-11-01.md:4", "unparsed: r-2026-11-01.md:7"]
+    assert listed_ids(out) == []
+
+
+def test_an_unrecognised_done_wording_is_unparsed_not_done_and_not_open(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": (
+        ticket("G-H1 — heading wording — DONE 2026-11-01", "scripts/a.py")
+        + ticket("G-H2 — body wording", "scripts/a.py\nDONE: landed in #9")
+    )})
+    out = scope(directory, "scripts/a.py")
+    assert listed_ids(out) == []
+    assert out.splitlines()[-2:] == ["unparsed: r-2026-11-01.md:1", "unparsed: r-2026-11-01.md:4"]
+
+
+def test_a_done_heading_never_hides_an_open_heading_of_the_same_id(tmp_path):
+    directory = roadmap_dir(tmp_path, {
+        "a-2026-11-01.md": ticket("H-H1 — x (DONE)", "scripts/a.py"),
+        "b-2026-11-01.md": ticket("H-H1 — x again", "scripts/a.py"),
+    })
+    assert listed_ids(scope(directory, "scripts/a.py")) == ["H-H1"]
+
+
+def test_the_body_ends_at_the_next_heading_and_a_fenced_heading_does_not_end_it(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": (
+        ticket("I-H1 — t", "```\n### not a heading\n```\nscripts/a.py")
+        + "## Other\nscripts/b.py\n"
+        + ticket("I-H2 — t", "scripts/c.py")
+    )})
+    assert listed_ids(scope(directory, "scripts/a.py")) == ["I-H1"]
+    assert listed_ids(scope(directory, "scripts/b.py")) == []
+
+
+DONE_FORMS = [
+    ("heading plain", "F1-H1 — t (DONE)", "scripts/a.py"),
+    ("heading with pr", "F1-H1 — t (DONE in #12)", "scripts/a.py"),
+    ("heading no title", "F1-H1 (DONE)", "scripts/a.py"),
+    ("heading no title with pr", "F1-H1 (DONE in #12)", "scripts/a.py"),
+    ("body bold dash", "F1-H1 — t", "scripts/a.py\n- **DONE 2026-11-01** in #5"),
+    ("body bold star", "F1-H1 — t", "scripts/a.py\n* **DONE 2026-11-01** in #5"),
+    ("body ai-able", "F1-H1 — t", "scripts/a.py\n- AI-able: yes — DONE: fixed in #7"),
+]
+
+
+@pytest.mark.parametrize("name,heading,body", DONE_FORMS, ids=[f[0] for f in DONE_FORMS])
+def test_every_accepted_done_form_is_counted_done_and_never_unparsed(tmp_path, name, heading, body):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": ticket(heading, body)})
+    tickets, _ = hd.load_roadmaps(directory)
+    assert [t.status for t in tickets] == ["done"]
+    out = scope(directory, "scripts/a.py")
+    assert listed_ids(out) == [] and "unparsed" not in out
+    assert hd.debt_lines(directory, None, DAY) == ["H-debt: open 0, oldest unknown, by file none"]
+
+
+def test_a_ticket_whose_only_close_is_a_body_done_line_is_not_debt(tmp_path):
+    lines = debt(tmp_path, {"a-2026-10-20.md": ticket("Q-H1 — t", "x\n- **DONE 2026-11-01** in #5")})
+    assert lines == ["H-debt: open 0, oldest unknown, by file none"]
+
+
+def test_a_fenced_done_line_does_not_close_the_ticket(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": ticket(
+        "R-H1 — t", "scripts/a.py\n```\n- **DONE 2026-11-01** in #5\n```")})
+    assert listed_ids(scope(directory, "scripts/a.py")) == ["R-H1"]
+
+
+def test_a_fenced_target_repo_line_is_not_read(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": ticket(
+        "R-H2 — t", "scripts/a.py\n```\n- Target repo: other/thing\n```")})
+    assert listed_ids(scope(directory, "scripts/a.py")) == ["R-H2"]
+
+
+# --- repository (Target repo:) -------------------------------------------------
+
+
+def test_a_ticket_for_another_repository_is_not_listed(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": (
+        ticket("S-H1 — ours", "scripts/shared.py", repo="acme/app")
+        + ticket("S-H2 — theirs", "scripts/shared.py", repo="acme/other"))})
+    out = scope(directory, "scripts/shared.py")
+    assert listed_ids(out) == ["S-H1"]
+    assert "unparsed" not in out
+
+
+@pytest.mark.parametrize("target", [
+    None,                                    # no Target repo line at all
+    "/srv/checkouts/app",                   # an absolute path
+    "~/app",                                 # a home path
+    "app: the thing",                        # a bare name followed by a colon
+    "acme/app/extra",                        # a longer path
+    "acme/app-extra-x/y",                    # not owner/repo
+    "the ledger (`scripts/a.py`)",           # prose after a bare name
+    "acme/app the ledger",                   # prose after owner/repo
+    "app (`x`) and more",                    # text after the one annotation
+    "`app` x",                               # text after a closing backtick
+])
+def test_a_ticket_with_no_readable_target_repo_is_unparsed_never_matched(tmp_path, target):
+    heading = ticket("T-H1 — t", "scripts/a.py", repo=None)
+    if target is not None:
+        heading = ticket("T-H1 — t", "scripts/a.py", repo=target)
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": heading})
+    out = scope(directory, "scripts/a.py")
+    assert listed_ids(out) == []
+    assert out.splitlines()[-1] == "unparsed: r-2026-11-01.md:1"
+
+
+@pytest.mark.parametrize("value,expected", [
+    ("acme/app", ["U-H1"]),
+    ("Acme/App", ["U-H1"]),
+    ("`acme/app`", ["U-H1"]),
+    ("acme/app (`scripts/a.py`)", ["U-H1"]),
+    ("acme/app.", ["U-H1"]),
+    ("acme/app.git", ["U-H1"]),
+    ("acme/app-two", []),
+    ("acme/ap", []),
+    ("app", ["U-H1"]),
+    ("App", ["U-H1"]),
+    ("`app`", ["U-H1"]),
+    ("app (`scripts/a.py:181`)", ["U-H1"]),
+    ("app.", ["U-H1"]),
+    ("app-two", []),
+    ("other (`scripts/a.py`)", []),
+    ("ap", []),
+    ("xacme/app", []),
+])
+def test_target_repo_equality_is_exact_after_case_folding(tmp_path, value, expected):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": ticket("U-H1 — t", "scripts/a.py", repo=value)})
+    assert listed_ids(scope(directory, "scripts/a.py")) == expected
+
+
+def test_a_bare_name_for_another_repository_is_silently_excluded_not_unparsed(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": ticket(
+        "U-H4 — t", "scripts/a.py", repo="other-repo (`scripts/a.py:3`)")})
+    out = scope(directory, "scripts/a.py")
+    assert listed_ids(out) == [] and "unparsed" not in out
+
+
+def test_an_absolute_path_target_repo_is_unparsed(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": ticket(
+        "U-H5 — t", "scripts/a.py", repo="/srv/checkouts/app")})
+    out = scope(directory, "scripts/a.py")
+    assert listed_ids(out) == [] and out.splitlines()[-1] == "unparsed: r-2026-11-01.md:1"
+
+
+def test_bold_target_repo_forms_are_read(tmp_path):
+    body = "**Target repo:** acme/app\nscripts/a.py"
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": ticket("U-H2 — t", body, repo=None)})
+    assert listed_ids(scope(directory, "scripts/a.py")) == ["U-H2"]
+
+
+def test_disagreeing_target_repo_lines_are_unparsed(tmp_path):
+    body = "- Target repo: acme/app\n- Target repo: acme/other\nscripts/a.py"
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": ticket("U-H3 — t", body, repo=None)})
+    out = scope(directory, "scripts/a.py")
+    assert listed_ids(out) == [] and out.splitlines()[-1] == "unparsed: r-2026-11-01.md:1"
+
+
+@pytest.mark.parametrize("url,expected", [
+    ("https://github.com/Acme/App.git\n", "acme/app"),
+    ("https://github.com/acme/app/", "acme/app"),
+    ("git@github.com:acme/app.git", "acme/app"),
+    ("ssh://git@github.com/acme/app", "acme/app"),
+    ("/Users/x/code/claude-toolkit", None),
+    ("/Users/x/code/claude-toolkit.git", None),
+    ("./code/claude-toolkit", None),
+    ("../code/claude-toolkit.git", None),
+    ("~/code/claude-toolkit", None),
+    ("file:///Users/x/code/claude-toolkit", None),
+    ("file:/Users/x/code/claude-toolkit.git", None),
+    ("app", None),
+    ("", None),
+])
+def test_repo_from_url_normalises_the_origin(url, expected):
+    assert hd.repo_from_url(url) == expected
+
+
+def test_an_unknown_repository_matches_nothing_and_says_so(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": ticket("V-H1 — t", "scripts/a.py")})
+    out = scope(directory, "scripts/a.py", repo=None)
+    assert listed_ids(out) == [] and "repository is unknown" in out and "(none)" not in out
+
+
+def test_the_debt_line_counts_by_roadmap_file_not_by_repository(tmp_path):
+    lines = debt(tmp_path, {"a-2026-11-01.md": (
+        ticket("W-H1 — t", "x", repo="acme/app") + ticket("W-H2 — t", "x", repo="acme/other"))})
+    assert lines == ["H-debt: open 2, oldest 1 days, by file a-2026-11-01.md=2"]
+
+
+# --- the group grammar -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("entry", ["Dockerfile", "Makefile", "`NOTICE`", "LICENSE"])
+def test_an_extensionless_root_file_is_a_group_entry_and_names_its_tickets(tmp_path, entry):
+    name = entry.strip("`")
+    assert hd.collision_group("Collision group: %s\n" % entry) == {name}
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": ticket("X-H1 — t", "Fix the %s build." % name)})
+    assert listed_ids(scope(directory, entry)) == ["X-H1"]
+
+
+def test_plain_words_and_near_miss_root_names_are_not_group_entries(tmp_path):
+    assert hd.collision_group("Collision group: scripts/a.py and Dockerfiles, makefile, `two words`\n") == {
+        "scripts/a.py"}
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": ticket("X-H2 — t", "Fix Dockerfile.dev only.")})
+    assert listed_ids(scope(directory, "Dockerfile")) == []
+
+
+def test_a_directory_entry_names_files_under_it_on_a_component_boundary(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": (
+        ticket("Y-H1 — under", "See scripts/a.py.")
+        + ticket("Y-H2 — lookalike", "See myscripts/a.py and scripts-extra/b.py.")
+        + ticket("Y-H3 — elsewhere", "See tests/scripts/c.py."))})
+    out = scope(directory, "scripts/")
+    assert listed_ids(out) == ["Y-H1"] and out.count("names scripts/") == 1
+
+
+
+def test_group_line_out_of_scope_excludes_hook_ticket(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": (
+        ticket("Z-H1 — hooks", "dot_claude/hooks/")
+        + ticket("Z-H2 — included", "scripts/a.py"))})
+    tickets, unreadable = hd.load_roadmaps(directory)
+    group = hd.collision_group(
+        "Collision group: scripts/a.py Out of scope: dot_claude/hooks/*\n"
+        "  scripts/later.py\n")
+    assert group == {"scripts/a.py"}
+    listed, unparsed = hd.in_scope(tickets, group, REPO)
+    assert [t.id for t in listed] == ["Z-H2"]
+    assert unreadable == [] and unparsed == []
+
+
+def test_group_line_without_marker_still_matches_in_scope_ticket(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": (
+        ticket("Z-H1 — hooks", "dot_claude/hooks/")
+        + ticket("Z-H2 — included", "scripts/a.py"))})
+    tickets, unreadable = hd.load_roadmaps(directory)
+    group = hd.collision_group("Collision group: scripts/a.py\n")
+    assert group == {"scripts/a.py"}
+    listed, unparsed = hd.in_scope(tickets, group, REPO)
+    assert [t.id for t in listed] == ["Z-H2"]
+    assert unreadable == [] and unparsed == []
+
+
+def test_continuation_out_of_scope_keeps_prefix_and_ends_group():
+    group = hd.collision_group(
+        "Collision group: scripts/a.py\n"
+        "  scripts/b.py Out of scope: dot_claude/hooks/*\n"
+        "  scripts/later.py\n")
+    assert group == {"scripts/a.py", "scripts/b.py"}
+
+
+@pytest.mark.parametrize("marker", ["**Out of scope:**", "**Out of scope**:"])
+def test_group_line_bold_out_of_scope_excludes_suffix(marker):
+    assert hd.collision_group(
+        f"Collision group: scripts/a.py {marker} dot_claude/hooks/*\n"
+    ) == {"scripts/a.py"}
+
+
+def test_group_line_lowercase_out_of_scope_excludes_suffix():
+    assert hd.collision_group(
+        "Collision group: scripts/a.py out of scope: dot_claude/hooks/*\n"
+    ) == {"scripts/a.py"}
+
+
+@pytest.mark.parametrize("readonly", [
+    "Collision group: scripts/, scripts/private/ (read-only), scripts/a.py (read-only)\n",
+    "Collision group: scripts/; read-only: scripts/private/, scripts/a.py\n",
+    "Collision group: scripts/\n\nRead-only: scripts/private/, scripts/a.py\n",
+    "Collision group: scripts/\n\n**Read-only paths:**\n- `scripts/private/`\n- scripts/a.py\n",
+    "Collision group: scripts/\n\nDo NOT touch:\n  scripts/private/\n  scripts/a.py\n",
+    "- **Collision group:** scripts/\n\n- **READ ONLY FILES**: scripts/private, scripts/a.py\n",
+    "Collision group: scripts/, `scripts/private/` (read only), `scripts/a.py` (read only)\n",
+])
+def test_report_excludes_readonly_matches_but_keeps_mixed_writable_paths(tmp_path, readonly):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": (
+        ticket("RO-H1 — excluded", "scripts/private/secret.py scripts/a.py")
+        + ticket("MIX-H1 — mixed", "scripts/private/secret.py scripts/b.py")
+        + ticket("BOUND-H1 — boundary", "scripts/private-extra/c.py scripts/a.py.bak")
+        + ticket("OTHER-H1 — other repo", "scripts/b.py", repo="other/app")
+        + ticket("BROKEN-H1: invalid", "scripts/private/secret.py"))})
+    rows = tmp_path / "rows.txt"
+    rows.write_text(readonly)
+    done = subprocess.run(
+        [sys.executable, str(HELPER), "scope", "--row-lines", str(rows),
+         "--repo-path", str(make_clone(tmp_path)), "--roadmaps", str(directory)],
+        capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert listed_ids(done.stdout) == ["MIX-H1", "BOUND-H1"], done.stdout
+    mixed = next(line for line in done.stdout.splitlines() if line.startswith("- MIX-H1 "))
+    assert mixed.split("names ", 1)[1] == "scripts/", mixed
+    assert "unparsed: r-2026-11-01.md:" in done.stdout
+
+
+@pytest.mark.parametrize("target", [None, "acme/app/extra"], ids=["missing", "malformed"])
+@pytest.mark.parametrize("group", ["scripts/", "scripts/private/secret.py"],
+                         ids=["broad-parent", "exact-file"])
+def test_readonly_matches_preserve_unreadable_target_repo_diagnostics(tmp_path, target, group):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": ticket(
+        "REPO-H1 — unreadable target", "scripts/private/secret.py", repo=target)})
+    rows = tmp_path / "rows.txt"
+    rows.write_text(f"Collision group: {group}\n\nRead-only: scripts/private/\n")
+    done = subprocess.run(
+        [sys.executable, str(HELPER), "scope", "--row-lines", str(rows),
+         "--repo-path", str(make_clone(tmp_path)), "--roadmaps", str(directory)],
+        capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert listed_ids(done.stdout) == []
+    assert done.stdout.splitlines()[-1] == "unparsed: r-2026-11-01.md:1"
+
+
+def test_report_names_only_writable_entries_of_a_mixed_ticket(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": ticket(
+        "MIX-H1 — mixed", "scripts/private/secret.py scripts/b.py")})
+    rows = tmp_path / "rows.txt"
+    rows.write_text("Collision group: scripts/private/, scripts/b.py\n\n"
+                    "Read-only files:\n- scripts/private/\n")
+    done = subprocess.run(
+        [sys.executable, str(HELPER), "scope", "--row-lines", str(rows),
+         "--repo-path", str(make_clone(tmp_path)), "--roadmaps", str(directory)],
+        capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert listed_ids(done.stdout) == ["MIX-H1"]
+    assert done.stdout.split("names ", 1)[1].splitlines()[0] == "scripts/b.py"
+
+# --- fences --------------------------------------------------------------------------
+
+
+def test_an_inner_triple_backtick_line_does_not_close_a_four_backtick_fence(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": (
+        "````\n```\n### Ticket: DECOY-H9 — sample\n- Target repo: acme/app\nscripts/a.py\n```\n````\n"
+        + ticket("REAL-H1 — t", "scripts/a.py"))})
+    assert listed_ids(scope(directory, "scripts/a.py")) == ["REAL-H1"]
+
+
+def test_a_longer_closer_closes_and_a_different_character_does_not(tmp_path):
+    longer = "```\nx\n`````\n" + ticket("L-H1 — t", "scripts/a.py")
+    tilde = "~~~\n```\n### Ticket: M-H1 — decoy\nscripts/a.py\n~~~\n" + ticket("L-H2 — t", "scripts/a.py")
+    shorter = "````\n```\n" + ticket("L-H3 — hidden", "scripts/a.py") + "````\n"
+    directory = roadmap_dir(tmp_path, {"l-2026-11-01.md": longer, "m-2026-11-01.md": tilde,
+                                       "n-2026-11-01.md": shorter})
+    out = scope(directory, "scripts/a.py")
+    assert listed_ids(out) == ["L-H1", "L-H2"]
+
+
+def test_a_body_fence_of_four_backticks_holds_a_triple_backtick_heading_example(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": ticket(
+        "O-H1 — t", "````\n```\n### not a heading\n```\n````\nscripts/a.py\n")
+        + "## Other\nscripts/b.py\n"})
+    assert listed_ids(scope(directory, "scripts/a.py")) == ["O-H1"]
+    assert listed_ids(scope(directory, "scripts/b.py")) == []
+
+
+def test_an_unclosed_fence_reports_the_headings_it_hides_as_unparsed(tmp_path):
+    text = (ticket("P-H1 — visible", "scripts/a.py") + "```\n"
+            + ticket("P-H2 — hidden", "scripts/a.py") + ticket("P-H3 — hidden too", "scripts/a.py"))
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": text})
+    out = scope(directory, "scripts/a.py")
+    assert listed_ids(out) == ["P-H1"]
+    assert out.splitlines()[-2:] == ["unparsed: r-2026-11-01.md:5", "unparsed: r-2026-11-01.md:8"]
+    assert debt(tmp_path, {"r-2026-11-01.md": text})[0].endswith("; unparsed 2")
+
+
+def test_a_backtick_line_with_another_backtick_later_does_not_open_a_fence(tmp_path):
+    text = "``` see `x`\n" + ticket("Q-H1 — visible", "scripts/a.py")
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": text})
+    assert listed_ids(scope(directory, "scripts/a.py")) == ["Q-H1"]
+
+
+def test_a_tilde_line_with_a_tilde_later_still_opens_a_fence(tmp_path):
+    text = "~~~ see ~x~\n" + ticket("Q-H2 — hidden", "scripts/a.py")
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": text})
+    out = scope(directory, "scripts/a.py")
+    assert listed_ids(out) == [] and out.splitlines()[-1] == "unparsed: r-2026-11-01.md:2"
+
+
+# --- minor grammar and age -------------------------------------------------------------
+
+
+def test_a_future_dated_roadmap_has_an_unknown_age_never_a_negative_one(tmp_path):
+    lines = debt(tmp_path, {"a-2026-11-20.md": open_tickets(1)})
+    assert lines == ["H-debt: open 1, oldest unknown, by file a-2026-11-20.md=1"]
+    mixed = debt(tmp_path, {"a-2026-11-20.md": open_tickets(1), "b-2026-10-30.md": open_tickets(1)})
+    assert "oldest 3 days (1 unknown age)" in mixed[0] and "-" not in mixed[0].split("oldest", 1)[1].split(",")[0]
+
+
+def test_the_sweep_template_scope_command_names_the_clone():
+    text = (ROOT / "skills" / "orchestrate" / "references" / "h-sweep-row-template.md").read_text()
+    assert "--row-lines <file naming the Collision group> --repo-path <clone of the repository>" in " ".join(text.split())
+
+
+def test_the_sweep_template_says_to_close_directly_under_the_heading():
+    text = (ROOT / "skills" / "orchestrate" / "references" / "h-sweep-row-template.md").read_text()
+    assert "directly under that ticket's `### Ticket:` heading" in " ".join(text.split())
+
+
+# --- unreadable sources ------------------------------------------------------------------
+
+
+def unreadable_dir(tmp_path: Path) -> Path:
+    directory = roadmap_dir(tmp_path, {"a-2026-10-26.md": open_tickets(2)})
+    directory.chmod(0)
+    return directory
+
+
+def test_an_unreadable_roadmaps_directory_is_n_a_never_zero(tmp_path):
+    directory = unreadable_dir(tmp_path)
+    try:
+        lines = hd.debt_lines(directory, None, DAY)
+    finally:
+        directory.chmod(stat.S_IRWXU)
+    assert len(lines) == 1 and lines[0].startswith("H-debt: n/a (hardening-debt: cannot read roadmaps directory")
+    assert "open 0" not in lines[0]
+
+
+def test_an_unreadable_roadmap_file_is_n_a_first_and_never_a_clean_zero(tmp_path):
+    directory = roadmap_dir(tmp_path, {"a-2026-10-26.md": open_tickets(1)})
+    (directory / "b-2026-10-26.md").mkdir()  # reading a directory as a file fails
+    lines = hd.debt_lines(directory, None, DAY)
+    assert lines[0] == "H-debt: n/a (unreadable: b-2026-10-26.md)"
+    assert lines[1].startswith("H-debt (readable files only): open 1, oldest 7 days")
+
+
+def test_week_report_with_an_unreadable_roadmaps_directory_prints_n_a(tmp_path):
+    directory = unreadable_dir(tmp_path)
+    try:
+        done = week(tmp_path, directory, "2026-11-02")
+    finally:
+        directory.chmod(stat.S_IRWXU)
+    assert done.returncode == 0, done.stderr
+    lines = done.stdout.splitlines()
+    assert any(line.startswith("H-debt: n/a (hardening-debt: cannot read roadmaps directory") for line in lines)
+    assert not any(line.startswith("H-debt: open") for line in lines)
+
+
+def test_cli_scope_on_an_unreadable_roadmaps_directory_warns_once_and_exits_zero(tmp_path):
+    rows = tmp_path / "rows.txt"
+    rows.write_text("Collision group: scripts/a.py\n")
+    directory = unreadable_dir(tmp_path)
+    try:
+        done = subprocess.run([sys.executable, "-I", str(HELPER), "scope", "--row-lines", str(rows),
+                               "--roadmaps", str(directory)],
+                              capture_output=True, text=True, env=clean_env(HOME=str(tmp_path)),
+                              cwd=tmp_path, check=False)
+    finally:
+        directory.chmod(stat.S_IRWXU)
+    assert done.returncode == 0, done.stderr
+    assert done.stderr.count("\n") == 1 and "cannot read roadmaps directory" in done.stderr
+    assert "(not read:" in done.stdout and listed_ids(done.stdout) == []
+
+
+def test_a_missing_roadmaps_directory_is_n_a_never_zero(tmp_path):
+    lines = hd.debt_lines(*hd.resolve_roadmaps(str(tmp_path / "absent")), DAY)
+    assert len(lines) == 1 and lines[0].startswith("H-debt: n/a (hardening-debt: roadmaps directory not found")
+
+
+def test_a_harness_root_without_a_roadmaps_directory_is_n_a(tmp_path):
+    root = tmp_path / "harness"
+    root.mkdir()
+    rows = tmp_path / "rows.txt"
+    rows.write_text("Collision group: scripts/a.py\n")
+    done = subprocess.run([sys.executable, "-I", str(HELPER), "scope", "--row-lines", str(rows)],
+                          capture_output=True, text=True, env=clean_env(HARNESS_ROOT=str(root)),
+                          cwd=tmp_path, check=False)
+    assert done.returncode == 0, done.stderr
+    assert "no roadmaps directory at" in done.stderr and "(not read:" in done.stdout
+
+
+def test_a_resolver_that_fails_for_any_reason_is_one_warning_not_a_traceback(tmp_path):
+    tree = dispatch_fixture(tmp_path)
+    resolver = tmp_path / "toolkit" / "skills" / "_lib" / "harness_root.py"
+    resolver.write_text("raise ValueError('boom')\n")
+    done = run_dispatch(tmp_path, tree, "Collision group: scripts/a.py\n", None)
+    assert done.returncode == 0, done.stderr
+    assert "cannot resolve the harness root: boom" in done.stderr
+    assert "Traceback" not in done.stderr
+    assert any(line.startswith("AGENT_BRIEF=") for line in done.stdout.splitlines())
+
+
+def test_dispatch_with_an_unreadable_roadmaps_directory_warns_once_and_continues(tmp_path):
+    harness = tmp_path / "harness"
+    (harness / "roadmaps").mkdir(parents=True)
+    (harness / "roadmaps" / "r-2026-11-01.md").write_text(ticket("M-H1 — open", "scripts/a.py"))
+    (harness / "roadmaps").chmod(0)
+    try:
+        done = run_dispatch(tmp_path, dispatch_fixture(tmp_path), "Collision group: scripts/a.py\n", harness)
+    finally:
+        (harness / "roadmaps").chmod(stat.S_IRWXU)
+    assert done.returncode == 0, done.stderr
+    assert done.stderr.count("cannot read roadmaps directory") == 1
+    assert any(line.startswith("AGENT_BRIEF=") for line in done.stdout.splitlines())
+    brief = (tmp_path / "scr").resolve() / "handback" / "L5-r1" / "brief-r1.md"
+    assert brief.read_text() == "BRIEF\n"
+
+
+def test_a_ticket_that_is_not_an_h_ticket_is_ignored(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": ticket("LC7 — plain ticket", "scripts/a.py")})
+    assert scope(directory, "scripts/a.py").strip().endswith("(none)")
+
+
+def test_no_collision_group_matches_nothing_and_says_so(tmp_path):
+    directory = roadmap_dir(tmp_path, {"r-2026-11-01.md": ticket("J-H1 — t", "scripts/a.py")})
+    tickets, unreadable = hd.load_roadmaps(directory)
+    out = hd.render_scope(tickets, unreadable, hd.collision_group("Size: S\n"), REPO)
+    assert "No `Collision group:` line" in out
+    assert listed_ids(out) == []
+
+
+def test_collision_group_reads_continuation_lines_and_skips_plain_words():
+    text = ("Row: X\nCollision group: scripts/a.sh, scripts/b.py and `tests/c.py`\n"
+            "  scripts/d.py plus words\n- Size: S\nscripts/not-in-group.py\n")
+    assert hd.collision_group(text) == {"scripts/a.sh", "scripts/b.py", "tests/c.py", "scripts/d.py"}
+
+
+# --- debt -------------------------------------------------------------------
+
+
+def open_tickets(n: int) -> str:
+    return "".join(ticket("K%d-H1 — t" % i, "scripts/a.py") for i in range(n))
+
+
+def debt(tmp_path: Path, files: dict, as_of: dt.date = DAY) -> list:
+    return hd.debt_lines(roadmap_dir(tmp_path, files), None, as_of)
+
+
+def test_debt_line_counts_open_tickets_by_file_and_reports_the_oldest_age(tmp_path):
+    lines = debt(tmp_path, {
+        "a-2026-10-30.md": open_tickets(2) + ticket("Z-H1 — done (DONE)", "x"),
+        "b-2026-11-01.md": open_tickets(1),
+    })
+    assert lines == ["H-debt: open 3, oldest 3 days, by file a-2026-10-30.md=2, b-2026-11-01.md=1"]
+
+
+def test_seven_days_flags_and_six_does_not(tmp_path):
+    six = debt(tmp_path, {"a-2026-10-27.md": open_tickets(1)})
+    assert len(six) == 1 and "oldest 6 days" in six[0]
+    seven = debt(tmp_path, {"a-2026-10-26.md": open_tickets(1)})
+    assert seven[1] == "H-debt ALARM: oldest 7 days >= 7"
+
+
+def test_twenty_open_flags_and_nineteen_does_not(tmp_path):
+    nineteen = debt(tmp_path, {"a-2026-11-02.md": open_tickets(19)})
+    assert len(nineteen) == 1
+    twenty = debt(tmp_path, {"a-2026-11-02.md": open_tickets(20)})
+    assert twenty[1] == "H-debt ALARM: open 20 >= 20"
+
+
+def test_an_unknown_age_is_reported_unknown_never_zero_and_never_alarms_alone(tmp_path):
+    lines = debt(tmp_path, {"undated.md": open_tickets(1)})
+    assert lines == ["H-debt: open 1, oldest unknown, by file undated.md=1"]
+    mixed = debt(tmp_path, {"undated.md": open_tickets(1), "a-2026-11-01.md": open_tickets(1)})
+    assert "oldest 1 days (1 unknown age)" in mixed[0]
+
+
+def test_an_invalid_date_suffix_is_an_unknown_age(tmp_path):
+    lines = debt(tmp_path, {"a-2026-13-45.md": open_tickets(1)})
+    assert "oldest unknown" in lines[0]
+
+
+def test_unparsed_headings_are_counted_in_the_debt_line(tmp_path):
+    lines = debt(tmp_path, {"a-2026-11-01.md": ticket("lane LC6-H1 — t", "x")})
+    assert lines == ["H-debt: open 0, oldest unknown, by file none; unparsed 1"]
+
+
+def test_no_roadmaps_is_n_a_never_zero():
+    assert hd.debt_lines(None, "hardening-debt: no harness root set", DAY) == [
+        "H-debt: n/a (hardening-debt: no harness root set)"]
+
+
+# --- the CLI ------------------------------------------------------------------
+
+
+def clean_env(**extra) -> dict:
+    env = {k: v for k, v in os.environ.items() if k != "HARNESS_ROOT"}
+    env.update(extra)
+    return env
+
+
+def test_cli_without_a_harness_root_warns_once_and_exits_zero(tmp_path):
+    rows = tmp_path / "rows.txt"
+    rows.write_text("Collision group: scripts/a.py\n")
+    done = subprocess.run([sys.executable, "-I", str(HELPER), "scope", "--row-lines", str(rows)],
+                          capture_output=True, text=True, env=clean_env(HOME=str(tmp_path)),
+                          cwd=tmp_path, check=False)
+    assert done.returncode == 0, done.stderr
+    assert done.stderr.count("\n") == 1 and "no harness root set" in done.stderr
+    assert "(not read:" in done.stdout
+
+
+def test_cli_reads_the_roadmaps_under_harness_root(tmp_path):
+    root = tmp_path / "harness"
+    (root / "roadmaps").mkdir(parents=True)
+    (root / "roadmaps" / "r-2026-11-01.md").write_text(ticket("L-H1 — t", "scripts/a.py"))
+    rows = tmp_path / "rows.txt"
+    rows.write_text("Collision group: scripts/a.py\n")
+    clone = make_clone(tmp_path, "https://github.com/acme/app.git")
+    done = subprocess.run([sys.executable, "-I", str(HELPER), "scope", "--row-lines", str(rows),
+                           "--repo-path", str(clone)],
+                          capture_output=True, text=True,
+                          env=clean_env(HARNESS_ROOT=str(root), **GIT_ENV), cwd=tmp_path, check=False)
+    assert done.returncode == 0, done.stderr
+    assert listed_ids(done.stdout) == ["L-H1"]
+
+
+# --- roll-dispatch.sh -----------------------------------------------------------
+
+GIT_ENV = {
+    "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+    "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
+}
+
+
+
+# These tests prove the dispatch loop against the runner protocol and do not
+# verify the seats parser, the production runner's classification or its
+# process-group cleanup.
+CLAIM_RUNNER_STUB = r"""# These tests prove the dispatch loop against the runner protocol and do not
+# verify the seats parser, the production runner's classification or its
+# process-group cleanup.
+import re
+import sys
+
+args = sys.argv[1:]
+item = "L5"
+if "--" in args:
+    rest = args[args.index("--") + 1:]
+    if len(rest) >= 2 and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", rest[1]):
+        item = rest[1]
+sys.stdout.write("ok 0 %s\n" % item)
+"""
+
+FIXTURE_REGISTRATION = (
+    '{"version":1,"parser":["skills/orchestrate/packet_writer.py"],'
+    '"launch":["scripts/launch-seat.sh"]}'
+)
+
+
+def dispatch_fixture(tmp_path: Path, with_helper: bool = True) -> Path:
+    tree = tmp_path / "toolkit" / "scripts"
+    tree.mkdir(parents=True)
+    shutil.copy(SCRIPTS / "roll-dispatch.sh", tree / "roll-dispatch.sh")
+    shutil.copy(SCRIPTS / "seat_holder.py", tree / "seat_holder.py")
+    shutil.copy(SCRIPTS / "lane_result.py", tree / "lane_result.py")
+    shutil.copy(SCRIPTS / "lane_roots.py", tree / "lane_roots.py")
+    shutil.copy(SCRIPTS / "worktree-sweep.py", tree / "worktree-sweep.py")
+    (tree / "mk-builder-brief.py").write_text(
+        'import sys\nout = sys.argv[sys.argv.index("--out") + 1]\nopen(out, "w").write("BRIEF\\n")\n')
+    # The row claim: a row-item stub that answers a claim as the real helper
+    # does on an open item, opening no ledger. The runner beside it answers
+    # only that successful claim. It is not a seats file.
+    row_item = tree / "row-item.sh"
+    row_item.write_text("#!/bin/bash\nprintf 'row-item %s %s: written=1 revision=1\\nfooter\\n' \"$1\" \"$2\"\n")
+    row_item.chmod(0o755)
+    (tmp_path / "toolkit" / "skills" / "launch-seat").mkdir(parents=True)
+    (tmp_path / "toolkit" / "skills" / "launch-seat" / "launch_rows.py").write_text(
+        CLAIM_RUNNER_STUB)
+    if with_helper:
+        shutil.copy(HELPER, tree / "hardening_debt.py")
+        lib = tmp_path / "toolkit" / "skills" / "_lib"
+        lib.mkdir(parents=True)
+        shutil.copy(ROOT / "skills" / "_lib" / "harness_root.py", lib / "harness_root.py")
+        orch = tmp_path / "toolkit" / "skills" / "orchestrate"
+        orch.mkdir(parents=True)
+        shutil.copy(ROOT / "skills" / "orchestrate" / "config.json", orch / "config.json")
+    # roll-dispatch.sh runs the design-tier gate first; it and the files it
+    # loads sit at their toolkit paths (it reads the collision-group grammar
+    # from hardening_debt.py too).
+    for name in (
+        "skills/orchestrate/design_tier.py", "skills/orchestrate/design_block.py",
+        "skills/orchestrate/row_paths.py", "skills/_lib/sot_rows.py",
+        "skills/_lib/contract_grammar.py",
+        "scripts/review_receipts.py", "scripts/row_base.py",
+        "guard-paths.json",
+    ):
+        (tmp_path / "toolkit" / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / name, tmp_path / "toolkit" / name)
+    # The runner stub recreates skills/launch-seat, so design_block.py still
+    # refuses without a registration beside it. One fixture file; the names
+    # are labels and the named files need not exist.
+    reg = tmp_path / "toolkit" / "skills" / "orchestrate" / "design-triggers.d"
+    reg.mkdir(parents=True)
+    (reg / "fixture.json").write_text(FIXTURE_REGISTRATION)
+    return tree
+
+
+def make_clone(tmp_path: Path, origin: str | None = "git@github.com:Acme/App.git") -> Path:
+    clone = tmp_path / "clone"
+    env = dict(os.environ, **GIT_ENV)
+    steps = [["init", "-q", "-b", "main", str(clone)],
+             ["-C", str(clone), "commit", "-q", "--allow-empty", "-m", "init"]]
+    if origin:
+        steps.append(["-C", str(clone), "remote", "add", "origin", origin])
+    steps.append(["-C", str(clone), "update-ref", "refs/remotes/origin/main", "HEAD"])
+    for args in steps:
+        subprocess.run(["git", *args], check=True, env=env, capture_output=True)
+    return clone
+
+
+def run_dispatch(tmp_path: Path, tree: Path, row_text: str, harness_root: Path | None,
+                 origin: str | None = "git@github.com:Acme/App.git"):
+    rows = tmp_path / "rows.txt"
+    rows.write_text(row_text)
+    env = {name: value for name, value in clean_env(**GIT_ENV).items() if not name.startswith("LEDGER_")}
+    # Only the stub row-item beside the dispatch copy reads it; the path cannot exist.
+    env["LEDGER_DB"] = "/dev/null/roll-dispatch-stub-ledger.db"
+    gh = tree / "gh"
+    gh.write_text("#!/bin/sh\necho PRIVATE\n")
+    gh.chmod(0o755)
+    env["PATH"] = str(tree) + os.pathsep + env["PATH"]
+    if harness_root is not None:
+        env["HARNESS_ROOT"] = str(harness_root)
+    return subprocess.run(
+        ["bash", str(tree / "roll-dispatch.sh"), "--scratch", str(tmp_path / "scr"),
+         "--row", "L5", "--round", "1", "--repo-path", str(make_clone(tmp_path, origin)),
+         "--branch", "roll/l5", "--wt", str(tmp_path / "wt" / "L5"),
+         "--row-lines", str(rows), "--seat", "tester", "--claude"],
+        capture_output=True, text=True, env=env, check=False)
+
+
+def test_dispatch_folds_the_open_ticket_into_the_brief_and_names_the_file(tmp_path):
+    harness = tmp_path / "harness"
+    (harness / "roadmaps").mkdir(parents=True)
+    (harness / "roadmaps" / "r-2026-11-01.md").write_text(
+        ticket("M-H1 — open", "scripts/roll-dispatch.sh") + ticket("M-H2 — done (DONE)", "scripts/roll-dispatch.sh"))
+    done = run_dispatch(tmp_path, dispatch_fixture(tmp_path),
+                        "Collision group: scripts/roll-dispatch.sh\n", harness)
+    assert done.returncode == 0, done.stderr
+    assert len(done.stdout.splitlines()) <= 6
+    hb = (tmp_path / "scr").resolve() / "handback" / "L5-r1"
+    assert "HARDENING_IN_SCOPE=%s" % (hb / "hardening-in-scope.md") in done.stdout.splitlines()
+    brief = (hb / "brief-r1.md").read_text()
+    assert "## Informational hardening report" in brief
+    assert "neither expands this row's scope nor overrides do-not-touch/read-only paths" in brief
+    assert listed_ids(brief) == ["M-H1"]
+
+
+def test_dispatch_lists_only_the_dispatched_repositorys_tickets_and_prints_unreadable_targets(tmp_path):
+    harness = tmp_path / "harness"
+    (harness / "roadmaps").mkdir(parents=True)
+    (harness / "roadmaps" / "r-2026-11-01.md").write_text(
+        ticket("N-H1 — ours", "scripts/shared.py", repo="acme/app")
+        + ticket("N-H2 — theirs", "scripts/shared.py", repo="acme/other")
+        + ticket("N-H3 — no repo", "scripts/shared.py", repo=None))
+    done = run_dispatch(tmp_path, dispatch_fixture(tmp_path), "Collision group: scripts/shared.py\n", harness)
+    assert done.returncode == 0, done.stderr
+    brief = (tmp_path / "scr").resolve() / "handback" / "L5-r1" / "brief-r1.md"
+    text = brief.read_text()
+    assert listed_ids(text) == ["N-H1"]
+    assert "unparsed: r-2026-11-01.md:7" in text.splitlines()
+
+
+def test_dispatch_from_a_clone_with_no_origin_refuses_before_render(tmp_path):
+    harness = tmp_path / "harness"
+    (harness / "roadmaps").mkdir(parents=True)
+    (harness / "roadmaps" / "r-2026-11-01.md").write_text(ticket("N-H1 — ours", "scripts/shared.py"))
+    done = run_dispatch(tmp_path, dispatch_fixture(tmp_path), "Collision group: scripts/shared.py\n",
+                        harness, origin=None)
+    assert done.returncode == 2, "dispatched without an origin"
+    assert "roll_dispatch_visibility_unknown" in done.stderr
+    assert "AGENT_BRIEF=" not in done.stdout
+
+
+def test_dispatch_without_a_harness_root_warns_and_still_dispatches(tmp_path):
+    done = run_dispatch(tmp_path, dispatch_fixture(tmp_path),
+                        "Collision group: scripts/roll-dispatch.sh\n", None)
+    assert done.returncode == 0, done.stderr
+    assert "no harness root set" in done.stderr
+    assert any(line.startswith("AGENT_BRIEF=") for line in done.stdout.splitlines())
+    brief = (tmp_path / "scr").resolve() / "handback" / "L5-r1" / "brief-r1.md"
+    assert brief.read_text() == "BRIEF\n"
+
+
+def test_dispatch_still_dispatches_when_the_helper_itself_fails(tmp_path):
+    tree = dispatch_fixture(tmp_path)
+    # The helper fails when it runs; it still loads, since the design-tier gate
+    # reads its collision-group grammar (an unloadable helper refuses the
+    # dispatch by name: test_row_phase_scripts.py).
+    (tree / "hardening_debt.py").write_text(
+        HELPER.read_text().replace("    sys.exit(main())\n", "    raise SystemExit(3)\n"))
+    done = run_dispatch(tmp_path, tree, "Collision group: scripts/a.py\n", None)
+    assert done.returncode == 0, done.stderr
+    assert "hardening in scope not written" in done.stderr
+    assert any(line.startswith("AGENT_BRIEF=") for line in done.stdout.splitlines())
+
+
+# --- waste-audit.py ---------------------------------------------------------------
+
+
+def week(tmp_path: Path, directory: Path | None, as_of: str):
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    argv = [sys.executable, str(SCRIPTS / "waste-audit.py"), "--scope", "week", "--since", "2026-10-26",
+            "--root", str(tmp_path / "no-stores"), "--as-of", as_of,
+            "--known-flakes", str(tmp_path / "absent-flakes.tsv"),
+            "--exceptions", str(tmp_path / "exceptions.tsv"),
+            "--fallback-log", str(tmp_path / "absent-fallback.jsonl"),
+            "--refusal-log", str(tmp_path / "absent-refusals.jsonl")]
+    if directory is not None:
+        argv += ["--roadmaps", str(directory)]
+    env = clean_env(HOME=str(home))
+    env.pop("LEDGER_DB", None)
+    return subprocess.run(argv, capture_output=True, text=True, env=env, cwd=tmp_path, check=False)
+
+
+def test_week_report_prints_the_h_debt_line_and_flags_seven_days(tmp_path):
+    directory = roadmap_dir(tmp_path, {"a-2026-10-26.md": open_tickets(2)})
+    done = week(tmp_path, directory, "2026-11-02")
+    assert done.returncode == 0, done.stderr
+    lines = done.stdout.splitlines()
+    assert "H-debt: open 2, oldest 7 days, by file a-2026-10-26.md=2" in lines
+    assert "H-debt ALARM: oldest 7 days >= 7" in lines
+
+
+def test_week_report_does_not_flag_a_young_small_debt(tmp_path):
+    directory = roadmap_dir(tmp_path, {"a-2026-10-27.md": open_tickets(2)})
+    done = week(tmp_path, directory, "2026-11-02")
+    assert "H-debt: open 2, oldest 6 days, by file a-2026-10-27.md=2" in done.stdout.splitlines()
+    assert "ALARM" not in done.stdout

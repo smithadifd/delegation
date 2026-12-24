@@ -15,24 +15,28 @@ byte for byte, and no package blob or mode differs between S and COMMIT.
 
 TAG is the last checked release. Its own lists say which files are the package:
 the paths, modes, executable lists and the core, review-gate and job-host pins
-must equal TAG's. A package file that one of those three pins names at TAG must
-not change here, whatever any other list says. Any other changed package file
-must be a lanes or loop-seats member at TAG, or be named by the ownership list
-of COMMIT (of HEAD for refresh). check also refuses any other file added or
-changed since TAG unless it is a regular file that the same list names.
+must equal TAG's. A file that one of those three pins names at TAG must not be
+added, changed or removed here, in the package or not, whatever any other list
+says. Any other changed package file must be a lanes or loop-seats member at
+TAG, or be named by the ownership list of COMMIT (of HEAD for refresh). check
+also refuses any other file added or changed since TAG unless it is a regular
+file that the same list names.
 
 Everything is read from committed objects, never the working tree or the index.
 Nothing is fetched: fetch origin first. An origin/main that is behind can only
-refuse. refresh does not look at files outside the package.
+refuse. Outside the package, refresh looks only at files that a pin names.
 
 Exit 0 means done or verified, 1 means findings (one `kind detail` line each),
 and 2 means refused or unverifiable. refresh writes nothing unless it exits 0,
-or a write fails; run it again then, since each run replaces both files.
+or a write fails; run it again then, since each run replaces both files. It
+refuses before either write when one of the two is a link or no regular file.
 """
 import argparse
 import importlib.util
+import os
 from pathlib import Path
 import re
+import stat
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -158,6 +162,7 @@ def _scope(root, tag, commit, tree):
                 findings.append(('pinned', path))
             elif path not in members and path not in owned:
                 findings.append(('not-owned', path))
+    findings.extend(('pinned', path) for path in pinned - package if before.get(path) != tree.get(path))
     return package, findings
 
 
@@ -170,6 +175,30 @@ def _unowned(root, tag, commit, tree, package):
             and (path not in owned or entry[0] not in (core.REG, core.EXE))]
 
 
+def _writable(root, names):
+    """Refuse unless each name is a regular file or absent.
+
+    Every name is a file at the top of the repository, so no folder inside it can be a link on the way.
+    """
+    bad = []
+    for name in names:
+        try:
+            mode = os.lstat(root / name).st_mode
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(mode):
+            bad.append(name)
+    if bad:
+        _refuse('destination_not_regular', ' '.join(bad))
+
+
+def _write(path, data):
+    # A link that appears after _writable looked makes the open fail; its target is not touched.
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o666)
+    with open(descriptor, 'wb') as stream:
+        stream.write(data)
+
+
 def refresh(root, previous):
     tag = _previous(root, previous)
     head = core._git(root, 'rev-parse', '--verify', 'HEAD^{commit}').decode().strip()
@@ -178,8 +207,9 @@ def refresh(root, previous):
     findings.extend(_ancestor(root, (previous, tag), ('HEAD', head)))
     if not findings:
         core._objects(root, {tree[p][1] for p in package})
-        (root / core.PKG).write_bytes(_records(head, tree, package))
-        (root / SOURCE).write_bytes(f'repo {REPO}\nsha {head}\n'.encode())
+        _writable(root, (core.PKG, SOURCE))
+        _write(root / core.PKG, _records(head, tree, package))
+        _write(root / SOURCE, f'repo {REPO}\nsha {head}\n'.encode())
     return findings, f'recorded source {head}'
 
 

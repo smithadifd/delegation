@@ -184,6 +184,41 @@ def test_refresh_reads_only_committed_objects(hub):
     assert [(hub / name).read_bytes() for name in (PKG, PIN)] == first
 
 
+@pytest.mark.parametrize('kind', ['link', 'dangling', 'link-to-folder', 'folder'])
+@pytest.mark.parametrize('name, other', [(PIN, PKG), (PKG, PIN)], ids=['pin', 'manifest'])
+def test_refresh_refuses_a_destination_that_is_no_regular_file(released, name, other, kind):
+    # Both destinations are at the top of the repository, so neither has a folder that could be a link.
+    outside = released.parent / 'outside'
+    outside.mkdir()
+    write(outside, 'kept.txt', 'kept\n')
+    (released / name).unlink()
+    if kind == 'folder':
+        (released / name).mkdir()
+    else:
+        target = {'link': 'kept.txt', 'dangling': 'absent.txt', 'link-to-folder': '.'}[kind]
+        (released / name).symlink_to(outside / target)
+    if name == PIN:
+        commit(released, 'the branch controls the source file')
+    else:
+        # A committed manifest link is refused as control_missing, so this one is only in the working tree.
+        commit_empty(released)
+    before = (released / other).read_bytes()
+    code, out, err = release_source(released, 'refresh')
+    assert (code, out, err) == (2, '', f'destination_not_regular: {name}\n')
+    assert (released / other).read_bytes() == before
+    assert {p.name: p.read_text() for p in outside.iterdir()} == {'kept.txt': 'kept\n'}
+
+
+def test_a_write_does_not_follow_a_link_that_appears_after_the_check(released):
+    write(released.parent, 'kept.txt', 'kept\n')
+    (released / PIN).unlink()
+    (released / PIN).symlink_to(released.parent / 'kept.txt')
+    call = f"import pathlib, runpy; runpy.run_path({SCRIPTS[1]!r})['_write'](pathlib.Path({PIN!r}), b'new')"
+    code, _, err = run(released, '-B', '-c', call)
+    assert (released.parent / 'kept.txt').read_text() == 'kept\n'
+    assert code == 1 and err.splitlines()[-1].startswith('OSError: ')
+
+
 def test_an_edit_needs_a_refresh_to_pass_the_ownership_check(hub):
     edit(hub)
     assert findings(run(hub, 'scripts/check-lanes-core.py')) == ['package lanes/b.txt', 'package seats/c.py']
@@ -431,6 +466,29 @@ def test_a_pinned_file_is_refused_even_when_it_is_a_member(hub):
     git(hub, 'tag', 'v0.2.0')
     edit(hub, 'lanes/b.txt')
     assert findings(release_source(hub, 'refresh', previous='v0.2.0')) == ['pinned lanes/b.txt']
+
+
+@pytest.mark.parametrize('kind', ['added', 'changed', 'removed'])
+def test_a_pinned_file_outside_the_package_is_refused(hub, kind):
+    path = 'job-host/host.sh'
+    assert path not in FILES and path in (hub / HOST_PIN).read_text()
+    # The ownership list names it throughout, so only the pin refuses.
+    own(hub, path)
+    if kind != 'added':
+        write(hub, path, 'first\n')
+    commit(hub, 'before')
+    git(hub, 'tag', 'v0.2.0')
+    if kind == 'removed':
+        (hub / path).unlink()
+    else:
+        write(hub, path, 'second\n')
+    head = commit(hub, kind)
+    before = (hub / PKG).read_bytes()
+    assert findings(release_source(hub, 'refresh', previous='v0.2.0')) == [f'pinned {path}']
+    assert (hub / PKG).read_bytes() == before and not (hub / PIN).exists()
+    record_by_hand(hub, head)
+    commit(hub, 'records by hand')
+    assert findings(release_source(clone(hub), 'check', previous='v0.2.0')) == [f'pinned {path}']
 
 
 def test_an_owned_file_that_is_no_member_passes(hub):

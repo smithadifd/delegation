@@ -3,7 +3,7 @@
 ## Initial extraction
 
 - Extracted the package that `lanes.manifest` lists from source commit
-  `94047ecaf6299ed6a3718cf0f8ae2e320fe9f893`.
+  `2a2205e4c4a84c2ac1116cc008c0a373125abd06`.
 - Added core ownership, checked by `scripts/check-lanes-core.py`; an
   offline folder installer, `install.sh`, that does not pass its own check of
   the installed folder yet; and a hosted Linux and macOS test workflow,

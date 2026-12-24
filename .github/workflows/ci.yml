@@ -110,8 +110,8 @@ jobs:
         # The file left out on Linux needs a file system that folds case; the macOS leg runs it.
         # scripts/tests/test_review_records.py is here for the helpers other suites
         # import; its own cases' home: the toolkit until the review runner moves.
-        # loop-seats.yml runs test_roll_land_post_ready.py on both systems and, on
-        # Linux, test_merge_pr.py, so they are left out here. Each system has its own
+        # loop-seats.yml runs test_roll_land_post_ready.py and test_merge_pr.py on both
+        # systems; the first is left out here, the second on Linux. Each system has its own
         # floor. Two workers, not one per core: many cases start processes of their own.
         run: bash scripts/ci/min-tests.sh --pytest $([ "$RUNNER_OS" = Linux ] && echo 6804 || echo 9428) -- python3 -m pytest -q -p no:cacheprovider scripts/tests --ignore=scripts/tests/test_lane_launch_work_kind.py --ignore=scripts/tests/test_review_records.py --ignore=scripts/tests/test_roll_land_post_ready.py $([ "$RUNNER_OS" = Linux ] && echo --ignore=scripts/tests/test_merge_pr.py --ignore=scripts/tests/test_receipt_store_aliases_macos.py) -n 2 --junitxml="$RUNNER_TEMP/evidence/scripts-tests-01.xml"
       - name: Evidence identity and disclosure check

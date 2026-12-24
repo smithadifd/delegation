@@ -18,10 +18,16 @@ env:
   PIN_XDIST: pytest-xdist==3.9.0
 
 jobs:
+  # On both systems. No case of either file is skipped on one system only, so each
+  # step has one floor for both.
   loop-merge:
     if: ${{ !github.event.repository.private }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -32,8 +38,8 @@ jobs:
       - name: Test dependencies
         run: |
           python3 -m pip install "$PIN_PYTEST" "$PIN_TIMEOUT" pyyaml
-          sudo apt-get update
-          sudo apt-get install -y zsh dash jq coreutils
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update; sudo apt-get install -y zsh dash jq coreutils; fi
+          if [ "$RUNNER_OS" = macOS ]; then brew install coreutils jq; fi
       # Count the full file on its own so other suites cannot satisfy its floor.
       - name: Merge PR
         run: bash scripts/ci/run-suite.sh --min-tests 2620 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-merge-01.xml" scripts/tests/test_merge_pr.py
@@ -103,9 +109,9 @@ jobs:
           path: ${{ runner.temp }}/evidence/
           if-no-files-found: error
 
-  # One process on each system, and the only job in either workflow that runs this
-  # file: its cases bound how long the landing script may take. The report keeps
-  # the name it had when loop-state ran this file.
+  # Loop suites that run on both systems, one process each. This is the only job in
+  # either workflow that runs the Post-READY file: its cases bound how long the
+  # landing script may take. Each report keeps the name it had in loop-state.
   loop-post-ready:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
@@ -131,6 +137,9 @@ jobs:
         # test_a_field_walk_no_stub_string_hides_or_forges_a_line needs it: it took
         # 626 seconds on macOS.
         run: bash scripts/ci/run-suite.sh --min-tests 698 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=900 --junitxml="$RUNNER_TEMP/evidence/loop-state-01.xml" scripts/tests/test_roll_land_post_ready.py
+      - name: Spawn ledger loop
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci/run-suite.sh --min-tests 2 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-19.xml" scripts/lanes/tests/test_spawn_ledger_loop.py
       - name: Evidence identity and disclosure check
         id: evidence
         if: ${{ !cancelled() }}
@@ -193,10 +202,15 @@ jobs:
           path: ${{ runner.temp }}/evidence/
           if-no-files-found: error
 
+  # On both systems; every suite here passed the same number of checks on each.
   loop-state:
     if: ${{ !github.event.repository.private }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -210,8 +224,8 @@ jobs:
       - name: Test dependencies
         run: |
           python3 -m pip install "$PIN_PYTEST" "$PIN_TIMEOUT" "$PIN_XDIST" pyyaml
-          sudo apt-get update
-          sudo apt-get install -y zsh dash jq coreutils
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update; sudo apt-get install -y zsh dash jq coreutils; fi
+          if [ "$RUNNER_OS" = macOS ]; then brew install coreutils jq; fi
           npm install --global @openai/codex
           codex sandbox --help
       - name: Adapter registry
@@ -230,7 +244,7 @@ jobs:
         run: bash scripts/ci/run-suite.sh --min-tests 13 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-06.xml" scripts/tests/test_cutover_loop.py scripts/tests/test_cutover_seats.py
       - name: Fast-forward push
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 101 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-07.xml" scripts/tests/test_ff_push.py
+        run: bash scripts/ci/run-suite.sh --min-tests 102 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-07.xml" scripts/tests/test_ff_push.py
       - name: Reviewed head
         if: ${{ !cancelled() }}
         run: bash scripts/ci/run-suite.sh --min-tests 99 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-state-08.xml" scripts/tests/test_reviewed_head.py
@@ -271,15 +285,6 @@ jobs:
           PY
           exit "$rc"
           EOF
-      - name: test-roll-post-fix.sh
-        if: ${{ !cancelled() }}
-        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-post-fix.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-roll-post-fix.sh
-      - name: test-roll-post-fix-reviewed-base.sh
-        if: ${{ !cancelled() }}
-        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-post-fix-reviewed-base.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-roll-post-fix-reviewed-base.sh
-      - name: test-roll-queue.sh
-        if: ${{ !cancelled() }}
-        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-queue.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-roll-queue.sh
       - name: test-roll-land.sh
         if: ${{ !cancelled() }}
         run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-land.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-roll-land.sh
@@ -290,7 +295,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash "$RUNNER_TEMP/rec.sh" test-mcp-json-rail.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash test-mcp-json-rail.sh
       - name: Model selection dispatchers
-        # Two workers here and in the seven steps below, not one per core: their
+        # Two workers here and in the six steps below, not one per core: their
         # cases start processes of their own.
         if: ${{ !cancelled() }}
         run: bash scripts/ci/run-suite.sh --min-tests 2 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-13.xml" scripts/tests/test_model_selection_dispatchers.py
@@ -302,16 +307,13 @@ jobs:
         run: bash scripts/ci/run-suite.sh --min-tests 229 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-15.xml" scripts/tests/test_train_reader.py
       - name: Ledger drift
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 12 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-16.xml" scripts/tests/test_ledger_drift.py
+        run: bash scripts/ci/run-suite.sh --min-tests 144 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-16.xml" scripts/tests/test_ledger_drift.py
       - name: Row item
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 743 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-17.xml" scripts/tests/test_row_item.py
+        run: bash scripts/ci/run-suite.sh --min-tests 839 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-17.xml" scripts/tests/test_row_item.py
       - name: Apply reviewed patch
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 15 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-18.xml" scripts/tests/test_apply_reviewed_patch.py
-      - name: Spawn ledger loop
-        if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 2 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-19.xml" scripts/lanes/tests/test_spawn_ledger_loop.py
+        run: bash scripts/ci/run-suite.sh --min-tests 263 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-18.xml" scripts/tests/test_apply_reviewed_patch.py
       - name: Review gate loader
         if: ${{ !cancelled() }}
         run: bash scripts/ci/run-suite.sh --min-tests 113 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 -n 2 --junitxml="$RUNNER_TEMP/evidence/loop-state-20.xml" scripts/tests/test_review_gate_loader.py
@@ -339,7 +341,7 @@ jobs:
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           # Space-separated scripts this job must have a record for.
-          SHELL_SCRIPTS: 'scripts/tests/test-roll-post-fix.sh scripts/tests/test-roll-post-fix-reviewed-base.sh scripts/tests/test-roll-queue.sh scripts/tests/test-roll-land.sh scripts/tests/test-worktree-census.sh test-mcp-json-rail.sh'
+          SHELL_SCRIPTS: 'scripts/tests/test-roll-land.sh scripts/tests/test-worktree-census.sh test-mcp-json-rail.sh'
         run: |
           python3 - <<'PY'
           import json, os, socket, subprocess, sys
@@ -395,7 +397,9 @@ jobs:
           path: ${{ runner.temp }}/evidence/
           if-no-files-found: error
 
-  loop-seats-skills:
+  # On Ubuntu only: these three suites fail on macOS. Each moves to loop-state,
+  # which has the same setup, once it passes there.
+  loop-roll:
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -411,9 +415,133 @@ jobs:
           node-version: '22'
       - name: Test dependencies
         run: |
+          python3 -m pip install "$PIN_PYTEST" "$PIN_TIMEOUT" "$PIN_XDIST" pyyaml
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update; sudo apt-get install -y zsh dash jq coreutils; fi
+          if [ "$RUNNER_OS" = macOS ]; then brew install coreutils jq; fi
+          npm install --global @openai/codex
+          codex sandbox --help
+      - name: Shell recorder
+        # Runs one shell suite and writes its report from that suite's own exit code.
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence"
+          cat > "$RUNNER_TEMP/rec.sh" <<'EOF'
+          script=$1
+          shift 2
+          rc=0
+          "$@" || rc=$?
+          python3 - "$script" "$rc" <<'PY'
+          import hashlib, os, sys
+          from xml.etree import ElementTree as E
+          script, rc = sys.argv[1], int(sys.argv[2])
+          top = E.Element('testsuites')
+          suite = E.SubElement(top, 'testsuite', name='shell')
+          case = E.SubElement(suite, 'testcase', classname=script, name='script')
+          case.set('sha256', hashlib.sha256(open(script, 'rb').read()).hexdigest())
+          if rc:
+              E.SubElement(case, 'failure')
+          name = 'shell-' + script.replace('/', '__') + '.xml'
+          E.ElementTree(top).write(os.path.join(os.environ['RUNNER_TEMP'], 'evidence', name))
+          PY
+          exit "$rc"
+          EOF
+      # it-b15cc1ecac8a: on macOS 80 checks passed and 4 failed, first "none override accepts the engine answer".
+      - name: test-roll-post-fix.sh
+        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-post-fix.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-roll-post-fix.sh
+      # it-b15cc1ecac8a, it-6d811065d4c9: on macOS 135 passed and 24 failed; scripts/roll-post-fix.sh itself stops with "unbound variable" on an empty array.
+      - name: test-roll-post-fix-reviewed-base.sh
+        if: ${{ !cancelled() }}
+        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-post-fix-reviewed-base.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-roll-post-fix-reviewed-base.sh
+      # it-b15cc1ecac8a: on macOS 881 passed and 10 failed, first "orphan: a process the gate leaves behind does not hold the worktree lock".
+      - name: test-roll-queue.sh
+        if: ${{ !cancelled() }}
+        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-queue.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-roll-queue.sh
+      - name: Evidence identity and disclosure check
+        id: evidence
+        if: ${{ !cancelled() }}
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Space-separated scripts this job must have a record for.
+          SHELL_SCRIPTS: 'scripts/tests/test-roll-post-fix.sh scripts/tests/test-roll-post-fix-reviewed-base.sh scripts/tests/test-roll-queue.sh'
+        run: |
+          python3 - <<'PY'
+          import json, os, socket, subprocess, sys
+          from pathlib import Path
+          from xml.etree import ElementTree as E
+          e = os.environ
+          out = Path(e['RUNNER_TEMP'], 'evidence')
+          out.mkdir(parents=True, exist_ok=True)
+          missing = [s for s in e['SHELL_SCRIPTS'].split()
+                     if not (out / ('shell-' + s.replace('/', '__') + '.xml')).is_file()]
+          if missing:
+              sys.exit('no record for: ' + ' '.join(missing))
+          sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          (out / 'identity.json').write_text(json.dumps({
+              'repository': e['GITHUB_REPOSITORY'], 'sha': sha, 'head_sha': e['HEAD_SHA'],
+              'run_id': e['GITHUB_RUN_ID'], 'run_attempt': e['GITHUB_RUN_ATTEMPT'],
+              'job': e['GITHUB_JOB'], 'os': e['RUNNER_OS']}) + '\n')
+          # Drop message text; the element, and pytest's skip or xfail type, keep the outcome.
+          # A pytest.skip also keeps its reason, with the workspace path and then HOME
+          # replaced. An empty value would match between all characters and break up a
+          # path the check below looks for, so without both values the reason goes too.
+          workspace, home = e['GITHUB_WORKSPACE'], e['HOME']
+          for report in out.glob('*.xml'):
+              tree = E.parse(report)
+              for node in tree.iter():
+                  if node.tag == 'testsuite':
+                      node.attrib.pop('hostname', None)
+                      node.attrib.pop('timestamp', None)
+                  if node.tag in ('failure', 'error', 'skipped'):
+                      kind, reason = node.get('type'), node.get('message')
+                      node.attrib.clear()
+                      node.text = None
+                      if kind in ('pytest.skip', 'pytest.xfail'):
+                          node.set('type', kind)
+                      if node.tag == 'skipped' and kind == 'pytest.skip' and reason and workspace and home:
+                          node.set('message', reason.replace(workspace, '$WORKSPACE').replace(home, '$HOME'))
+              for parent in list(tree.iter()):
+                  for child in list(parent):
+                      if child.tag in ('system-out', 'system-err', 'properties'):
+                          parent.remove(child)
+              tree.write(report)
+          private = [v for v in (socket.gethostname(), e['HOME'], e['GITHUB_WORKSPACE']) if v]
+          for path in out.iterdir():
+              text = path.read_text(errors='replace')
+              if any(v in text for v in private):
+                  sys.exit('runner host name or path in ' + path.name)
+          PY
+      - name: Upload evidence
+        if: ${{ !cancelled() && steps.evidence.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: evidence-${{ github.job }}-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: error
+
+  # On both systems; every suite here passed the same number of checks on each.
+  loop-seats-skills:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Test dependencies
+        run: |
           python3 -m pip install "$PIN_PYTEST" "$PIN_TIMEOUT" pyyaml
-          sudo apt-get update
-          sudo apt-get install -y zsh dash jq coreutils
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update; sudo apt-get install -y zsh dash jq coreutils; fi
+          if [ "$RUNNER_OS" = macOS ]; then brew install coreutils jq; fi
           npm install --global @openai/codex
           codex sandbox --help
       - name: Seat continuation, elicitation, records and election identity
@@ -619,9 +747,6 @@ jobs:
           skills/session-handoff/tests/test_sot_section_reads.py
           skills/session-handoff/tests/test_trust_standards_resolution.py
           skills/session-handoff/tests/test_waste_block.py
-      - name: Recall index
-        if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 193 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-09.xml" skills/_lib/recall/tests
       - name: Evidence identity and disclosure check
         id: evidence
         if: ${{ !cancelled() }}
@@ -684,11 +809,151 @@ jobs:
           path: ${{ runner.temp }}/evidence/
           if-no-files-found: error
 
+  # On both systems, with the setup these suites passed with on each.
+  seats-shared:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Test dependencies
+        run: |
+          python3 -m pip install "$PIN_PYTEST" "$PIN_TIMEOUT" pyyaml
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update; sudo apt-get install -y zsh dash jq coreutils; fi
+          if [ "$RUNNER_OS" = macOS ]; then brew install coreutils jq; fi
+          npm install --global @openai/codex
+          codex sandbox --help
+      - name: Allow user namespaces for the sandbox binary only
+        # The hosted ubuntu-24.04 image denies unprivileged user namespaces
+        # through AppArmor, so the sandbox CLI's own bwrap cannot start and the
+        # confined checks cannot run. Grant them to that one binary: no sysctl
+        # change, no profile for any other program. macOS needs no such step.
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          found=$(find "$(npm root --global)/@openai/codex" -type f -name bwrap)
+          test "$(printf '%s\n' "$found" | grep -c .)" = 1
+          bwrap_bin=$(readlink -f "$found")
+          test -x "$bwrap_bin"
+          # AppArmor reads a path as a pattern, so refuse any character that could broaden it.
+          test -z "$(printf '%s' "$bwrap_bin" | LC_ALL=C tr -d 'A-Za-z0-9/._@+-')"
+          printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile lanes-ci-bwrap %s flags=(unconfined) {\n  userns,\n}\n' "$bwrap_bin" | sudo tee /etc/apparmor.d/lanes-ci-bwrap > /dev/null
+          sudo apparmor_parser -r /etc/apparmor.d/lanes-ci-bwrap
+      - name: Shell recorder
+        # Runs one shell suite and writes its report from that suite's own exit code.
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence"
+          cat > "$RUNNER_TEMP/rec.sh" <<'EOF'
+          script=$1
+          shift 2
+          rc=0
+          "$@" || rc=$?
+          python3 - "$script" "$rc" <<'PY'
+          import hashlib, os, sys
+          from xml.etree import ElementTree as E
+          script, rc = sys.argv[1], int(sys.argv[2])
+          top = E.Element('testsuites')
+          suite = E.SubElement(top, 'testsuite', name='shell')
+          case = E.SubElement(suite, 'testcase', classname=script, name='script')
+          case.set('sha256', hashlib.sha256(open(script, 'rb').read()).hexdigest())
+          if rc:
+              E.SubElement(case, 'failure')
+          name = 'shell-' + script.replace('/', '__') + '.xml'
+          E.ElementTree(top).write(os.path.join(os.environ['RUNNER_TEMP'], 'evidence', name))
+          PY
+          exit "$rc"
+          EOF
+      - name: Roll queue git directory envelope
+        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-queue-gitdir-envelope.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-roll-queue-gitdir-envelope.sh
+      - name: test-watcher-process-matches.sh
+        if: ${{ !cancelled() }}
+        run: bash "$RUNNER_TEMP/rec.sh" test-watcher-process-matches.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash test-watcher-process-matches.sh
+      - name: test-quote-word.sh
+        if: ${{ !cancelled() }}
+        run: bash "$RUNNER_TEMP/rec.sh" test-quote-word.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash test-quote-word.sh
+      - name: Recall index
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci/run-suite.sh --min-tests 193 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/seats-shared-01.xml" skills/_lib/recall/tests
+      - name: Evidence identity and disclosure check
+        id: evidence
+        if: ${{ !cancelled() }}
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Space-separated scripts this job must have a record for.
+          SHELL_SCRIPTS: 'scripts/tests/test-roll-queue-gitdir-envelope.sh test-watcher-process-matches.sh test-quote-word.sh'
+        run: |
+          python3 - <<'PY'
+          import json, os, socket, subprocess, sys
+          from pathlib import Path
+          from xml.etree import ElementTree as E
+          e = os.environ
+          out = Path(e['RUNNER_TEMP'], 'evidence')
+          out.mkdir(parents=True, exist_ok=True)
+          missing = [s for s in e['SHELL_SCRIPTS'].split()
+                     if not (out / ('shell-' + s.replace('/', '__') + '.xml')).is_file()]
+          if missing:
+              sys.exit('no record for: ' + ' '.join(missing))
+          sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          (out / 'identity.json').write_text(json.dumps({
+              'repository': e['GITHUB_REPOSITORY'], 'sha': sha, 'head_sha': e['HEAD_SHA'],
+              'run_id': e['GITHUB_RUN_ID'], 'run_attempt': e['GITHUB_RUN_ATTEMPT'],
+              'job': e['GITHUB_JOB'], 'os': e['RUNNER_OS']}) + '\n')
+          # Drop message text; the element, and pytest's skip or xfail type, keep the outcome.
+          # A pytest.skip also keeps its reason, with the workspace path and then HOME
+          # replaced. An empty value would match between all characters and break up a
+          # path the check below looks for, so without both values the reason goes too.
+          workspace, home = e['GITHUB_WORKSPACE'], e['HOME']
+          for report in out.glob('*.xml'):
+              tree = E.parse(report)
+              for node in tree.iter():
+                  if node.tag == 'testsuite':
+                      node.attrib.pop('hostname', None)
+                      node.attrib.pop('timestamp', None)
+                  if node.tag in ('failure', 'error', 'skipped'):
+                      kind, reason = node.get('type'), node.get('message')
+                      node.attrib.clear()
+                      node.text = None
+                      if kind in ('pytest.skip', 'pytest.xfail'):
+                          node.set('type', kind)
+                      if node.tag == 'skipped' and kind == 'pytest.skip' and reason and workspace and home:
+                          node.set('message', reason.replace(workspace, '$WORKSPACE').replace(home, '$HOME'))
+              for parent in list(tree.iter()):
+                  for child in list(parent):
+                      if child.tag in ('system-out', 'system-err', 'properties'):
+                          parent.remove(child)
+              tree.write(report)
+          private = [v for v in (socket.gethostname(), e['HOME'], e['GITHUB_WORKSPACE']) if v]
+          for path in out.iterdir():
+              text = path.read_text(errors='replace')
+              if any(v in text for v in private):
+                  sys.exit('runner host name or path in ' + path.name)
+          PY
+      - name: Upload evidence
+        if: ${{ !cancelled() && steps.evidence.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: evidence-${{ github.job }}-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: error
+
   seats-nested:
     if: ${{ !github.event.repository.private }}
+    # it-b8e6168b489c: on Ubuntu the nested run has no git identity and the output two launch-rows checks compare differs.
     runs-on: macos-15
-    # The nested pass runs the launch-seat children once and their own lines run
-    # them again; launch-rows-cases.sh alone takes about nine minutes.
+    # The nested pass runs launch-rows-cases.sh once and its own line runs it
+    # again; alone it takes about nine minutes.
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -731,32 +996,20 @@ jobs:
           PY
           exit "$rc"
           EOF
-      - name: Roll queue git directory envelope (Seatbelt)
-        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-queue-gitdir-envelope.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-roll-queue-gitdir-envelope.sh
       - name: Run launch-seat nested-probe pass
-        if: ${{ !cancelled() }}
         run: bash "$RUNNER_TEMP/rec.sh" test-launch-seat.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash test-launch-seat.sh --nested-probe-only
       # The nested pass keeps the full suite's output in a scratch file and shows
-      # only its own assertions, so nothing it prints proves these three ran.
-      - name: test-watcher-process-matches.sh
-        if: ${{ !cancelled() }}
-        run: bash "$RUNNER_TEMP/rec.sh" test-watcher-process-matches.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash test-watcher-process-matches.sh
-      - name: test-quote-word.sh
-        if: ${{ !cancelled() }}
-        run: bash "$RUNNER_TEMP/rec.sh" test-quote-word.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash test-quote-word.sh
+      # only its own assertions, so nothing it prints proves this suite ran.
       - name: launch-rows-cases.sh
         if: ${{ !cancelled() }}
         run: bash "$RUNNER_TEMP/rec.sh" skills/launch-seat/tests/launch-rows-cases.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash skills/launch-seat/tests/launch-rows-cases.sh
-      - name: Recall index
-        if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 193 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/seats-nested-01.xml" skills/_lib/recall/tests
       - name: Evidence identity and disclosure check
         id: evidence
         if: ${{ !cancelled() }}
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           # Space-separated scripts this job must have a record for.
-          SHELL_SCRIPTS: 'scripts/tests/test-roll-queue-gitdir-envelope.sh test-launch-seat.sh test-watcher-process-matches.sh test-quote-word.sh skills/launch-seat/tests/launch-rows-cases.sh'
+          SHELL_SCRIPTS: 'test-launch-seat.sh skills/launch-seat/tests/launch-rows-cases.sh'
         run: |
           python3 - <<'PY'
           import json, os, socket, subprocess, sys

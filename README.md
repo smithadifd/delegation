@@ -275,9 +275,15 @@ The export carries four GitHub Actions workflows.
   the loop and seats suites that `.github/workflows/loop-seats.yml` does not
   name, and saves an evidence artifact as described below.
 - `.github/workflows/loop-seats.yml` (`Loop and seats`) runs on the same pull
-  request events and on pushes to `main`. Its five jobs run the loop and seats
-  suites: three on Ubuntu 24.04, one on macOS 15 and `loop-post-ready` on both.
-  They are all skipped while the repository is private. It reads no repository
+  request events and on pushes to `main`. Its seven jobs run the loop and seats
+  suites: `loop-roll` on Ubuntu 24.04, `seats-nested` on macOS 15, and the
+  other five on both, so six jobs run on each system. The three suites of
+  `loop-roll`, `scripts/tests/test-roll-post-fix.sh`,
+  `scripts/tests/test-roll-post-fix-reviewed-base.sh` and
+  `scripts/tests/test-roll-queue.sh`, run on Ubuntu only, and
+  `scripts/roll-post-fix.sh` does not run on macOS's own bash yet (tickets
+  `it-6d811065d4c9` for the script, `it-b15cc1ecac8a` for the suites). The jobs
+  are all skipped while the repository is private. It reads no repository
   secret.
 - `.github/workflows/no-person.yml` (`No person`) runs on the same pull request
   events and on pushes to `main`, while the repository is private too. It runs
@@ -297,6 +303,23 @@ The export carries four GitHub Actions workflows.
 
 The last two run on the `ubuntu-latest` runner, or on the runner the
 repository variable `CORE_CI_RUNNER` names.
+
+Some test files run twice on each system, once in each of the first two
+workflows: a `Tests` job runs a whole folder on both systems, and a
+`Loop and seats` job, also on both, runs chosen files from it again, each step
+with its own minimum. They are exactly the files under the folder in each row
+below that a pytest command of that row's `Loop and seats` job names: 98 on
+Ubuntu and 99 on macOS. The one that differs is
+`scripts/tests/test_merge_pr.py`, which `scripts-tests` leaves out on Ubuntu.
+Ticket `it-f86f3582da25` tracks these second runs.
+
+| Folder | `Tests` job | `Loop and seats` job | Files on Ubuntu | Files on macOS |
+|---|---|---|---|---|
+| `skills/_lib/tests/` | `lib-tests` | `loop-seats-skills` | 30 | 30 |
+| `skills/orchestrate/tests/` | `orchestrate-tests` | `loop-seats-skills` | 47 | 47 |
+| `scripts/tests/` | `scripts-tests` | `loop-state` | 19 | 19 |
+| `scripts/tests/` | `scripts-tests` | `loop-merge` | 1 | 2 |
+| `scripts/lanes/tests/` | `lanes-tests` | `loop-post-ready` | 1 | 1 |
 
 Each `Loop and seats` job and each `scripts-tests` job uploads one evidence
 artifact, named for its job, operating system, run and attempt. It holds a

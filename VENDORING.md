@@ -72,6 +72,7 @@ and claude-toolkit takes it from that tag. `scripts/release-source.py` rebuilds
 the records from committed objects and refuses a release whose records, recorded
 commit and package bytes disagree. TAG below is the last release that passed
 `check`. It cannot be v0.1.0, which has no review-gate or job-host pin.
+The first previous release is v0.2.0.
 
 1. In the pull request, commit the edit, then rebuild the records from that
    commit and commit them too:
@@ -116,3 +117,5 @@ Both commands refuse, naming each path:
 The `adapters` and `jobs` files in the package, as the `parts` map in
 `layers.json` names them, are still edited in claude-toolkit, and both reviews of
 a release check its diff for them because neither command refuses them.
+Every release change gets two independent reviews, by two different AI model
+families, neither of which wrote the change.

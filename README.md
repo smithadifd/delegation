@@ -58,7 +58,9 @@ make sense.
   that change in another repository instead. The `adapters` and `jobs` files
   in the package, as the `parts` map in `layers.json` names them, are still
   edited in claude-toolkit, and both reviews of a release check its diff for
-  them because no command here refuses them. claude-toolkit is not published,
+  them because no command here refuses them. Every release change gets two
+  independent reviews, by two different AI model families, neither of which
+  wrote the change. claude-toolkit is not published,
   and no step in this README needs a checkout of it.
 - **[harness-core](https://github.com/smithadifd/harness-core)** is the
   public default tier of the harness. Here the harness is the working setup

@@ -2,7 +2,9 @@
 # The review dispatcher stays whole in the toolkit until M3.
 # Each suite has its own step, and every step after a job's first suite runs
 # even when an earlier one failed, so one run shows every fault. A failed step
-# still fails its job.
+# still fails its job. Each suite step states the count its run must reach:
+# run-suite.sh --min-tests for pytest, min-tests.sh --shell for a shell suite,
+# which must print its completion line too.
 name: Loop and seats
 "on":
   push:
@@ -268,6 +270,11 @@ jobs:
           cat > "$RUNNER_TEMP/rec.sh" <<'EOF'
           script=$1
           shift 2
+          # A suite that checks its own run line has its floor in SUITE_FLOOR instead.
+          # That run line's --marker has already required the suite's completion line.
+          if [ -n "${SUITE_FLOOR+set}" ]; then
+            set -- bash scripts/ci/min-tests.sh --shell "$SUITE_FLOOR" -- bash -c '"$@" && echo "ALL TESTS PASSED"' _ "$@"
+          fi
           rc=0
           "$@" || rc=$?
           python3 - "$script" "$rc" <<'PY'
@@ -287,13 +294,13 @@ jobs:
           EOF
       - name: test-roll-land.sh
         if: ${{ !cancelled() }}
-        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-land.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-roll-land.sh
+        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-land.sh -- bash scripts/ci/min-tests.sh --shell 367 -- bash scripts/tests/test-roll-land.sh
       - name: test-worktree-census.sh
         if: ${{ !cancelled() }}
-        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-worktree-census.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-worktree-census.sh
+        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-worktree-census.sh -- bash scripts/ci/min-tests.sh --shell 160 -- bash scripts/tests/test-worktree-census.sh
       - name: test-mcp-json-rail.sh
         if: ${{ !cancelled() }}
-        run: bash "$RUNNER_TEMP/rec.sh" test-mcp-json-rail.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash test-mcp-json-rail.sh
+        run: bash "$RUNNER_TEMP/rec.sh" test-mcp-json-rail.sh -- bash scripts/ci/min-tests.sh --shell 9 -- bash test-mcp-json-rail.sh
       - name: Model selection dispatchers
         # Two workers here and in the six steps below, not one per core: their
         # cases start processes of their own.
@@ -397,8 +404,8 @@ jobs:
           path: ${{ runner.temp }}/evidence/
           if-no-files-found: error
 
-  # On Ubuntu only: these three suites fail on macOS. Each moves to loop-state,
-  # which has the same setup, once it passes there.
+  # On Ubuntu only: these three suites fail on macOS (https://github.com/smithadifd/delegation/issues/8).
+  # Each moves to loop-state, which has the same setup, once it passes there.
   loop-roll:
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
@@ -428,6 +435,11 @@ jobs:
           cat > "$RUNNER_TEMP/rec.sh" <<'EOF'
           script=$1
           shift 2
+          # A suite that checks its own run line has its floor in SUITE_FLOOR instead.
+          # That run line's --marker has already required the suite's completion line.
+          if [ -n "${SUITE_FLOOR+set}" ]; then
+            set -- bash scripts/ci/min-tests.sh --shell "$SUITE_FLOOR" -- bash -c '"$@" && echo "ALL TESTS PASSED"' _ "$@"
+          fi
           rc=0
           "$@" || rc=$?
           python3 - "$script" "$rc" <<'PY'
@@ -445,17 +457,17 @@ jobs:
           PY
           exit "$rc"
           EOF
-      # it-b15cc1ecac8a: on macOS 80 checks passed and 4 failed, first "none override accepts the engine answer".
+      # it-b15cc1ecac8a, https://github.com/smithadifd/delegation/issues/8: on macOS 80 checks passed and 4 failed.
       - name: test-roll-post-fix.sh
-        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-post-fix.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-roll-post-fix.sh
-      # it-b15cc1ecac8a, it-6d811065d4c9: on macOS 135 passed and 24 failed; scripts/roll-post-fix.sh itself stops with "unbound variable" on an empty array.
+        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-post-fix.sh -- bash scripts/ci/min-tests.sh --shell 207 -- bash scripts/tests/test-roll-post-fix.sh
+      # it-b15cc1ecac8a, it-6d811065d4c9, https://github.com/smithadifd/delegation/issues/8: on macOS 135 passed and 24 failed; scripts/roll-post-fix.sh itself stops with "unbound variable" on an empty array.
       - name: test-roll-post-fix-reviewed-base.sh
         if: ${{ !cancelled() }}
-        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-post-fix-reviewed-base.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-roll-post-fix-reviewed-base.sh
-      # it-b15cc1ecac8a: on macOS 881 passed and 10 failed, first "orphan: a process the gate leaves behind does not hold the worktree lock".
+        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-post-fix-reviewed-base.sh -- bash scripts/ci/min-tests.sh --shell 159 -- bash scripts/tests/test-roll-post-fix-reviewed-base.sh
+      # it-b15cc1ecac8a, https://github.com/smithadifd/delegation/issues/8: on macOS 881 passed and 10 failed.
       - name: test-roll-queue.sh
         if: ${{ !cancelled() }}
-        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-queue.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-roll-queue.sh
+        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-queue.sh -- bash scripts/ci/min-tests.sh --shell 886 -- bash scripts/tests/test-roll-queue.sh
       - name: Evidence identity and disclosure check
         id: evidence
         if: ${{ !cancelled() }}
@@ -557,6 +569,11 @@ jobs:
           cat > "$RUNNER_TEMP/rec.sh" <<'EOF'
           script=$1
           shift 2
+          # A suite that checks its own run line has its floor in SUITE_FLOOR instead.
+          # That run line's --marker has already required the suite's completion line.
+          if [ -n "${SUITE_FLOOR+set}" ]; then
+            set -- bash scripts/ci/min-tests.sh --shell "$SUITE_FLOOR" -- bash -c '"$@" && echo "ALL TESTS PASSED"' _ "$@"
+          fi
           rc=0
           "$@" || rc=$?
           python3 - "$script" "$rc" <<'PY'
@@ -575,7 +592,10 @@ jobs:
           exit "$rc"
           EOF
       - name: test-elect.sh
+        # The suite requires this exact run line, so its floor is not on it.
         if: ${{ !cancelled() }}
+        env:
+          SUITE_FLOOR: '141'
         run: bash "$RUNNER_TEMP/rec.sh" launchd-kit/test-elect.sh -- bash scripts/ci/run-suite.sh --marker 'ALL SMOKE TESTS PASSED' -- bash launchd-kit/test-elect.sh
       - name: Shared library
         if: ${{ !cancelled() }}
@@ -809,7 +829,9 @@ jobs:
           path: ${{ runner.temp }}/evidence/
           if-no-files-found: error
 
-  # On both systems, with the setup these suites passed with on each.
+  # On both systems, with the setup these suites passed with on each. On macOS the
+  # nested pass of seats-nested runs test-watcher-process-matches.sh and
+  # test-quote-word.sh a second time: it-f32349c7bf40, https://github.com/smithadifd/delegation/issues/10.
   seats-shared:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
@@ -858,6 +880,11 @@ jobs:
           cat > "$RUNNER_TEMP/rec.sh" <<'EOF'
           script=$1
           shift 2
+          # A suite that checks its own run line has its floor in SUITE_FLOOR instead.
+          # That run line's --marker has already required the suite's completion line.
+          if [ -n "${SUITE_FLOOR+set}" ]; then
+            set -- bash scripts/ci/min-tests.sh --shell "$SUITE_FLOOR" -- bash -c '"$@" && echo "ALL TESTS PASSED"' _ "$@"
+          fi
           rc=0
           "$@" || rc=$?
           python3 - "$script" "$rc" <<'PY'
@@ -876,16 +903,22 @@ jobs:
           exit "$rc"
           EOF
       - name: Roll queue git directory envelope
-        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-queue-gitdir-envelope.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash scripts/tests/test-roll-queue-gitdir-envelope.sh
+        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-queue-gitdir-envelope.sh -- bash scripts/ci/min-tests.sh --shell 18 -- bash scripts/tests/test-roll-queue-gitdir-envelope.sh
       - name: test-watcher-process-matches.sh
         if: ${{ !cancelled() }}
-        run: bash "$RUNNER_TEMP/rec.sh" test-watcher-process-matches.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash test-watcher-process-matches.sh
+        run: bash "$RUNNER_TEMP/rec.sh" test-watcher-process-matches.sh -- bash scripts/ci/min-tests.sh --shell 12 -- bash test-watcher-process-matches.sh
       - name: test-quote-word.sh
+        # 32 of its checks need bash 4 or later, and macOS has bash 3.2.
         if: ${{ !cancelled() }}
-        run: bash "$RUNNER_TEMP/rec.sh" test-quote-word.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash test-quote-word.sh
+        run: bash "$RUNNER_TEMP/rec.sh" test-quote-word.sh -- bash scripts/ci/min-tests.sh --shell $([ "$RUNNER_OS" = Linux ] && echo 94 || echo 62) -- bash test-quote-word.sh
       - name: Recall index
         if: ${{ !cancelled() }}
         run: bash scripts/ci/run-suite.sh --min-tests 193 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/seats-shared-01.xml" skills/_lib/recall/tests
+      - name: Ledger
+        # The copied ledger's own tests. One worker: some cases print the name of the
+        # command that started them, which a second worker changes.
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci/run-suite.sh --min-tests 4447 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/seats-shared-02.xml" skills/_lib/ledger/tests
       - name: Evidence identity and disclosure check
         id: evidence
         if: ${{ !cancelled() }}
@@ -950,10 +983,13 @@ jobs:
 
   seats-nested:
     if: ${{ !github.event.repository.private }}
-    # it-b8e6168b489c: on Ubuntu the nested run has no git identity and the output two launch-rows checks compare differs.
+    # On macOS only: both suites failed on Ubuntu in the hosted trial (it-b8e6168b489c,
+    # https://github.com/smithadifd/delegation/issues/9). There test-launch-seat.sh
+    # passed 1 check and failed 2, and launch-rows-cases.sh passed 983 and failed 2.
     runs-on: macos-15
     # The nested pass runs launch-rows-cases.sh once and its own line runs it
-    # again; alone it takes about nine minutes.
+    # again (it-f32349c7bf40, https://github.com/smithadifd/delegation/issues/10);
+    # alone it takes about nine minutes.
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -979,6 +1015,11 @@ jobs:
           cat > "$RUNNER_TEMP/rec.sh" <<'EOF'
           script=$1
           shift 2
+          # A suite that checks its own run line has its floor in SUITE_FLOOR instead.
+          # That run line's --marker has already required the suite's completion line.
+          if [ -n "${SUITE_FLOOR+set}" ]; then
+            set -- bash scripts/ci/min-tests.sh --shell "$SUITE_FLOOR" -- bash -c '"$@" && echo "ALL TESTS PASSED"' _ "$@"
+          fi
           rc=0
           "$@" || rc=$?
           python3 - "$script" "$rc" <<'PY'
@@ -997,12 +1038,13 @@ jobs:
           exit "$rc"
           EOF
       - name: Run launch-seat nested-probe pass
-        run: bash "$RUNNER_TEMP/rec.sh" test-launch-seat.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash test-launch-seat.sh --nested-probe-only
+        run: bash "$RUNNER_TEMP/rec.sh" test-launch-seat.sh -- bash scripts/ci/min-tests.sh --shell 3 -- bash test-launch-seat.sh --nested-probe-only
       # The nested pass keeps the full suite's output in a scratch file and shows
-      # only its own assertions, so nothing it prints proves this suite ran.
+      # only its own assertions, so nothing it prints proves this suite ran. This is
+      # its second run: it-f32349c7bf40, https://github.com/smithadifd/delegation/issues/10.
       - name: launch-rows-cases.sh
         if: ${{ !cancelled() }}
-        run: bash "$RUNNER_TEMP/rec.sh" skills/launch-seat/tests/launch-rows-cases.sh -- bash scripts/ci/run-suite.sh --marker 'ALL TESTS PASSED' -- bash skills/launch-seat/tests/launch-rows-cases.sh
+        run: bash "$RUNNER_TEMP/rec.sh" skills/launch-seat/tests/launch-rows-cases.sh -- bash scripts/ci/min-tests.sh --shell 985 -- bash skills/launch-seat/tests/launch-rows-cases.sh
       - name: Evidence identity and disclosure check
         id: evidence
         if: ${{ !cancelled() }}

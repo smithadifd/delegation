@@ -250,18 +250,26 @@ the same minimum locally, run a job's `Test` line from the workflow as it is;
 the `scripts-tests` line also writes a report, so set `RUNNER_TEMP` to a
 scratch folder first. That job pins one minimum for each system. On Ubuntu it
 leaves out `scripts/tests/test_receipt_store_aliases_macos.py`, which needs a
-file system that ignores case, and `scripts/tests/test_merge_pr.py`, which the
+file system that folds case and Unicode normalization
+([issue 12](https://github.com/smithadifd/delegation/issues/12)),
+and `scripts/tests/test_merge_pr.py`, which the
 `loop-merge` job of `.github/workflows/loop-seats.yml` runs; the macOS job runs
 both. For the same command and minimum in a local run on Linux, set
-`RUNNER_OS=Linux` too. `scripts/tests/test_review_records.py` is left out
-everywhere: other suites import its helpers, and its own tests run in the
-toolkit until the review runner moves.
+`RUNNER_OS=Linux` too. `scripts/tests/test_review_records.py` is left out of
+that job too: the `launch-kind` job runs it on both systems, in a step before
+its `Test` step and with a minimum of its own. That step leaves out 32 of the
+file's 207 cases, each by its full id, because they import two claude-toolkit
+files this repository does not carry: the module `merge_pr_shadow` in its
+`scripts/` folder (26 cases) and the test module `test_merge_pr_records` in its
+`scripts/tests/` folder (6 cases)
+([issue 11](https://github.com/smithadifd/delegation/issues/11)).
 `scripts/tests/test_roll_land_post_ready.py` is left out too: the
 `loop-post-ready` job of `.github/workflows/loop-seats.yml` runs it on both
 systems, in one process.
-The tests of the copied ledger, under `skills/_lib/ledger/`, are not run here:
-the first command checks the copied core and ledger files byte for byte
-against `core-vendor.pin` instead.
+The tests of the copied ledger, under `skills/_lib/ledger/tests/`, are not among
+these commands: the `seats-shared` job of `.github/workflows/loop-seats.yml` runs
+them on both systems. The first command checks the copied core and ledger files
+byte for byte against `core-vendor.pin`.
 
 ## Hosted workflows
 
@@ -282,9 +290,18 @@ The export carries four GitHub Actions workflows.
   `scripts/tests/test-roll-post-fix-reviewed-base.sh` and
   `scripts/tests/test-roll-queue.sh`, run on Ubuntu only, and
   `scripts/roll-post-fix.sh` does not run on macOS's own bash yet (tickets
-  `it-6d811065d4c9` for the script, `it-b15cc1ecac8a` for the suites). The jobs
-  are all skipped while the repository is private. It reads no repository
-  secret.
+  `it-6d811065d4c9` for the script, `it-b15cc1ecac8a` for the suites). In the
+  hosted trial on macOS those suites passed 80, 135 and 881 checks and failed 4,
+  24 and 10, in that order
+  ([issue 8](https://github.com/smithadifd/delegation/issues/8)).
+  `seats-nested` runs on macOS only, because both of its suites failed on Ubuntu
+  in the hosted trial: `test-launch-seat.sh --nested-probe-only` passed 1 check
+  and failed 2, and `skills/launch-seat/tests/launch-rows-cases.sh` passed 983
+  and failed 2 (ticket `it-b8e6168b489c`,
+  [issue 9](https://github.com/smithadifd/delegation/issues/9)).
+  Every suite step pins the number of checks its run must pass, one number for
+  each system where the two differ. The jobs are all skipped while the
+  repository is private. It reads no repository secret.
 - `.github/workflows/no-person.yml` (`No person`) runs on the same pull request
   events and on pushes to `main`, while the repository is private too. It runs
   `scripts/check-no-person.py` over every tracked file and path name, which
@@ -311,7 +328,9 @@ with its own minimum. They are exactly the files under the folder in each row
 below that a pytest command of that row's `Loop and seats` job names: 98 on
 Ubuntu and 99 on macOS. The one that differs is
 `scripts/tests/test_merge_pr.py`, which `scripts-tests` leaves out on Ubuntu.
-Ticket `it-f86f3582da25` tracks these second runs.
+Ticket `it-f86f3582da25`
+([issue 10](https://github.com/smithadifd/delegation/issues/10)) tracks
+these second runs.
 
 | Folder | `Tests` job | `Loop and seats` job | Files on Ubuntu | Files on macOS |
 |---|---|---|---|---|
@@ -320,6 +339,16 @@ Ticket `it-f86f3582da25` tracks these second runs.
 | `scripts/tests/` | `scripts-tests` | `loop-state` | 19 | 19 |
 | `scripts/tests/` | `scripts-tests` | `loop-merge` | 1 | 2 |
 | `scripts/lanes/tests/` | `lanes-tests` | `loop-post-ready` | 1 | 1 |
+
+Three shell suites also run twice, on macOS only, both times in the
+`Loop and seats` workflow. `test-watcher-process-matches.sh` and
+`test-quote-word.sh` run as steps of `seats-shared` and again inside the nested
+pass of `seats-nested` (`test-launch-seat.sh --nested-probe-only`).
+`skills/launch-seat/tests/launch-rows-cases.sh` runs inside that nested pass and
+again as its own step of `seats-nested`, because the nested pass does not show
+that suite's result. Ticket `it-f32349c7bf40`
+([issue 10](https://github.com/smithadifd/delegation/issues/10)) tracks
+these second runs.
 
 Each `Loop and seats` job and each `scripts-tests` job uploads one evidence
 artifact, named for its job, operating system, run and attempt. It holds a

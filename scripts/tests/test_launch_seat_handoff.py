@@ -51,6 +51,11 @@ def fixture(tmp_path):
         "if args[:4] == ['--id-format', 'both', 'workspace', 'list']:\n"
         f"    print('workspace:501 {TARGET_WS_UUID} worker-5\\nworkspace:502 {SUCCESSOR_WS_UUID} worker-6')\n"
         "if args[:1] == ['close-workspace'] and os.environ.get('CMUX_FAIL_CLOSE') == '1': sys.exit(1)\n"
+        # CMUX_DONE_FILE: the seat finishes during the fourth pane capture.
+        "if args[:1] == ['read-screen'] and os.environ.get('CMUX_DONE_FILE'):\n"
+        "    calls = Path(os.environ['CMUX_LOG']).read_text().splitlines()\n"
+        "    if sum(call.startswith('read-screen ') for call in calls) == 4:\n"
+        "        Path(os.environ['CMUX_DONE_FILE']).write_text('DONE\\n')\n"
     )
     cmux.chmod(0o755)
     ps = tmp_path / "ps"
@@ -60,7 +65,13 @@ def fixture(tmp_path):
     wait.write_text(
         "from pathlib import Path\nimport os, time, sys\n"
         "(Path(sys.argv[1]) / 'wait-timeouts').open('a').write(os.environ['WAIT_REPLY_TIMEOUT_SECONDS'] + '\\n')\n"
-        "(Path(sys.argv[1]) / 'poll-started').write_text('ready')\n"
+        # WAIT_GROW_FILE: this transcript grows during the first wait, which comes
+        # after the watcher's first size reading and before its second.
+        "grow, started = os.environ.get('WAIT_GROW_FILE'), Path(sys.argv[1]) / 'poll-started'\n"
+        "if grow and not started.exists():\n"
+        "    with open(grow, 'a') as stream: stream.write('{\"type\":\"progress\"}\\n')\n"
+        "    if os.environ.get('WAIT_GROW_OLD_MTIME'): os.utime(grow, (1, 1))\n"
+        "started.write_text('ready')\n"
         "for name in sys.argv[2:]:\n"
         "    if (Path(sys.argv[1]) / name).exists():\n"
         "        print(name)\n        sys.exit(0)\n"
@@ -118,26 +129,11 @@ def launch_rows(fixture, *, ack=False):
 def test_pane_scan_runs_twice_before_next_context_poll(fixture):
     launch_rows(fixture)
     watch, cmux_log = fixture[3], fixture[6]
-
-    def finish_after_second_scan():
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            if cmux_log.exists():
-                captures = [
-                    line
-                    for line in cmux_log.read_text().splitlines()
-                    if line.startswith("read-screen ")
-                ]
-                if len(captures) >= 4:
-                    (watch / "done.txt").write_text("DONE\n")
-                    return
-            time.sleep(0.01)
-        raise AssertionError("pane scanner did not reach its second 15-second tick")
-
-    finisher = threading.Thread(target=finish_after_second_scan)
-    finisher.start()
+    # Two workspaces per scan, so the fourth capture ends the second scan. The
+    # fake cmux writes done.txt inside that call: the watcher always finds it at
+    # its next wait, however slow the host is.
+    fixture[7]["CMUX_DONE_FILE"] = str(watch / "done.txt")
     result = run_watch(fixture, poll=30, kind="CLOSE")
-    finisher.join()
 
     assert result.returncode == 0, result.stdout + result.stderr
     captures = [
@@ -180,15 +176,8 @@ def test_wrapped_growing_transcript_keeps_watch(fixture):
     assert "poll window elapsed" in result.stdout
 
 
-def wait_for_poll(watch):
-    deadline = time.monotonic() + 10
-    while not (watch / "poll-started").exists():
-        assert time.monotonic() < deadline, "watcher never began its first poll"
-        time.sleep(0.01)
-
-
 def test_wrapped_growing_subagent_keeps_watch(fixture):
-    watch, transcript = fixture[3:5]
+    transcript = fixture[4]
     os.utime(transcript, (1, 1))
     subagents = transcript.parent / SESSION / "subagents"
     subagents.mkdir(parents=True)
@@ -196,36 +185,19 @@ def test_wrapped_growing_subagent_keeps_watch(fixture):
     subagent.write_text('{"type":"assistant"}\n')
     os.utime(subagent, (1, 1))
     original_size = subagent.stat().st_size
-
-    def grow():
-        wait_for_poll(watch)
-        with subagent.open("a") as stream:
-            stream.write('{"type":"progress"}\n')
-
-    writer = threading.Thread(target=grow)
-    writer.start()
+    fixture[7]["WAIT_GROW_FILE"] = str(subagent)
     result = run_watch(fixture)
-    writer.join()
     assert subagent.stat().st_size > original_size
     assert result.returncode == 4, result.stdout + result.stderr
     assert "poll window elapsed" in result.stdout
 
 
 def test_wrapped_stale_mtime_size_growth_keeps_watch(fixture):
-    watch, transcript = fixture[3:5]
+    transcript = fixture[4]
     os.utime(transcript, (1, 1))
     original_size = transcript.stat().st_size
-
-    def grow():
-        wait_for_poll(watch)
-        with transcript.open("a") as stream:
-            stream.write('{"type":"progress"}\n')
-        os.utime(transcript, (1, 1))
-
-    writer = threading.Thread(target=grow)
-    writer.start()
+    fixture[7].update(WAIT_GROW_FILE=str(transcript), WAIT_GROW_OLD_MTIME="1")
     result = run_watch(fixture)
-    writer.join()
     assert transcript.stat().st_size > original_size
     assert result.returncode == 4, result.stdout + result.stderr
     assert "poll window elapsed" in result.stdout

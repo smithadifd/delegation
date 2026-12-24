@@ -917,8 +917,11 @@ jobs:
       - name: Ledger
         # The copied ledger's own tests. One worker: some cases print the name of the
         # command that started them, which a second worker changes.
+        # Linux has four cases fewer. Three tests in test_backup_refuses_existing.py run
+        # once for each error number in a set, and ENOTSUP and EOPNOTSUPP are two numbers
+        # on macOS and one on Linux: https://github.com/smithadifd/delegation/issues/13.
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/run-suite.sh --min-tests 4447 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/seats-shared-02.xml" skills/_lib/ledger/tests
+        run: bash scripts/ci/run-suite.sh --min-tests $([ "$RUNNER_OS" = Linux ] && echo 4443 || echo 4447) -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/seats-shared-02.xml" skills/_lib/ledger/tests
       - name: Evidence identity and disclosure check
         id: evidence
         if: ${{ !cancelled() }}

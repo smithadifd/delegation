@@ -268,8 +268,19 @@ files this repository does not carry: the module `merge_pr_shadow` in its
 systems, in one process.
 The tests of the copied ledger, under `skills/_lib/ledger/tests/`, are not among
 these commands: the `seats-shared` job of `.github/workflows/loop-seats.yml` runs
-them on both systems. The first command checks the copied core and ledger files
-byte for byte against `core-vendor.pin`.
+them on both systems, 4443 cases on Linux and 4447 on macOS. Three tests run once
+for each error number in a set, and `ENOTSUP` and `EOPNOTSUPP` are two numbers on
+macOS (45 and 102) and one on Linux (95), which stands for both. So Linux lacks
+these four cases
+([issue 13](https://github.com/smithadifd/delegation/issues/13)):
+
+- `skills/_lib/ledger/tests/test_backup_refuses_existing.py::test_without_hard_links_an_absent_target_is_refused_and_stays_absent[102]`
+- `skills/_lib/ledger/tests/test_backup_refuses_existing.py::test_without_hard_links_a_present_target_is_refused_and_left_byte_identical[102]`
+- `skills/_lib/ledger/tests/test_backup_refuses_existing.py::test_without_hard_links_overwrite_publishes_a_valid_database_by_rename[102-absent]`
+- `skills/_lib/ledger/tests/test_backup_refuses_existing.py::test_without_hard_links_overwrite_publishes_a_valid_database_by_rename[102-present]`
+
+The first command checks the copied core and ledger files byte for byte against
+`core-vendor.pin`.
 
 ## Hosted workflows
 

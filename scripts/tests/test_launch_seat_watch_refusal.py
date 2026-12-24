@@ -179,6 +179,12 @@ if "4242" in sys.argv and ("-ww" in sys.argv or os.environ.get("FAKE_PS_LIVE") =
     # query) but its session id can no longer be read afterwards.
     if os.environ.get("FAKE_PS_NO_SESSION") == "1" and count > 1:
         session_arg = ""
+    # FAKE_PS_GROW: the seat writes to its transcript during each liveness
+    # query. The launcher makes that query just before it compares the
+    # transcript with the recorded baseline.
+    if "-ww" not in sys.argv and os.environ.get("FAKE_PS_GROW") == "1":
+        with Path(os.environ["FAKE_TRANSCRIPT"]).open("a", encoding="utf-8") as handle:
+            handle.write("growing\\n")
     print("claude --model {MODEL}" + session_arg)
 else:
     raise SystemExit(1)
@@ -376,19 +382,9 @@ def test_live_process_with_growing_transcript_keeps_workspace(launcher_fixture):
 
 
 def test_known_live_session_prints_watch_command(launcher_fixture):
-    transcript = Path(launcher_fixture["env"]["FAKE_TRANSCRIPT"])
-    stopped = threading.Event()
-    def write_growth():
-        while not stopped.wait(0.1):
-            with transcript.open("a", encoding="utf-8") as handle:
-                handle.write("growing\n")
-    writer = threading.Thread(target=write_growth)
-    writer.start()
-    try:
-        result = launcher_fixture["run"](env_update={"FAKE_DETACH_FAIL": "1", "FAKE_PS_LIVE": "1"})
-    finally:
-        stopped.set()
-        writer.join()
+    result = launcher_fixture["run"](env_update={
+        "FAKE_DETACH_FAIL": "1", "FAKE_PS_LIVE": "1", "FAKE_PS_GROW": "1"
+    })
 
     assert result.returncode == 2
     assert launcher_fixture["state"].exists(), "a live process must retain its workspace"

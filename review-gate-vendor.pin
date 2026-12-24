@@ -1,0 +1,69 @@
+# The pinned source of the vendored review-gate. skills/_lib/review_gate is a
+# byte-for-byte copy of the review_gate/ tree of `repo` at commit `sha`, and
+# nothing else (review-gate keeps its tests in its top-level tests/, outside
+# that tree). Never edit the copy here: a change lands in the review-gate
+# repository first and reaches this repository as one reviewed pull request
+# (this file plus the copied files), made by
+#   python3 scripts/review-gate-vendor-bump.py <review-gate checkout> <tag>
+# which re-copies the tree, rewrites this file and runs the drift check.
+#
+# Read by scripts/check-review-gate-vendor.py (which reuses
+# scripts/check-ledger-vendor.py's pin grammar and checks) and by
+# skills/_lib/review_gate_loader.py, the one way the toolkit imports
+# review-gate; written by scripts/review-gate-vendor-bump.py. Two checks read
+# it. Offline, the files under skills/_lib/review_gate are hashed against the
+# manifest's git blob ids (the lint job of .github/workflows/skills-ci.yml,
+# and the loader before every import). With --source, the manifest itself is
+# compared with the review-gate repository at `sha`, `tag` must resolve to
+# `sha` there, and `sha` must be on review-gate's main (CI fetches the
+# commit, the tag and main from the public repository without credentials).
+# Both also require __version__ in the vendored __init__.py to equal `tag`
+# without its leading `v`.
+#
+# Grammar (anything else is refused with exit 2): UTF-8, LF line endings only,
+# ending in a newline. `#` comment lines and empty lines may appear only
+# before the first manifest line. Exactly one `repo <owner>/<name>` line, and
+# it must be `repo smithadifd/review-gate`; then exactly one
+# `sha <40 lowercase hex>` line; exactly one `tag <name>` line
+# ([A-Za-z0-9._-]+), required, anywhere among those key lines. Then one
+# manifest line per vendored file:
+# `<git blob id, 40 lowercase hex> <path>`, one space, where
+# <path> is relative to review_gate/ (no leading slash; no empty, `.` or `..`
+# component; components of [A-Za-z0-9._-] only; no __pycache__ component; no
+# .pyc file). At least one manifest line, sorted ascending by byte value,
+# no duplicates. The manifest is `git ls-tree -r <sha> review_gate/` of the
+# commit.
+repo smithadifd/review-gate
+tag v0.9.1
+sha fbf0c9fa3d7e7d9d493875d8154fe23abc73166e
+af268eaf222af8fb6c007f066a16c702e66c846e __init__.py
+dd8a8c90e6b7af74ed3657ef5b74aaa5ebf0abd4 __main__.py
+4d156d5299c670e273b1fdbfea8e3438b1cbaa5e carried_root.py
+b3214f66dc15cd9750f0434b3b53281dc0c534a9 ci.py
+50910001890dd6b6fa436e7e37ef529d2821b49e cli.py
+e7fb29e2718b97e61000e83788655c638e9ff4f2 data/sandbox-roots.txt
+67c863de40a721d531a941764aebb62dbe9007b7 data/temp-roots.txt
+a9673c0147949ab40068c689e04506ec547c44b5 diagnostics.py
+5b22afe20938b261bad68f926a256dd13caf81d2 file_siblings.py
+0a83364d33636b21eec4a09cb4304cc5069265d0 file_store.py
+6ed316e9cdbbc4b7d9194033643fe03f2c9992d6 gate.py
+f5a2fe481441ba04da938596f951e96191416251 gh.py
+3c839053a194c0bd763647e4111f1d241587a28d github.py
+b2be518ebd537a9824a15231b41d79100a8a8e74 grammar.py
+37bdc174293c8b8cc0f0216767686e78509c195c ledger_records.py
+09aad7d5fe75e79c7405bee5b985198a5a5b0cba ledger_runtime.py
+e74c84cae524c49b48c789d7ce8ff8087bfc1ba9 main_green.py
+f400ab3c7dc4d218410049c6a4b85e48cf0ae15c merge.py
+a01ee6db9ef714f3a162ca1f34476dfa2764ba73 pr_item.py
+f4fd270b6f55096048963c6f33ff51b627a28beb receipt_cells.py
+de16e5de6d393108f02a2653636d504006a7b4a5 receipt_document.py
+334b4bd8ea4f65d80b36860ea8a5a0fc0abbd11b receipt_import.py
+821b893f03d843acad8347198d3d73b9deb7121a receipt_record.py
+06eda1d12e01cae0b9287a1b7415734b6aa59fde receipt_writer.py
+a8083cdb320cb81f551208be1c7d24e73055ca41 reconcile.py
+e3ca73fe6f065addbede872ff529b13a102f9ae8 records.py
+a93c6b6a8b1223893690d43f6ad70d871b0c24bf recovery.py
+17cf505037d349462bc0461c6a13ba412820565f refusal.py
+9ac065cb15f0985a601d6a16ca5c7a3f97b523bf settlement.py
+969f19868786931f5ddd6aa81cd422fae207e530 store.py
+ac8ce0cabeaf38ba845c55dace064e9057dd6e29 workflows.py

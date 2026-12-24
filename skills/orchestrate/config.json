@@ -1,0 +1,23 @@
+{
+  "harness_root": {
+    "root": null,
+    "roadmaps": null,
+    "standards": null,
+    "decisions": null,
+    "topics": null,
+    "memory_index": null,
+    "delivery": null
+  },
+  "sot_path": "wave-current.md",
+  "delegation_loop_standard": "delegation-loop.md",
+  "trust_ladder_standard": "trust-ladder.md",
+  "trust_grants_standard": "trust-grants.md",
+  "model_routing_standard": "model-routing.md",
+  "seam_vocabulary": "~/claude-toolkit/skills/orchestrate/references/codebase-design.md",
+  "mid_wave_ask_script": "~/claude-toolkit/skills/orchestrate/mid_wave_ask.py",
+  "close_escalation_reviewer_agent": "~/claude-toolkit/agents/close-escalation-reviewer.md",
+  "cross_model_consult_roadmap": "cross-model-consult.md",
+  "needs_you_path": "needs-you.md",
+  "loop_chaining_brief": "sharpen-loop-chaining-2026-08-20.md",
+  "_notes": "Root-scoped bare filenames resolve through skills/_lib/harness_root.py's resolve_relative(paths, <subkey>, value). trust_ladder_standard and trust_grants_standard take resolve_standard(paths, value) instead (instance, then core; refused when in neither, or in both without an override). Checkout paths stay absolute because they are outside harness_root. The live LEAN/NORMAL posture source is scripts/lanes/meter_board.py, documented in SKILL.md rather than configured here. Decision values use ledger proposals/receipts, never markdown; needs_you_path remains append-only for new asks. Other writes require the SKILL.md's stated narrow exceptions."
+}

@@ -1,0 +1,89 @@
+# Every suite a job in .github/workflows/skills-ci.yml invokes: `<job>  <path> [long]`.
+# A path may be a pytest directory (a `tests` directory) or a test/guard script.
+# scripts/ci/check-suite-inventory.py --profile skills fails on a missing,
+# duplicate or unlisted suite, or one listed under a different job than the
+# workflow runs.
+lint	.github/scripts/test_check_effort_pins.py
+lint	.github/scripts/test_check_agent_frontmatter.py
+lint	scripts/test_coupling_gauge.py
+lint	scripts/tests/test_check_ledger_vendor.py
+lint	scripts/tests/test_check_review_gate_vendor.py
+lint	scripts/tests/test_check_job_host_vendor.py
+lint	scripts/tests/test_check_lanes_vendor.py
+lint	scripts/tests/test_vendor_lanes.py
+lint	scripts/tests/test_review_gate_loader.py
+lint	scripts/tests/test_review_records.py
+lint	.github/scripts/test_skills_ci_scope.py
+test-2	scripts/tests/test_ledger_install_profile.py	long
+clean-account	scripts/ci/test_clean_account.py
+install-export-smokes	test-install-upstream.sh	long
+install-export-smokes	test-install-targets.sh	long
+install-export-smokes	test-install-omp.sh	long
+install-export-smokes	job-host/tests/test_boundary.py	long
+install-export-smokes	jobs/_lib/tests/test_recipes.py	long
+install-export-smokes	job-host/tests/test_parity.py	long
+install-export-smokes	job-host/tests/test_lock.py	long
+install-export-smokes	job-host/tests/test_secret_resolution.py	long
+install-export-smokes	job-host/tests/test_timeout.py	long
+test	skills/orchestrate/tests	long
+test	skills/orchestrate/core/tests	long
+test-2	skills/session-handoff/tests	long
+test-2	skills/_lib/tests	long
+test-2	skills/_lib/ledger/tests	long
+test-2	skills/_lib/recall/tests	long
+test-2	skills/triage-ticket/tests	long
+test-2	skills/launchd-kit/tests	long
+test-2	skills/launch-seat/tests	long
+test-2	skills/work/tests	long
+test-2	jobs/ai-coding-tasks/test_resume_guard.py	long
+test-2	jobs/ai-coding-tasks/test-rollup.sh	long
+test-2	skills/seat-retro/tests	long
+test-2	scripts/tests/test_pytest_timeout_cap.py	long
+test-3	integrations/policy-tuner/tests	long
+test-3	jobs/portfolio-health/tests	long
+test-3	jobs/ai-coding-tasks/tests	long
+test-3	jobs/dependabot-sweep/tests	long
+test-3	scripts/adapters/test_usage_guard.py	long
+test-3	skills/chart-wave/tests	long
+test-3	integrations/roadmap-to-notion/tests	long
+test-3	.github/scripts/test_no_sparse_checkout.py	long
+test-3	integrations/deploy/tests	long
+test-3	integrations/migrate-launchd-job/tests	long
+test-3	integrations/new-automation/tests	long
+
+# known-orphan<TAB><path>  # reason: callerless suites. Printed as a WARN on
+# every run; the check fails once one gains a caller or is deleted.
+known-orphan	docs/harness-map/tests/test_conftest.py	# harness map let go 2026-12-08; no CI step runs its tests
+known-orphan	docs/harness-map/tests/test_deploy_guard.sh	# harness map let go 2026-12-08; no CI step runs its tests
+known-orphan	docs/harness-map/tests/test_docjob.py	# harness map let go 2026-12-08; no CI step runs its tests
+known-orphan	docs/harness-map/tests/test_drift.py	# harness map let go 2026-12-08; no CI step runs its tests
+known-orphan	docs/harness-map/tests/test_extract.py	# harness map let go 2026-12-08; no CI step runs its tests
+known-orphan	docs/harness-map/tests/test_foundry_root_chain.sh	# harness map let go 2026-12-08; no CI step runs its tests
+known-orphan	docs/harness-map/tests/test_ground.py	# harness map let go 2026-12-08; no CI step runs its tests
+known-orphan	docs/harness-map/tests/test_loop.py	# harness map let go 2026-12-08; no CI step runs its tests
+known-orphan	docs/harness-map/tests/test_machine_attest.py	# harness map let go 2026-12-08; no CI step runs its tests
+known-orphan	docs/harness-map/tests/test_pr_attestation_git.py	# harness map let go 2026-12-08; no CI step runs its tests
+known-orphan	docs/harness-map/tests/test_pr_attestation_span.py	# harness map let go 2026-12-08; no CI step runs its tests
+known-orphan	docs/harness-map/tests/test_pr_attestations.py	# harness map let go 2026-12-08; no CI step runs its tests
+known-orphan	docs/harness-map/tests/test_render.py	# harness map let go 2026-12-08; no CI step runs its tests
+known-orphan	docs/harness-map/tests/test_scoping.py	# harness map let go 2026-12-08; no CI step runs its tests
+known-orphan	docs/harness-map/tests/test_tooltips.py	# harness map let go 2026-12-08; no CI step runs its tests
+
+# vendored<TAB><path>  # reason: a lanes-vendor.pin member whose suite runs in
+# the lanes repository's CI instead of this one. No job here may run it, and
+# the check holds the line to the pin and to skills-ci.yml's lanes drift steps
+# (scripts/ci/check-suite-inventory.py, Vendored suites). The vendored set is
+# every pinned test, across this file and scripts/ci/suite-inventory.txt.
+vendored	skills/_lib/tests/test_lane_picks.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	skills/_lib/tests/test_lean_claude.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	skills/_lib/tests/test_model_card.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	skills/_lib/tests/test_model_promotion.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	skills/_lib/tests/test_model_registry.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	skills/_lib/tests/test_overrides_toolkit.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	skills/_lib/tests/test_pool_config_assurance_toolkit.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	skills/_lib/tests/test_pool_config_billing_toolkit.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	skills/_lib/tests/test_pool_config_toolkit.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	skills/orchestrate/tests/test_confinement_probe.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	skills/orchestrate/tests/test_envelope_preflight.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	skills/orchestrate/tests/test_git_state_guard.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names
+vendored	skills/orchestrate/tests/test_managed_hook_prereq.py	# runs in the lanes repository's CI at the release lanes-vendor.pin names

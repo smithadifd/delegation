@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Predict the inner records hardening stage before preparing a merge.
+
+Usage: merge_pr_harden_sources.py PR_URL FULL_HEAD_SHA --items ID[,ID...]
+--items is required and names exactly the items the intended merge closes,
+using the merge gate's grammar and exclusions. LEDGER_DB is required.
+
+Each effective current-head document harden prints:
+    harden: <PR item>:harden:<resolved origin id> child=<ids or missing>
+For each distinct missing source, print (but never execute) a recipe:
+    ledger new --type ticket --source '<PR item>:harden:<resolved origin id>' --title '<title>'
+    ledger link '<the id ledger new prints>' --rel child-of --target '<PR item>'
+Replace the quoted id placeholder with the id ledger new prints. If that exact
+source already belongs to an item, name it in a ledger link --move command
+instead; never recreate it or change its title. If --items closes that item,
+explain that coverage requires removing it from --items or deferring the merge.
+Every argument is shell-quoted independently; source prefixes must not be
+shortened. Any number of qualifying children covers a source; children closed
+by --items do not count.
+
+A covering-child answer predicts only the inner hardening stage, not the whole
+shadow verdict: unrelated-head substitution and the other records stages are
+separate. A merge whose port-shape child is missing records a disagree in the
+shadow. Only diagnosed retry classes with a fix on toolkit origin/main may be
+replayed; missing evidence still disagrees, and errors/exclusions retain its
+streak breaker until an actual agree. This helper remains advisory. Rerun after
+any receipt, head or items change, including concurrent writes. It has no irreversible step:
+all ledger and GitHub operations are reads, and reruns only recompute answers.
+The pinned read-only SQLite reader may create database-named -wal and -shm
+coordination files; no application files or ledger events are written, and
+database bytes remain unchanged. Do not force immutable reads: a concurrent
+writer's WAL must remain visible.
+Exit 0: covered (or no hardens); 1: missing children; 2: cannot decide, no recipes.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import shlex
+import shutil
+import sys
+from types import SimpleNamespace
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import merge_pr_context as context
+from merge_pr_records import SettlingRecords
+from review_records import toolkit_guard_patterns
+
+RG = context.RG
+
+
+def run(argv, *, environ, gh, store_check, out, err, plugin_check=None):
+    try:
+        args = context.parse(["merge", *argv])
+        database = environ.get("LEDGER_DB")
+        if not database:
+            RG.refusal.refuse("records_unavailable", "LEDGER_DB is required")
+        environ["PYTHONPATH"] = context.plugin_root(environ)
+        records = SettlingRecords(database, plugin_check=plugin_check, guard_patterns=toolkit_guard_patterns())
+        store_check.check(records.database_paths())
+        # The same state gate, file reader, digest and Subject construction as
+        # the merge entry's sequencer; no duplicate GitHub/subject convention.
+        state = SimpleNamespace(args=args, gh=gh)
+        RG.gate.stage_state_read(state)
+        item = records.item(state.subject)
+        entries = records.hardening_sources(state.subject, item)
+    except RG.refusal.Refusal as exc:
+        err.write(exc.line() + "\n")
+        return 2
+    except Exception as exc:
+        err.write(f"internal_error: {type(exc).__name__}: {exc}\n")
+        return 2
+
+    # Complete all verification before emitting any actionable recipe.
+    missing = set()
+    for entry in entries:
+        source, children = entry["source"], entry["children"]
+        out.write(f"harden: {source} child={','.join(children) if children else 'missing'}\n")
+        if children or source in missing:
+            continue
+        missing.add(source)
+        existing = entry["existing_item"]
+        if existing in state.subject.items:
+            out.write(f"source {source} cannot be covered while {existing} is in the items set; "
+                      f"remove {existing} from --items or defer this merge.\n")
+            continue
+        if existing is not None:
+            command = ("ledger", "link", existing, "--rel", "child-of", "--target", item, "--move")
+            out.write(" ".join(shlex.quote(arg) for arg in command) + "\n")
+            continue
+        title = f"Harden {entry['finding_id']}"
+        for command in (
+            ("ledger", "new", "--type", "ticket", "--source", source, "--title", title),
+            ("ledger", "link", "<the id ledger new prints>", "--rel", "child-of", "--target", item),
+        ):
+            out.write(" ".join(shlex.quote(arg) for arg in command) + "\n")
+    return int(bool(missing))
+
+
+def main(argv=None):
+    return run(sys.argv[1:] if argv is None else argv, environ=os.environ,
+               gh=RG.gh.GhTransport(shutil.which("gh")), store_check=RG.store.StoreCheck.shipped(),
+               out=sys.stdout, err=sys.stderr)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

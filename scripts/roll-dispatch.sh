@@ -1,0 +1,1284 @@
+#!/usr/bin/env bash
+# scripts/roll-dispatch.sh — one call per dispatch: worktree, handback dir, brief, lane.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MK_BRIEF="$SCRIPT_DIR/mk-builder-brief.py"
+ROLL_QUEUE="$SCRIPT_DIR/roll-queue.sh"
+ROOTS_HELPER="$SCRIPT_DIR/lane_roots.py"
+CLEANUP_HELPER="$SCRIPT_DIR/worktree-sweep.py"
+HARDENING_HELPER="$SCRIPT_DIR/hardening_debt.py"
+DESIGN_TIER="$SCRIPT_DIR/../skills/orchestrate/design_tier.py"
+ROW_ITEM="$SCRIPT_DIR/row-item.sh"
+LAUNCH_ROWS="$SCRIPT_DIR/../skills/launch-seat/launch_rows.py"
+SEAT_HOLDER="$SCRIPT_DIR/seat_holder.py"
+
+usage() {
+  cat <<'EOF'
+usage: roll-dispatch.sh --scratch DIR --row ID --round N --repo-path CLONE --branch NAME
+                        --wt PATH (--row-lines FILE | --item ITEM)
+                        [--fix]
+                        [--unattended|--attended] [--row-history TEXT] [--size S|M|L]
+                        [--from-receipts STORE --pr N --receipts-round N]
+                        [--seat NAME] [--unclaimed REASON]
+                        (--detached MODEL THINKING | --claude)
+
+ID must match [A-Za-z0-9][A-Za-z0-9._-]* (roll_dispatch_bad_row otherwise).
+Creates the worktree from origin/main when PATH is absent (never forced), makes
+DIR/handback/ID-rN/, renders the builder brief with scripts/mk-builder-brief.py
+(given --scratch DIR, and the --harness value of the lane chosen, --claude or
+--detached, which picks the brief's file-edit method; the brief's DESIGN: check
+reads only the row lines, never the SoT cell), then either queues the build lane or prints
+AGENT_BRIEF=<brief> WT=<wt> HANDBACK=<path> for the seat's Agent call (--claude).
+
+Before either launch, including reuse, check origin on GitHub. PUBLIC sets
+the clone-local user.name and user.email to the signed-in account's display
+name and GitHub noreply identity. PRIVATE and INTERNAL leave them alone.
+Unknown visibility refuses (roll_dispatch_visibility_unknown) except for
+the public vendor sources fetched anonymously by skills-ci.yml. An unreadable
+account, failed write or override refuses (roll_dispatch_identity_failed).
+Local settings are shared by linked worktrees and persist on a later stop;
+a retry checks visibility again and reapplies both settings for public repos.
+
+Exactly one of --row-lines FILE and --item ITEM names the row lines
+(roll_dispatch_row_source otherwise, both or neither, before anything is
+created). --row-lines FILE is a file the seat wrote, as for a ticket still in
+markdown. --item ITEM replaces it for a ticket filed in the ledger: before
+the row lock is taken and before anything below is created, scripts/row-item.sh
+row-lines ITEM renders the item's current spec (one read of the ledger
+LEDGER_DB names) into a temporary file, whose first line names the item and
+the spec version it rendered. Every row-lines reader below (the design gate,
+the brief renderer, the hardening report, the Size: line) reads that render
+unchanged. Once the hand-back dir exists the render is installed there as
+DIR/handback/ID-rN/row-lines-rN.md, and the dispatch reads it from there; the
+temporary file is removed on every exit. Refused, exit 2:
+  roll_dispatch_row_source               both or neither of --row-lines and
+                                         --item
+  roll_dispatch_item_row_mismatch        --item names another id than --row (a
+                                         round's lock, records and hand-back
+                                         dir are keyed on --row, so the spec
+                                         must be that row's own)
+  roll_dispatch_item_refused             row-item refused the render (the line
+                                         carries its refusal: an absent item,
+                                         no spec, an unreadable ledger or
+                                         spec, a revision still stale after
+                                         its one re-read, LEDGER_DB unset), or
+                                         the render's first line does not name
+                                         the item and a spec version
+  roll_dispatch_item_row_lines_unwritable the render could not be installed in
+                                         the hand-back dir, or that dir is the
+                                         ledger's own directory (compared by
+                                         device and inode, as row-item compares
+                                         --out); a later stop: the rollback
+                                         below applies
+An --item dispatch prints ROW_SPEC_VERSION=<N>, the version its first line
+names, after its DISPATCH line. The render writes nothing to the ledger; the
+claim below does.
+
+The row claim. Every dispatch claims its row for the dispatching seat in the
+ledger LEDGER_DB names, after the --item render and before the row lock and
+anything else is created; a dispatch whose claim does not hold creates
+nothing. The holder comes from launcher-pinned state only: CLEANUP_SEAT (the
+seat's name, set by scripts/launch-seat.sh) and the session of that seat's
+latest `watch` row after its latest `launch` row in L/seat-lifecycle.tsv,
+where CLEANUP_ITEMS_REGISTRY must be exactly L/watch-<CLEANUP_SEAT>/cleanup-
+items.tsv. The holder is <seat>@<session>, the label the seat's own launch
+claims under, so a row the launch claimed is already this seat's (a fresh
+lease is a no-op and writes no event). A pinned seat whose lifecycle has no
+such `watch` row (launched --no-watch) claims under the bare seat name and
+says so on stderr:
+  roll_dispatch_holder_name_only SEAT
+--seat NAME names the seat only when nothing is pinned (neither variable
+set), and the holder is then NAME. scripts/seat_holder.py beside this file
+resolves the holder; scripts/loop_adapter.py runs the same resolver, so the
+two name one holder for one pinned state. Every ledger event the claim
+writes has the seat's bare name as its actor. The claim is `row-item.sh
+claim ID --seat
+HOLDER --ttl 43200`, run through skills/launch-seat/launch_rows.py run, which
+bounds it (ROLL_DISPATCH_ROW_ITEM_TIMEOUT seconds, default 15) and reads its
+verdict from row-item's status line. On a --row-lines dispatch an absent item
+(row_item_not_found) is minted first (`row-item.sh ensure ID --title ID
+--source row:ID`), then claimed, and stderr says so:
+  roll_dispatch_item_minted ID
+An --item dispatch never mints. Refused, exit 2, before anything is created:
+  roll_dispatch_seat_conflict SEAT NAME  a pinned seat and a different --seat
+  roll_dispatch_no_holder                nothing pinned and no --seat
+  roll_dispatch_holder_unresolved SEAT REASON
+                                         a pin that does not read: one of the
+                                         two variables alone, a registry path
+                                         that is not the canonical one, a
+                                         lifecycle file that is not a regular
+                                         UTF-8 file, a malformed row of the
+                                         seat, or no `launch` row of the seat
+  roll_dispatch_row_claimed ID HOLDER    another holder's live claim
+  roll_dispatch_row_unconfirmed ID TOKEN the ledger did not answer: the call
+                                         timed out (timeout, timeout_unreaped),
+                                         row-item exited 2 with
+                                         row_item_ledger_failed or
+                                         row_item_read_failed, or LEDGER_DB is
+                                         unset (ledger_unset)
+  roll_dispatch_row_claim_refused ID TOKEN
+                                         any other claim or mint refusal (a
+                                         closed or blocked item, a stale
+                                         revision, a usage token, unparsed)
+A row this seat holds through an open loop hand-off (scripts/loop-adapter.sh
+hand-off, run before the dispatch) answers the claim with the finding
+row_item_loop_held: row-item exits 0, writes nothing, and gives that finding
+only to the seat whose holder the row's claim names. That one verdict counts
+as the claim holding, and the dispatch goes on with nothing written to the
+ledger. Another holder's hand-off is still row_item_held, refused as
+roll_dispatch_row_claimed; every other verdict keeps its meaning.
+--unclaimed REASON (one non-empty line) is the break-glass for a ledger that
+does not answer. The claim is still tried first, and the flag is honoured
+only on the roll_dispatch_row_unconfirmed verdicts, never on a held claim or
+any other refusal. Honoured, the dispatch goes on unclaimed, prints
+  roll_dispatch_unclaimed ID TOKEN REASON
+on stderr and writes DIR/handback/ID-rN/unclaimed.txt (holder=, token= and
+reason= lines; a path there that cannot be written is
+roll_dispatch_unclaimed_unrecorded, a later stop: the rollback below
+applies). A claim the dispatch took stays when a later step stops it.
+
+--detached queues the lane through scripts/roll-queue.sh (pool gate, unattended
+fix-brief history admission) as ROLL_MODEL=MODEL ROLL_THINKING=THINKING with
+--scratch DIR, the mode flag, --row-history, --size, ID, N and the rendered brief.
+roll-queue.sh runs the lane in DIR/ID/worktree, so --detached refuses any other
+PATH (roll_dispatch_omp_wt_not_queue_worktree) before creating anything.
+roll-queue.sh returns once the lane is queued; the lane then runs detached. This
+relays its QUEUED line and any LANE_WAIT_COMMAND= line, then prints
+LANE_RESULT_PATH=DIR/ID/run-rN.json (the lane-result/v1 envelope roll-queue.sh
+writes when the lane ends); on a refusal it prints roll-queue's exit code and
+exits with it. Full roll-queue output goes to DIR/handback/ID-rN/roll-queue.out.
+
+--row-history TEXT is the row's own history instruction. It needs --fix and
+cannot be used with --attended; it is passed to mk-builder-brief.py and, for
+--detached, to roll-queue.sh.
+
+--round-kind code|evidence-only elects the rendered/launch kind; evidence-only
+requires --fix and numeric round >=2, including filed --item dispatches.
+Exact raw row-lines markers still elect; history cannot contain the reserved
+marker and evidence-only history is renderer-owned. Final appended information
+must agree with the renderer's kind. Near misses do not elect.
+--diff-main SHA pins independently observed upstream main for a numeric fix.
+It is a full lowercase commit id, never derived from tracking refs, a merge
+parent or prose. Both options occur at most once and are forwarded as trusted
+launch inputs, including in the Claude launch contract. No verifier override.
+
+--from-receipts STORE --pr N --receipts-round N go together or not at all,
+and need --fix (roll_dispatch_from_receipts_args otherwise, before anything
+is created). They are passed to mk-builder-brief.py, which renders review
+round N of pull request N's open findings from the receipt store STORE into
+the fix brief and writes the round's findings record under DIR/dispatch/.
+
+--size S|M|L is passed to roll-queue.sh on --detached (pool-gate --deadline
+1800|3600|5400). Absent, the first line of FILE matching Size: (S|M|L)
+(optional leading whitespace, an optional - or * bullet, optional bold
+markers around Size) supplies it, taking the larger letter of a trailing
+range separated by -, /, or an en dash (Size: S-M → M). With neither,
+roll-queue.sh gets no --size (gate default).
+A value other than S, M, or L is refused by name before anything is created.
+--claude ignores --size and the Size: line.
+
+Before anything is created but the row lock file below,
+skills/orchestrate/design_tier.py gate checks the row's DESIGN-TIER: line in
+FILE against the floor its paths compute. A
+tier 2 or 3 row also needs one DESIGN-PASS: line in FILE naming a design-pass
+receipt under DIR that the review runner wrote and indexed, approved with no
+open BUG and bound to this row's current scope; the round-1 dispatch records
+it in DIR/dispatch/ID.design, and later rounds read that record. When its own
+gate reported creating that record, the dispatch says so on stderr once its
+brief is written and its lock released:
+  design record ROW: recorded PATH
+and prints nothing of the kind at a later round, for a row below tier 2, or
+when it stops.
+In its place, never beside it, the owner's Design pass exception:
+line carries an election to dispatch without an approved pass: it names this
+row's current scope and the row's own design-pass receipts under DIR, which
+the gate checks whatever their verdict, and the record keeps the line. For a
+row first dispatched before the gate wrote that record, a
+later round refuses design_record_missing until design_tier.py adopt records
+the pass. A refusal is one named stderr line, exit 2. The grammar and every
+refusal name are in design_tier.py.
+
+A round-1 dispatch is all or nothing. Before it writes its round record,
+the gate refuses a row whose DESIGN: block the brief renderer would refuse
+(design_block_missing, design_block_incomplete, design_block_unknown_part,
+...), so such a row stops before anything is created. From the gate's pass
+until the brief is written, a dispatch that stops (any other render refusal,
+a worktree or base-record refusal) takes back what it created: the worktree
+it added (git worktree remove, never forced; a worktree that was there before
+is never removed) and, at round 1, the round record its own gate created.
+The gate runs with --report-record and names the record it created by its
+device and inode, taken from the file it wrote; the record is removed only
+while that path still holds that file. A record the gate did not report
+creating (one another dispatch wrote, before or during this one) is never
+removed, and no later round's record is ever removed. A record that is not
+removed, or a gate report that does not read, leaves the record in place
+with one warning line on stderr naming it, and the dispatch keeps its own
+exit code. The branch, the hand-back dir, the base record below and the lane
+registry rows stay, and a rerun reuses them, so a corrected re-dispatch needs
+no hand removal.
+
+Dispatches of one row never overlap. Before the gate runs, a dispatch takes
+the row lock: an exclusive, non-blocking flock on the file DIR/dispatch/ID.lock
+(beside the base record below), through a descriptor the dispatch keeps open
+until its brief is written or its rollback has finished, so no dispatch of the
+row can read a round record another dispatch of the row may still take back.
+The kernel frees the lock when that descriptor is closed, or when the
+dispatch and every process that inherited the descriptor have exited, so a
+killed dispatch frees its own lock. The descriptor is closed before the lane
+is queued: a lane never holds the lock. The lock file is never removed:
+DIR/dispatch and ID.lock stay after every dispatch, as ID.base and ID.design
+do, so a dispatch refused at the gate leaves DIR/dispatch/ID.lock behind,
+unlocked. Once it holds the lock, the dispatch writes one holder record, the
+whole content of the file:
+  pid=<digits> host=<hostname, whitespace as _> started=<YYYY-MM-DDTHH:MM:SSZ>
+the pid being roll-dispatch's own. A dispatch that finds the lock held reads
+that record and refuses at once, exit 2, creating and removing nothing and
+leaving the file as it is; it never waits, and no lock is ever broken:
+  roll_dispatch_row_busy                 another dispatch of the row holds the
+                                         lock (the line names its pid, host
+                                         and start, or says holder unknown
+                                         when the record does not read); the
+                                         lock path is a directory or not a
+                                         regular file; or the lock could not
+                                         be taken
+  roll_dispatch_lock_holder_gone         the lock is held, but its record names
+                                         a pid on this host that is not
+                                         running: something that dispatch
+                                         started inherited the descriptor
+On roll_dispatch_lock_holder_gone, find the holder with lsof on the lock path
+and end that process; the kernel then frees the lock. A lock file is never
+removed by hand: if its holder is dead, the kernel has already freed it. The
+one removal a person makes here is a directory at the lock path, which a
+dispatch from before the lock became a file left, and only after checking
+that no dispatch of the row is running.
+Every removal on the rollback first checks that the file at the lock path is
+still the one this dispatch holds (a regular file with its descriptor's
+device and inode). A dispatch that finds it is not (a person deleted or
+replaced the lock file of a running dispatch) removes nothing at all: no
+record and no worktree. It prints one stderr line, once per run:
+  roll_dispatch_lock_lost: ROW LOCK      the row lock at LOCK is not this run's
+On the rollback it keeps its own exit code. On the success path, checked once
+the brief is written, it keeps the brief, the worktree and the records,
+launches no lane (no AGENT_BRIEF line, no roll-queue.sh call) and exits 2. The
+lock does not guard against that person: once the file at the path is not
+the one a running dispatch holds, a second dispatch can take a new one and
+overlap it. Never delete or rename a lock file. The
+lock lies where the base record does, so a dispatch dir inside the worktree,
+the git common dir or the hand-back dir refuses
+roll_dispatch_base_record_unconfined before the lock is taken.
+
+Before the brief is rendered, the gate's base is taken from the row's dispatch
+record DIR/dispatch/ID.base: one line holding a full 40-hex commit id, then a
+newline. It is resolved from a ref once per row and never again: the row's
+first dispatch (--round 1, no record yet) writes the merge base of the
+worktree's HEAD and refs/remotes/origin/main there, before any lane of the row
+runs. Every dispatch that finds the record reads it and reads no ref; the id
+must name a commit that is an ancestor of the worktree's HEAD.
+scripts/roll-verify.sh and scripts/lane-launch.sh read the same record as the
+builder return check's --base. The record sits outside the worktree, its git
+common dir and the hand-back dir, and the lane profiles keep DIR/dispatch
+read-only, so a lane cannot rewrite it. Refused, exit 2:
+  roll_dispatch_base_record_missing      a later round (N > 1) finds no record
+  roll_dispatch_base_record_malformed    not a regular file holding exactly one
+                                         40-hex id and a newline
+  roll_dispatch_base_record_not_a_commit the id names no commit
+  roll_dispatch_base_record_not_ancestor the id is not an ancestor of HEAD
+  roll_dispatch_base_unresolved          the first dispatch's merge base does
+                                         not resolve
+  roll_dispatch_base_record_unconfined   the record would land inside one of
+                                         those roots
+  roll_dispatch_base_record_unwritable   the record could not be created (or
+                                         appeared meanwhile)
+
+After the brief is rendered, the open `-H` hardening tickets in the harness
+roadmaps whose text names a file of the row's `Collision group:` line (in FILE)
+of the repository (the clone's origin remote) are written under `## Hardening in scope`
+to DIR/handback/ID-rN/hardening-in-scope.md, and appended to the brief when there is
+anything to list (open tickets or `unparsed:` lines). It is a read-only report: a missing
+harness root, an unreadable roadmaps directory or a failed read prints one warning on
+stderr and never stops the dispatch. One line,
+HARDENING_IN_SCOPE=<path>, names the file. The grammar is in scripts/hardening_debt.py.
+
+--claude, numeric round 2 or more: before the AGENT_BRIEF line, the round's
+head record DIR/dispatch/ID-rN.head is published through scripts/lane_result.py
+--publish-round with the worktree's HEAD, the worktree, its git common dir and
+the hand-back dir as roots, and the round kind and --diff-main this dispatch
+resolved, as roll-queue.sh and lane-launch.sh publish it on their routes, so
+roll-verify.sh finds it whichever way the seat starts the builder (the Agent
+tool or claude-lane.sh). A complete record for the same inputs is reused;
+round 1 publishes none. A publisher refusal launches nothing (no AGENT_BRIEF
+line) and leaves the brief, the worktree and the records. Refused, exit 2:
+  roll_dispatch_round_head_REASON: RECORD  REASON is the publisher's own
+                                         (invalid, unconfined, malformed,
+                                         conflict, snapshot_incomplete,
+                                         snapshot_invalid, unwritable); a
+                                         failure it does not name is invalid
+
+Prints at most six lines, seven with --item.
+EOF
+}
+
+scratch="" row="" round="" repo_path="" branch="" wt="" row_lines="" item=""
+fix=0 mode="" omp_model="" omp_thinking="" claude=0 row_history="" size=""
+from_receipts="" pr="" receipts_round="" seat_flag="" unclaimed_reason="" unclaimed_set=0
+round_kind="" diff_main=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    --sot|--queue)
+      echo "roll-dispatch: --sot and --queue are retired: the markdown queue is no longer a dispatch source; dispatch the row with --item <ID> (or --row-lines FILE)" >&2
+      exit 2 ;;
+    --scratch|--row|--round|--repo-path|--branch|--wt|--row-lines|--item)
+      if [ $# -lt 2 ]; then echo "roll-dispatch: $1 needs a value" >&2; exit 2; fi
+      case "$1" in
+        --scratch) scratch="$2" ;;
+        --row) row="$2" ;;
+        --round) round="$2" ;;
+        --repo-path) repo_path="$2" ;;
+        --branch) branch="$2" ;;
+        --wt) wt="$2" ;;
+        --row-lines) row_lines="$2" ;;
+        --item) item="$2" ;;
+      esac
+      shift 2 ;;
+    --round-kind|--diff-main)
+      option="$1"
+      if [ $# -lt 2 ] || [ -z "$2" ]; then echo "roll-dispatch: $option needs a value" >&2; exit 2; fi
+      if [ "$option" = --round-kind ]; then
+        if [ -n "$round_kind" ]; then echo "roll-dispatch: repeated --round-kind" >&2; exit 2; fi
+        round_kind="$2"
+      else
+        if [ -n "$diff_main" ]; then echo "roll-dispatch: repeated --diff-main" >&2; exit 2; fi
+        diff_main="$2"
+      fi
+      shift 2 ;;
+    --fix) fix=1; shift ;;
+    --from-receipts|--pr|--receipts-round)
+      if [ $# -lt 2 ] || [ -z "$2" ]; then echo "roll-dispatch: $1 needs a value" >&2; exit 2; fi
+      case "$1" in
+        --from-receipts) from_receipts="$2" ;;
+        --pr) pr="$2" ;;
+        --receipts-round) receipts_round="$2" ;;
+      esac
+      shift 2 ;;
+    --row-history)
+      if [ $# -lt 2 ] || [ -z "$2" ]; then echo "roll-dispatch: --row-history needs a value" >&2; exit 2; fi
+      row_history="$2"; shift 2 ;;
+    --seat)
+      if [ $# -lt 2 ] || ! [[ "$2" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]; then
+        echo "roll-dispatch: --seat needs a seat name matching [A-Za-z0-9][A-Za-z0-9._-]{0,63}" >&2; exit 2
+      fi
+      seat_flag="$2"; shift 2 ;;
+    --unclaimed)
+      if [ $# -lt 2 ] || [ -z "${2//[[:space:]]/}" ] || [[ "$2" == *$'\n'* ]] || [[ "$2" == *$'\r'* ]]; then
+        echo "roll-dispatch: --unclaimed needs a one-line, non-empty reason" >&2; exit 2
+      fi
+      unclaimed_reason="$2"; unclaimed_set=1; shift 2 ;;
+    --size)
+      if [ $# -lt 2 ] || [ -z "$2" ]; then echo "roll-dispatch: --size needs a value" >&2; exit 2; fi
+      case "$2" in
+        S|M|L) size="$2" ;;
+        *) echo "roll-dispatch: --size must be S, M, or L" >&2; exit 2 ;;
+      esac
+      shift 2 ;;
+    --unattended|--attended) mode="$1"; shift ;;
+    --detached)
+      if [ $# -lt 3 ]; then echo "roll-dispatch: --detached needs MODEL THINKING" >&2; exit 2; fi
+      omp_model="$2"; omp_thinking="$3"; shift 3 ;;
+    --claude) claude=1; shift ;;
+    *) echo "roll-dispatch: unrecognized argument: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+for need in scratch row round repo_path branch wt; do
+  if [ -z "${!need}" ]; then
+    echo "roll-dispatch: --${need//_/-} is required" >&2
+    exit 2
+  fi
+done
+if [ -n "$row_lines" ] && [ -n "$item" ]; then
+  echo "roll_dispatch_row_source: give exactly one of --row-lines FILE and --item ITEM (got both)" >&2
+  exit 2
+fi
+if [ -z "$row_lines" ] && [ -z "$item" ]; then
+  echo "roll_dispatch_row_source: give exactly one of --row-lines FILE and --item ITEM (got neither)" >&2
+  exit 2
+fi
+# A round's lock, records and hand-back dir are keyed on --row, so the spec an
+# --item dispatch builds from must be that row's: the two name one id.
+if [ -n "$item" ] && [ "$item" != "$row" ]; then
+  echo "roll_dispatch_item_row_mismatch: --item $item is not --row $row (a round builds from its own row's spec)" >&2
+  exit 2
+fi
+# The row names paths (worktree, hand-back dir, roll-queue's job dir), so it is
+# one plain path component: no '/', no leading dot. Same grammar as
+# mk-builder-brief.py, checked here before anything is created.
+if ! python3 -I -c 'import re, sys; sys.exit(0 if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", sys.argv[1]) else 1)' "$row"; then
+  echo "roll_dispatch_bad_row: --row must match [A-Za-z0-9][A-Za-z0-9._-]* (got $row)" >&2
+  exit 2
+fi
+if [ -n "$omp_model" ] && [ "$claude" -eq 1 ]; then
+  echo "roll-dispatch: --detached and --claude are exclusive" >&2
+  exit 2
+fi
+if [ -z "$omp_model" ] && [ "$claude" -eq 0 ]; then
+  echo "roll-dispatch: one of --detached MODEL THINKING or --claude is required" >&2
+  exit 2
+fi
+# mk-builder-brief.py refuses --row-history without --fix, and roll-queue.sh
+# refuses it with --attended; refuse both here before anything is created.
+if [ -n "$row_history" ] && [ "$fix" -eq 0 ]; then
+  echo "roll-dispatch: --row-history requires --fix" >&2
+  exit 2
+fi
+if [ -n "$row_history" ] && [ "$mode" = "--attended" ]; then
+  echo "roll-dispatch: --row-history cannot be used with --attended" >&2
+  exit 2
+fi
+# Validate election syntax before claims, locks, directories or publication.
+if [ -n "$round_kind" ] && [ "$round_kind" != code ] && [ "$round_kind" != evidence-only ]; then
+  echo "roll-dispatch: --round-kind must be code or evidence-only" >&2; exit 2
+fi
+if [ -n "$diff_main" ] && ! [[ "$diff_main" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "roll-dispatch: --diff-main must be a full lowercase commit id" >&2; exit 2
+fi
+if [ "$round_kind" = evidence-only ] || [ -n "$diff_main" ]; then
+  if [ "$fix" -ne 1 ] || ! [[ "${round#r}" =~ ^0*([2-9]|[1-9][0-9]+)$ ]]; then
+    echo "roll-dispatch: evidence-only and --diff-main require --fix and numeric round >=2" >&2; exit 2
+  fi
+fi
+if [ -n "$row_history" ] && { [ "$round_kind" = evidence-only ] || printf '%s\n' "$row_history" | grep -Fxq 'ROUND KIND: evidence-only'; }; then
+  echo "roll-dispatch: reserved or renderer-owned round history" >&2; exit 2
+fi
+# The receipt store, its pull request and its review round reach
+# mk-builder-brief.py together, for a fix round only; it refuses any other
+# set, so refuse it here before anything is created.
+receipt_args=0
+for value in "$from_receipts" "$pr" "$receipts_round"; do
+  [ -z "$value" ] || receipt_args=$((receipt_args + 1))
+done
+if [ "$receipt_args" -ne 0 ] && [ "$receipt_args" -ne 3 ]; then
+  echo "roll_dispatch_from_receipts_args: --from-receipts, --pr and --receipts-round go together (got $receipt_args of 3)" >&2
+  exit 2
+fi
+if [ "$receipt_args" -eq 3 ] && [ "$fix" -eq 0 ]; then
+  echo "roll_dispatch_from_receipts_args: --from-receipts needs --fix" >&2
+  exit 2
+fi
+
+if [ -n "$omp_model" ]; then
+  # roll-queue.sh runs the lane in <scratch>/<id>/worktree and takes no worktree
+  # argument, so a dispatch that names a model must name that path. realpath of the full
+  # <scratch>/<row>/worktree path (and of --wt) sees through a worktree symlink.
+  queue_wt="$(python3 -I -c 'import os, sys; print(os.path.realpath(os.path.join(sys.argv[1], sys.argv[2], "worktree")))' "$scratch" "$row")"
+  given_wt="$(python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$wt")"
+  if [ "$given_wt" != "$queue_wt" ]; then
+    echo "roll_dispatch_omp_wt_not_queue_worktree: --detached needs --wt $scratch/$row/worktree (resolves to $queue_wt; got $wt resolving to $given_wt)" >&2
+    exit 2
+  fi
+else
+  wt_name="$(python3 -I -c 'import os, sys; print(os.path.basename(os.path.normpath(sys.argv[1])))' "$wt")"
+  if [ "$wt_name" != "$row" ]; then
+    echo "roll_dispatch_wt_row_mismatch" >&2
+    exit 2
+  fi
+fi
+
+# The design tier, before anything is created. The round record it writes
+# for a tier 2 or 3 row must lie outside the worktree, the git common dir and
+# the hand-back dir, as the base record below.
+if [ ! -f "$DESIGN_TIER" ]; then
+  echo "roll_dispatch_design_gate_missing: $DESIGN_TIER" >&2
+  exit 2
+fi
+
+# The holder, from launcher-pinned state only (see the usage text), through
+# the shared resolver scripts/seat_holder.py. Prints `HOLDER AGENT NAME_ONLY`
+# on exit 0; exit 3 `PINNED GIVEN` (a conflict), 4 (nothing pinned, no
+# --seat), 5 `SEAT REASON` (a pin that does not read). Any other exit (a
+# resolver that does not run) is refused below as internal.
+claim_holder="" claim_agent="" holder_rc=0
+holder_out="$(python3 -I "$SEAT_HOLDER" "${CLEANUP_SEAT:-}" "${CLEANUP_ITEMS_REGISTRY:-}" "$seat_flag")" || holder_rc=$?
+case "$holder_rc" in
+  0)
+    read -r claim_holder claim_agent holder_name_only <<<"$holder_out"
+    if [ -z "$claim_holder" ] || [ -z "$claim_agent" ]; then
+      echo "roll_dispatch_holder_unresolved - internal" >&2
+      exit 2
+    fi
+    [ "$holder_name_only" != 1 ] || printf 'roll_dispatch_holder_name_only %s\n' "$claim_agent" >&2
+    ;;
+  3) printf 'roll_dispatch_seat_conflict %s\n' "$holder_out" >&2; exit 2 ;;
+  4) echo "roll_dispatch_no_holder" >&2; exit 2 ;;
+  5) printf 'roll_dispatch_holder_unresolved %s\n' "$holder_out" >&2; exit 2 ;;
+  *) echo "roll_dispatch_holder_unresolved - internal" >&2; exit 2 ;;
+esac
+
+# --item: the row lines are the item's current spec, read once, here, before
+# the row lock and before anything is created. The render goes to a temporary
+# dir outside DIR, removed on every exit, so a refusal leaves nothing behind;
+# once the hand-back dir exists it is installed there and read from there.
+# Its first line names the item and the spec version; that version is the
+# one ROW_SPEC_VERSION= prints.
+render_dir=""
+spec_version=""
+drop_render() {
+  [ -n "$render_dir" ] || return 0
+  rm -f "$render_dir/row-lines.md" "$render_dir/row-item.err" 2>/dev/null || :
+  rmdir "$render_dir" 2>/dev/null || :
+  render_dir=""
+}
+if [ -n "$item" ]; then
+  render_dir="$(mktemp -d "${TMPDIR:-/tmp}/roll-dispatch-item.XXXXXX")" || {
+    echo "roll_dispatch_item_refused: $item (no temporary dir for the render)" >&2
+    exit 2
+  }
+  trap drop_render EXIT
+  item_rc=0
+  bash "$ROW_ITEM" row-lines --out "$render_dir/row-lines.md" --harness roll-dispatch \
+    --agent roll-dispatch -- "$item" > /dev/null 2> "$render_dir/row-item.err" || item_rc=$?
+  if [ "$item_rc" -ne 0 ]; then
+    printf 'roll_dispatch_item_refused: %s (row-item exited %s: %s)\n' "$item" "$item_rc" \
+      "$(head -n 1 "$render_dir/row-item.err" 2>/dev/null)" >&2
+    exit 2
+  fi
+  spec_version="$(python3 -I -c '
+import re, sys
+path, item = sys.argv[1], sys.argv[2]
+try:
+    with open(path, "rb") as handle:
+        first = handle.readline().decode("utf-8")
+except (OSError, UnicodeDecodeError):
+    raise SystemExit(1)
+m = re.fullmatch(r"Ledger item (\S+) spec version ([1-9][0-9]*)\n", first)
+if not m or m.group(1) not in (item, "rm-" + item):
+    raise SystemExit(1)
+print(m.group(2))
+' "$render_dir/row-lines.md" "$item")" || spec_version=""
+  if [ -z "$spec_version" ]; then
+    echo "roll_dispatch_item_refused: $item (the rendered row lines do not name the item and a spec version on their first line)" >&2
+    exit 2
+  fi
+  row_lines="$render_dir/row-lines.md"
+fi
+
+# The row claim: after the --item render, before the row lock and before
+# anything is created (see the usage text). ri_* hold one bounded row-item
+# call's verdict: ok|fail, row-item's exit code (- when the runner never saw
+# one), the item or the failure token, and the holder a row_item_held names.
+row_item_timeout="${ROLL_DISPATCH_ROW_ITEM_TIMEOUT:-15}"
+row_item_run() {
+  local verdict="" rc=0
+  ri_verdict=fail; ri_rc=-; ri_token=unparsed; ri_holder=-
+  verdict="$(python3 -I "$LAUNCH_ROWS" run --detail --timeout "$row_item_timeout" \
+    --helper "$ROW_ITEM" -- "$@" --harness roll-dispatch --agent "$claim_agent" 2>/dev/null)" || rc=$?
+  [ "$rc" -eq 0 ] || return 0
+  if [[ "$verdict" =~ ^ok\ ([0-9]{1,9})\ ([A-Za-z0-9_.-]+)$ ]]; then
+    ri_verdict=ok; ri_rc="${BASH_REMATCH[1]}"; ri_token="${BASH_REMATCH[2]}"
+  elif [[ "$verdict" =~ ^fail\ ([0-9]{1,9}|-)\ (row_item_held)\ ([A-Za-z0-9][A-Za-z0-9._:@+-]{0,199}|-)$ ]]; then
+    ri_rc="${BASH_REMATCH[1]}"; ri_token="${BASH_REMATCH[2]}"; ri_holder="${BASH_REMATCH[3]}"
+  elif [[ "$verdict" =~ ^fail\ ([0-9]{1,9}|-)\ ([A-Za-z0-9_.-]+)$ ]]; then
+    ri_rc="${BASH_REMATCH[1]}"; ri_token="${BASH_REMATCH[2]}"
+  fi
+  return 0
+}
+# The ledger did not answer: the only verdicts --unclaimed may pass.
+claim_unavailable() {
+  case "$ri_token" in
+    timeout|timeout_unreaped) [ "$ri_rc" = - ] ;;
+    row_item_ledger_failed|row_item_read_failed) [ "$ri_rc" = 2 ] ;;
+    ledger_unset) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+unclaimed_token=""
+if [ -z "${LEDGER_DB:-}" ]; then
+  ri_verdict=fail; ri_rc=-; ri_token=ledger_unset; ri_holder=-
+else
+  row_item_run claim "$row" --seat "$claim_holder" --ttl 43200
+  if [ -z "$item" ] && [ "$ri_verdict" = fail ] && [ "$ri_rc" = 1 ] && [ "$ri_token" = row_item_not_found ]; then
+    row_item_run ensure "$row" --title "$row" --source "row:$row"
+    if [ "$ri_verdict" = ok ]; then
+      printf 'roll_dispatch_item_minted %s\n' "$row" >&2
+      row_item_run claim "$row" --seat "$claim_holder" --ttl 43200
+    fi
+  fi
+fi
+# The seat's own handed-off row: row-item answers the holding seat's claim on a
+# row it holds through an open loop hand-off with the finding
+# row_item_loop_held, exit 0, nothing written (another holder's is
+# row_item_held). That one verdict is the claim holding.
+if [ "$ri_verdict" = fail ] && [ "$ri_rc" = 0 ] && [ "$ri_token" = row_item_loop_held ]; then
+  ri_verdict=ok
+fi
+if [ "$ri_verdict" != ok ]; then
+  if [ "$ri_token" = row_item_held ]; then
+    printf 'roll_dispatch_row_claimed %s %s\n' "$row" "$ri_holder" >&2
+    exit 2
+  elif claim_unavailable; then
+    if [ "$unclaimed_set" -eq 1 ]; then
+      printf 'roll_dispatch_unclaimed %s %s %s\n' "$row" "$ri_token" "$unclaimed_reason" >&2
+      unclaimed_token="$ri_token"
+    else
+      printf 'roll_dispatch_row_unconfirmed %s %s\n' "$row" "$ri_token" >&2
+      exit 2
+    fi
+  else
+    printf 'roll_dispatch_row_claim_refused %s %s\n' "$row" "$ri_token" >&2
+    exit 2
+  fi
+fi
+
+# The paths this dispatch may take back if it stops below: the round record
+# at the resolved scratch dir (where design_tier.py writes it) and the
+# worktree path as it resolves before it exists.
+scratch_real="$(python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$scratch")"
+wt_planned="$(python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$wt")"
+gate_common="$(git -C "$repo_path" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+gate_args=(gate --report-record --row "$row" --row-lines "$row_lines" --scratch "$scratch" --round "$round"
+  --root "$wt" --root "${gate_common:-$repo_path}" --root "$scratch/handback/${row}-r${round}")
+design_record="$scratch_real/dispatch/${row}.design"
+
+# One dispatch of the row at a time, from before the gate until the brief is
+# written or the rollback below has finished: a second dispatch of the row
+# could otherwise read the round record this one's gate created and complete
+# on it, and this one's rollback would then take that record back. The lock is
+# an exclusive flock on fd 9, opened on DIR/dispatch/ID.lock, a file beside the
+# base record that no dispatch ever removes. The kernel holds it while this
+# process, or any process that inherited fd 9, lives, and frees it at the close
+# or the exit, so a killed dispatch leaves no lock for a person to clear and
+# release has nothing to compare or remove. A dispatch that finds it held
+# refuses at once, never waits, never breaks it, and touches nothing. A lock
+# file that is no longer the file fd 9 holds (a person deleted or replaced it)
+# removes nothing at all, on the rollback and on the success path; the success
+# path then launches no lane and exits 2. This does not close the race against
+# that person: once the path holds another file, a second dispatch can take it
+# while this one runs. It closes it against every other schedule, since no
+# second dispatch can take the lock while this process lives.
+# It lies where the base record lies, so a dispatch dir inside the planned
+# worktree, the git common dir or the hand-back dir is refused before the lock
+# would create anything there, as the base record is refused below.
+row_lock="$scratch_real/dispatch/${row}.lock"
+if ! python3 -I -c '
+import os, sys
+scratch, paths, roots = sys.argv[1], sys.argv[2:4], sys.argv[4:]
+for path in paths:
+    real = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+    if os.path.dirname(real) != os.path.join(os.path.realpath(scratch), "dispatch"):
+        raise SystemExit(1)
+    for root in roots:
+        root = os.path.realpath(root)
+        if os.path.commonpath([real, root]) == root:
+            raise SystemExit(1)
+' "$scratch_real" "$scratch_real/dispatch/${row}.base" "$row_lock" \
+  "$wt_planned" "${gate_common:-$repo_path}" "$scratch_real/handback/${row}-r${round}"; then
+  echo "roll_dispatch_base_record_unconfined: $scratch_real/dispatch/${row}.base is not a dispatch record outside the worktree, git common dir and hand-back dir" >&2
+  exit 2
+fi
+# fd 9 is the row lock. The path is checked before the open: a directory (a
+# lock from before the lock became a file) is left for a person to remove,
+# and a symlink or anything else that is not a regular file is never opened.
+# The open appends, so a refusal never truncates the holder's record.
+lock_rc=0
+if ! mkdir -p "$scratch_real/dispatch" 2>/dev/null; then
+  lock_rc=1
+elif [ -L "$row_lock" ]; then
+  lock_rc=1
+elif [ -d "$row_lock" ]; then
+  echo "roll_dispatch_row_busy: $row (the lock $row_lock is a directory, left by a dispatch from before the lock became a file; if no dispatch of $row is running, remove it by hand)" >&2
+  exit 2
+elif [ -e "$row_lock" ] && [ ! -f "$row_lock" ]; then
+  lock_rc=1
+else
+  { exec 9>>"$row_lock"; } 2>/dev/null || lock_rc=1
+fi
+# Exit 0: this dispatch holds the flock on fd 9, fd 9 and the path are the
+# same regular file, and the holder record is written. Exit 3: the lock is
+# held; the refusal line is printed. Anything else: no lock. A held lock's
+# record is only read, never written.
+if [ "$lock_rc" -eq 0 ]; then
+  python3 -I -c '
+import fcntl, os, re, socket, stat, sys, time
+row, lock, pid = sys.argv[1:4]
+host = re.sub(r"\s", "_", socket.gethostname()) or "unknown"
+try:
+    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    data = b""
+    try:
+        fd = os.open(lock, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            if stat.S_ISREG(os.fstat(fd).st_mode):
+                data = os.read(fd, 4096)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+    try:
+        record = data.decode("utf-8")
+    except UnicodeDecodeError:
+        record = ""
+    m = re.fullmatch(r"pid=([0-9]+) host=(\S+) started=([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)\n", record)
+    who = "holder unknown"
+    if m:
+        holder_pid, holder_host, started = m.groups()
+        who = "pid %s on host %s since %s" % (holder_pid, holder_host, started)
+        if holder_host == host:
+            try:
+                os.kill(int(holder_pid), 0)
+            except ProcessLookupError:
+                sys.stderr.write(
+                    "roll_dispatch_lock_holder_gone: %s %s (%s is not running; something it started still "
+                    "holds the lock; it is never broken: find the holder with lsof %s)\n" % (row, lock, who, lock))
+                raise SystemExit(3)
+            except (OSError, OverflowError, ValueError):
+                pass
+    sys.stderr.write("roll_dispatch_row_busy: %s (the dispatch of %s at %s holds the lock %s; it is never "
+                     "broken: wait for it)\n" % (row, row, who, lock))
+    raise SystemExit(3)
+except OSError:
+    raise SystemExit(1)
+try:
+    held, at = os.fstat(9), os.lstat(lock)
+except OSError:
+    raise SystemExit(1)
+if not stat.S_ISREG(at.st_mode) or (held.st_dev, held.st_ino) != (at.st_dev, at.st_ino):
+    raise SystemExit(1)
+record = ("pid=%s host=%s started=%s\n" % (pid, host, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))).encode("utf-8")
+try:
+    os.ftruncate(9, 0)
+    if os.write(9, record) != len(record):
+        raise SystemExit(1)
+except OSError:
+    raise SystemExit(1)
+' "$row" "$row_lock" "$$" || lock_rc=$?
+fi
+if [ "$lock_rc" -ne 0 ]; then
+  exec 9>&-
+  if [ "$lock_rc" -ne 3 ]; then
+    echo "roll_dispatch_row_busy: $row (could not take the lock $row_lock)" >&2
+  fi
+  exit 2
+fi
+# lock_held only keeps the release from running twice; it is not ownership.
+lock_held=1
+# The one check that the file at the lock path is the one this run holds on
+# fd 9 (lstat: a regular file, the device and inode of fstat(9)), run in the
+# same process as the step it guards. `owned LOCK` is the check alone;
+# `drop-record LOCK RECORD MADE` then unlinks RECORD only while it is still the
+# file MADE names. Exit 0: done. Exit 4: the lock is not this run's (gone, or
+# another file), and nothing was touched. Exit 1: it is, but the step failed.
+row_lock_py='
+import os, stat, sys
+def owned(lock):
+    try:
+        held, at = os.fstat(9), os.lstat(lock)
+    except OSError:
+        return False
+    return stat.S_ISREG(at.st_mode) and (held.st_dev, held.st_ino) == (at.st_dev, at.st_ino)
+verb, lock, rest = sys.argv[1], sys.argv[2], sys.argv[3:]
+if verb not in ("owned", "drop-record"):
+    raise SystemExit(1)
+if not owned(lock):
+    raise SystemExit(4)
+if verb == "drop-record":
+    path, made = rest
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        raise SystemExit(0)
+    except OSError:
+        raise SystemExit(1)
+    if "%d:%d" % (st.st_dev, st.st_ino) != made:
+        raise SystemExit(1)
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        raise SystemExit(1)
+'
+# The release: the owned check, then the close of fd 9, which frees the lock.
+# The lock file stays. Returns 1, after one roll_dispatch_lock_lost line, when
+# the check fails (or cannot run): the lock was not this run's any more.
+release_row_lock() {
+  [ "$lock_held" -eq 1 ] || return 0
+  lock_held=0
+  local owned_rc=0
+  python3 -I -c "$row_lock_py" owned "$row_lock" || owned_rc=$?
+  exec 9>&-
+  if [ "$owned_rc" -ne 0 ]; then
+    printf 'roll_dispatch_lock_lost: %s %s\n' "$row" "$row_lock" >&2
+    return 1
+  fi
+  return 0
+}
+
+# All or nothing until the brief is written. The round record is this
+# dispatch's only when its own gate call reports creating it: the gate prints
+# `design record <ROW>: created <dev>:<ino>` on stdout, the identity of the
+# file it wrote, and nothing when it wrote none. A record found at the path is
+# never taken as this dispatch's: a concurrent dispatch of the row may have
+# written it before or while this gate ran. The record is removed on the way
+# out only while that path still holds the reported file; every writer creates
+# the record exclusively and this is its only remover, so a file at the path
+# with another identity is another writer's and stays. A gate report that does
+# not read removes nothing. Before it removes anything the rollback checks
+# that the file at the lock path is still the one this run holds on fd 9 (same
+# device and inode), and the record's removal and the release check it again
+# in their own process: a lock file replaced or gone meanwhile means the
+# exclusion that makes a removal safe is gone (another dispatch of the row may
+# be using the worktree and the record), so nothing at all is removed (record,
+# worktree) and one line,
+# `roll_dispatch_lock_lost: <ROW> <lock path>`, says so, once per run. A
+# worktree is removed only when this dispatch added it, never forced. No
+# later round's record is ever removed.
+record_made=""
+record_report_bad=0
+worktree_created=0
+wt_abs=""
+undo_dispatch() {
+  local rc=$?
+  trap - EXIT
+  drop_render
+  local owned_rc=0
+  python3 -I -c "$row_lock_py" owned "$row_lock" || owned_rc=$?
+  if [ "$owned_rc" -ne 0 ]; then
+    printf 'roll_dispatch_lock_lost: %s %s\n' "$row" "$row_lock" >&2
+    lock_held=0
+    exit "$rc"
+  fi
+  if [ "$worktree_created" -eq 1 ]; then
+    git -C "$repo_path" worktree remove "${wt_abs:-$wt_planned}" >/dev/null 2>&1 \
+      || printf 'warning: roll-dispatch could not remove the worktree it created: %s\n' "${wt_abs:-$wt_planned}" >&2
+  fi
+  local record_kept=0 record_rc=0
+  if [ -n "$record_made" ]; then
+    python3 -I -c "$row_lock_py" drop-record "$row_lock" "$design_record" "$record_made" \
+      || record_rc=$?
+    if [ "$record_rc" -eq 4 ]; then
+      printf 'roll_dispatch_lock_lost: %s %s\n' "$row" "$row_lock" >&2
+      lock_held=0
+    elif [ "$record_rc" -ne 0 ]; then
+      record_kept=1
+    fi
+  elif [ "$record_report_bad" -eq 1 ] && { [ -e "$design_record" ] || [ -L "$design_record" ]; }; then
+    record_kept=1
+  fi
+  [ "$record_kept" -eq 0 ] \
+    || printf 'warning: roll-dispatch left the design record in place (not the file its gate created, or not removable): %s\n' "$design_record" >&2
+  release_row_lock || :
+  exit "$rc"
+}
+trap undo_dispatch EXIT
+
+gate_rc=0
+gate_out="$(python3 -I "$DESIGN_TIER" "${gate_args[@]}")" || gate_rc=$?
+if [ "$gate_rc" -ne 0 ]; then
+  [ "$gate_rc" -eq 2 ] || echo "roll_dispatch_design_gate_failed: design_tier.py exited $gate_rc" >&2
+  exit 2
+fi
+if [ -n "$gate_out" ]; then
+  # One line, at round 1 only: anything else names no file this dispatch may remove.
+  record_report_rest="${gate_out#"design record ${row}: created "}"
+  if [ "$round" = 1 ] && [ "$record_report_rest" != "$gate_out" ] \
+    && [[ "$record_report_rest" =~ ^[0-9]+:[0-9]+$ ]]; then
+    record_made="$record_report_rest"
+  else
+    record_report_bad=1
+  fi
+fi
+
+if [ -e "$wt" ]; then
+  # An existing path is reused only when it is this clone's worktree on this branch.
+  wt_top="$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null || true)"
+  if [ -z "$wt_top" ] || [ "$(cd "$wt_top" && pwd -P)" != "$(cd "$wt" && pwd -P)" ]; then
+    echo "roll_dispatch_wt_not_toplevel" >&2
+    exit 2
+  fi
+  wt_common="$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  repo_common="$(git -C "$repo_path" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  if [ -z "$wt_common" ] || [ -z "$repo_common" ] \
+    || [ "$(cd "$wt_common" && pwd -P)" != "$(cd "$repo_common" && pwd -P)" ]; then
+    echo "roll_dispatch_wt_wrong_repo" >&2
+    exit 2
+  fi
+  if [ "$(git -C "$wt" rev-parse --abbrev-ref HEAD 2>/dev/null || true)" != "$branch" ]; then
+    echo "roll_dispatch_wt_wrong_branch" >&2
+    exit 2
+  fi
+else
+  # The checkout runs the clone's hooks, which may leave a process running past
+  # this dispatch; none of them gets the row lock (fd 9).
+  if git -C "$repo_path" show-ref --verify --quiet "refs/heads/$branch"; then
+    git -C "$repo_path" worktree add -q "$wt" "$branch" >&2 9>&-
+  else
+    git -C "$repo_path" worktree add -q -b "$branch" "$wt" origin/main >&2 9>&-
+  fi
+  worktree_created=1
+fi
+wt_abs="$(cd "$wt" && pwd -P)"
+repo_abs="$(cd "$repo_path" && pwd -P)"
+scratch_abs="$(mkdir -p "$scratch" && cd "$scratch" && pwd -P)"
+if [ -n "$omp_model" ]; then
+  # The same rule, re-checked on the created path as roll-queue.sh resolves it.
+  queue_wt_abs="$(python3 -I -c 'import os, sys; print(os.path.realpath(os.path.join(sys.argv[1], sys.argv[2], "worktree")))' "$scratch_abs" "$row")"
+  if [ "$wt_abs" != "$queue_wt_abs" ]; then
+    echo "roll_dispatch_omp_wt_not_queue_worktree: --detached needs --wt $scratch_abs/$row/worktree (resolves to $queue_wt_abs; got $wt resolving to $wt_abs)" >&2
+    exit 2
+  fi
+  # Through a symlink the registered root is the target, and row-state.py names
+  # such a root by its basename, so the target must carry the row id.
+  if [ "$wt_abs" != "$scratch_abs/$row/worktree" ] && [ "$(basename "$wt_abs")" != "$row" ]; then
+    echo "roll_dispatch_wt_row_mismatch: --detached queue worktree resolves to $wt_abs, whose name is not the row id $row" >&2
+    exit 2
+  fi
+# The lexical check above runs before a worktree add; this one sees through a
+# symlink, since lane_roots.py registers the canonical path and row-state.py
+# finds a row by that path's basename.
+elif [ "$(basename "$wt_abs")" != "$row" ]; then
+  echo "roll_dispatch_wt_row_mismatch" >&2
+  exit 2
+fi
+# Both launch modes, before publishing a brief. Keep account data and command
+# diagnostics out of the dispatch log, including on a failed config write.
+python3 -I -c '
+import json, re, subprocess, sys
+
+def run(*args):
+    try:
+        result = subprocess.run(args, cwd=sys.argv[1], stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=15, encoding="utf-8")
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
+        return None
+    return result.stdout.removesuffix("\n") if result.returncode == 0 else None
+
+def refuse(reason):
+    print(reason, file=sys.stderr)
+    sys.exit(2)
+
+def origin(*flags):
+    url = run("git", "remote", "get-url", "--all", *flags, "origin")
+    match = re.fullmatch(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)"
+                         r"([a-z0-9][a-z0-9-]*/[a-z0-9_.-]+?)(?:\.git)?/?", (url or "").lower())
+    if not match or match[1].split("/")[1] in (".", ".."):
+        refuse("roll_dispatch_visibility_unknown")
+    return match[1]
+
+slug = origin()
+if origin("--push") != slug:
+    refuse("roll_dispatch_visibility_unknown")
+visibility = run("gh", "repo", "view", "github.com/" + slug, "--json", "visibility", "--jq", ".visibility")
+if visibility in ("PRIVATE", "INTERNAL"):
+    sys.exit(0)
+# The four vendor sources fetched without credentials in skills-ci.yml.
+if visibility != "PUBLIC" and slug not in {
+    "smithadifd/delegation", "smithadifd/harness-core", "smithadifd/job-host", "smithadifd/review-gate",
+}:
+    refuse("roll_dispatch_visibility_unknown")
+
+try:
+    user = json.loads(run("gh", "api", "--hostname", "github.com", "user", "--jq", "{id,login,name}") or "")
+    uid, login, name = user["id"], user["login"], user["name"]
+except (ValueError, TypeError, KeyError):
+    refuse("roll_dispatch_identity_failed")
+if (type(uid) is not int or uid <= 0 or not isinstance(login, str)
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", login)
+        or not isinstance(name, str) or not name.strip() or not name.isprintable() or re.search(r"[<>]", name)):
+    refuse("roll_dispatch_identity_failed")
+email = f"{uid}+{login}@users.noreply.github.com"
+if run("git", "config", "--local", "--replace-all", "user.email", email) is None:
+    refuse("roll_dispatch_identity_failed")
+if run("git", "config", "--local", "--replace-all", "user.name", name) is None:
+    refuse("roll_dispatch_identity_failed")
+# Environment, includes and worktree settings can outrank local config.
+for kind in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"):
+    if not (run("git", "var", kind) or "").startswith(f"{name} <{email}> "):
+        refuse("roll_dispatch_identity_failed")
+' "$wt_abs"
+
+# Register once for both launch modes; lane_roots.py adds no row for a path it has.
+python3 -I "$ROOTS_HELPER" register --scratch "$scratch_abs" --path "$wt_abs" --branch "$branch" > /dev/null
+if [ "$worktree_created" -eq 1 ] && [ -n "${CLEANUP_ITEMS_REGISTRY:-}" ] && [ -n "${CLEANUP_SEAT:-}" ]; then
+  if ! python3 -I "$CLEANUP_HELPER" register --registry "$CLEANUP_ITEMS_REGISTRY" \
+    --repo "$repo_abs" --path "$wt_abs" --kind worktree --seat "$CLEANUP_SEAT" --row "$row" >/dev/null; then
+    printf 'warning: cleanup item not registered: %s\n' "$wt_abs" >&2
+  fi
+fi
+
+hb_dir="$scratch_abs/handback/${row}-r${round}"
+mkdir -p "$hb_dir"
+# --unclaimed, honoured above: the record beside the hand-back, written whole
+# to a new file and renamed over the name through the folder's descriptor, so
+# whatever sits at the name (a symlink, a FIFO, an old record) is replaced and
+# never opened. A directory at the name refuses.
+if [ -n "$unclaimed_token" ]; then
+  if ! python3 -I -c '
+import os, secrets, sys
+path, holder, token, reason = sys.argv[1:5]
+data = ("holder=%s\ntoken=%s\nreason=%s\n" % (holder, token, reason)).encode("utf-8")
+folder, name = os.path.split(path)
+dfd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+try:
+    temp = ".%s.%s.tmp" % (name, secrets.token_hex(8))
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=dfd)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.rename(temp, name, src_dir_fd=dfd, dst_dir_fd=dfd)
+    except BaseException:
+        try:
+            os.unlink(temp, dir_fd=dfd)
+        except OSError:
+            pass
+        raise
+finally:
+    os.close(dfd)
+' "$hb_dir/unclaimed.txt" "$claim_holder" "$unclaimed_token" "$unclaimed_reason" 2>/dev/null; then
+    echo "roll_dispatch_unclaimed_unrecorded: $hb_dir/unclaimed.txt" >&2
+    exit 2
+  fi
+fi
+# --item: install the render in the hand-back dir through row_item.py's own
+# --out writer, against the LEDGER_DB the render read: the dir is opened and
+# refused when it is the ledger's directory, then a new file and a rename over
+# any earlier render, both through that dir's descriptor (a symlink at the
+# name is replaced, never followed). The dispatch reads it from there.
+if [ -n "$item" ]; then
+  item_row_lines="$hb_dir/row-lines-r${round}.md"
+  if ! python3 -I -c '
+import os, sys
+sys.path.insert(0, sys.argv[1])
+import row_item
+src, dst, db = sys.argv[2], sys.argv[3], sys.argv[4]
+if not db.strip():
+    raise SystemExit(1)
+with open(src, "rb") as handle:
+    text = handle.read().decode("utf-8")
+row_item.write_out(dst, text, db)
+' "$SCRIPT_DIR" "$row_lines" "$item_row_lines" "${LEDGER_DB:-}" 2>/dev/null; then
+    echo "roll_dispatch_item_row_lines_unwritable: $item_row_lines" >&2
+    exit 2
+  fi
+  row_lines="$item_row_lines"
+  drop_render
+fi
+handback="$hb_dir/handback-${row}.md"
+brief="$hb_dir/brief-r${round}.md"
+
+# The gate's base: one record per row, resolved from a ref exactly once, at the
+# row's first dispatch and before any lane of the row runs. A lane can write
+# the git common dir and move origin/main, so every later dispatch of the row
+# reads the record and never a ref; roll-verify.sh and lane-launch.sh read it.
+base_record="$scratch_abs/dispatch/${row}.base"
+git_common="$(git -C "$wt_abs" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+if [ -z "$git_common" ] || ! python3 -I -c '
+import os, sys
+record, scratch, roots = sys.argv[1], sys.argv[2], sys.argv[3:]
+# The directory is resolved, the record itself is not: the reader refuses a
+# symlink there, and none is followed to decide where the record is.
+real = os.path.join(os.path.realpath(os.path.dirname(record)), os.path.basename(record))
+if os.path.dirname(real) != os.path.join(os.path.realpath(scratch), "dispatch"):
+    raise SystemExit(1)
+for root in roots:
+    root = os.path.realpath(root)
+    if os.path.commonpath([real, root]) == root:
+        raise SystemExit(1)
+' "$base_record" "$scratch_abs" "$wt_abs" "$git_common" "$hb_dir"; then
+  echo "roll_dispatch_base_record_unconfined: $base_record is not a dispatch record outside the worktree, git common dir and hand-back dir" >&2
+  exit 2
+fi
+if [ -e "$base_record" ] || [ -L "$base_record" ]; then
+  base_rc=0
+  base_oid=$(python3 -I -c '
+import os, re, stat, sys
+try:
+    fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+except OSError:
+    raise SystemExit(1)
+with os.fdopen(fd, "rb") as handle:
+    if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+        raise SystemExit(1)
+    data = handle.read(42)
+if not re.fullmatch(rb"[0-9a-f]{40}\n", data):
+    raise SystemExit(1)
+sys.stdout.write(data.decode("ascii").strip())
+' "$base_record") || base_rc=$?
+  if [ "$base_rc" -ne 0 ]; then
+    echo "roll_dispatch_base_record_malformed: $base_record must be a regular file holding one full 40-hex commit id and a newline" >&2
+    exit 2
+  fi
+  if [ "$(git -C "$wt_abs" cat-file -t "$base_oid" 2>/dev/null || true)" != commit ]; then
+    echo "roll_dispatch_base_record_not_a_commit: $base_record holds $base_oid, which names no commit in $wt_abs" >&2
+    exit 2
+  fi
+  if ! git -C "$wt_abs" merge-base --is-ancestor "$base_oid" HEAD 2>/dev/null; then
+    echo "roll_dispatch_base_record_not_ancestor: $base_record holds $base_oid, which is not an ancestor of HEAD in $wt_abs" >&2
+    exit 2
+  fi
+elif [ "$round" = 1 ]; then
+  base_oid="$(git -C "$wt_abs" merge-base HEAD refs/remotes/origin/main 2>/dev/null || true)"
+  if ! [[ "$base_oid" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "roll_dispatch_base_unresolved: no merge base of HEAD and refs/remotes/origin/main in $wt_abs" >&2
+    exit 2
+  fi
+  # Created exclusively: a record that appeared in the meantime is refused,
+  # never replaced.
+  if ! mkdir -p "$scratch_abs/dispatch" || ! python3 -I -c '
+import os, sys
+record, oid = sys.argv[1], sys.argv[2]
+tmp = "%s.tmp.%d" % (record, os.getpid())
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+try:
+    with os.fdopen(fd, "w", encoding="ascii") as handle:
+        handle.write(oid + "\n")
+    os.link(tmp, record)
+finally:
+    os.unlink(tmp)
+' "$base_record" "$base_oid" 2>/dev/null; then
+    echo "roll_dispatch_base_record_unwritable: could not create $base_record" >&2
+    exit 2
+  fi
+else
+  echo "roll_dispatch_base_record_missing: round $round of $row has no dispatch record $base_record; only round 1 records the base" >&2
+  exit 2
+fi
+
+brief_args=(--row "$row" --round "$round" --repo "$repo_path" --wt "$wt_abs"
+  --branch "$branch" --handback "$handback" --scratch "$scratch_abs"
+  --row-lines "$row_lines" --out "$brief")
+[ "$fix" -eq 0 ] || brief_args+=(--fix)
+[ -z "$row_history" ] || brief_args+=(--row-history "$row_history")
+[ -z "$round_kind" ] || brief_args+=(--round-kind "$round_kind")
+[ -z "$diff_main" ] || brief_args+=(--diff-main "$diff_main")
+[ -z "$from_receipts" ] || brief_args+=(--from-receipts "$from_receipts" --pr "$pr" --receipts-round "$receipts_round")
+[ -z "$mode" ] || brief_args+=("$mode")
+# The harness this dispatch already chose picks the brief's file-edit method:
+# --claude renders the claude method, the model flag the other one. With neither (the
+# checks above refuse that) no --harness goes, and the renderer refuses.
+if [ "$claude" -eq 1 ]; then
+  brief_args+=(--harness claude)
+elif [ -n "$omp_model" ]; then
+  brief_args+=(--harness omp)
+fi
+python3 "$MK_BRIEF" "${brief_args[@]}" > "$hb_dir/mk-builder-brief.out" 2>&1 || {
+  rc=$?
+  echo "roll-dispatch: mk-builder-brief failed rc=$rc (see $hb_dir/mk-builder-brief.out)" >&2
+  exit "$rc"
+}
+selected_kind=$(python3 -I "$SCRIPT_DIR/lane_result.py" --brief-kind "$brief") || exit 2
+if [ -n "$round_kind" ] && [ "$round_kind" != "$selected_kind" ]; then
+  echo "roll_dispatch_round_kind_conflict" >&2; exit 2
+fi
+# The brief is written: the dispatch holds everything it created from here on,
+# and the next dispatch of the row may run. fd 9 is closed here, before the
+# hardening report and the queue call, so no lane inherits the lock. A lock
+# lost meanwhile launches nothing: the brief, the worktree and the records
+# stay, and the dispatch exits 2.
+trap - EXIT
+if ! release_row_lock; then
+  exit 2
+fi
+# Round 1 only: the round record this dispatch's own gate reported creating.
+if [ -n "$record_made" ]; then
+  printf 'design record %s: recorded %s\n' "$row" "$design_record" >&2
+fi
+
+# Hardening in scope: a read-only report, never a reason to stop the dispatch.
+hardening="$hb_dir/hardening-in-scope.md"
+if python3 -I "$HARDENING_HELPER" scope --row-lines "$row_lines" --repo-path "$repo_path" --out "$hardening" 2>"$hb_dir/hardening-in-scope.err"; then
+  if grep -q -E '^(- |unparsed: |unreadable: )' "$hardening"; then
+    { printf '\n'; cat "$hardening"; } >> "$brief"
+  fi
+else
+  printf 'warning: hardening in scope not written (see %s)\n' "$hb_dir/hardening-in-scope.err" >&2
+fi
+[ ! -s "$hb_dir/hardening-in-scope.err" ] || cat "$hb_dir/hardening-in-scope.err" >&2
+# Informational appendices have no election authority.
+python3 -I "$SCRIPT_DIR/lane_result.py" --brief-kind "$brief" --round-kind "$selected_kind" >/dev/null || exit 2
+
+# A Claude fix round (numeric round 2 or more) publishes its head record here,
+# before the seat starts the builder, as roll-queue.sh and lane-launch.sh do on
+# theirs. Here and not in claude-lane.sh: a builder the seat starts with the
+# Agent tool never passes through claude-lane.sh. The publisher serializes the
+# routes, reuses a complete record for the same inputs and never repairs one.
+# It knows only its two callers' prefixes, so its refusal is named again here
+# under this script's own; the reason is the publisher's. Round 1 publishes none.
+if [ "$claude" -eq 1 ] && [[ "$round" =~ ^0*([2-9]|[1-9][0-9]+)$ ]]; then
+  round_head_record="$scratch_abs/dispatch/${row}-r${round}.head"
+  round_head="$(git -C "$wt_abs" rev-parse HEAD 2>/dev/null || true)"
+  publish_rc=0
+  publish_err="$(python3 -I "$SCRIPT_DIR/lane_result.py" --publish-round "$round_head_record" \
+    --head "$round_head" --scratch "$scratch_abs" --roots "$wt_abs" "$git_common" "$hb_dir" \
+    --round-kind "$selected_kind" --diff-main "$diff_main" --prefix roll_queue 2>&1 >/dev/null)" \
+    || publish_rc=$?
+  if [ "$publish_rc" -ne 0 ]; then
+    publish_named='^roll_queue_round_head_([a-z_]+): '
+    if [[ "$publish_err" =~ $publish_named ]]; then
+      echo "roll_dispatch_round_head_${BASH_REMATCH[1]}: $round_head_record" >&2
+    else
+      echo "roll_dispatch_round_head_invalid: $round_head_record (the publisher exited $publish_rc without a reason)" >&2
+    fi
+    exit 2
+  fi
+fi
+
+printf 'DISPATCH %s r%s wt=%s brief=%s\n' "$row" "$round" "$wt_abs" "$brief"
+[ -z "$item" ] || printf 'ROW_SPEC_VERSION=%s\n' "$spec_version"
+[ ! -f "$hardening" ] || printf 'HARDENING_IN_SCOPE=%s\n' "$hardening"
+if [ "$claude" -eq 1 ]; then
+  launch_election=""
+  if [ "$selected_kind" = evidence-only ] || [ -n "$round_kind" ] || [ -n "$diff_main" ]; then
+    launch_election=" ROUND_KIND=$selected_kind DIFF_MAIN=${diff_main:--}"
+  fi
+  printf 'AGENT_BRIEF=%s WT=%s HANDBACK=%s%s\n' "$brief" "$wt_abs" "$handback" "$launch_election"
+  exit 0
+fi
+
+# roll-queue.sh writes its lane-result/v1 envelope at <scratch>/<id>/run-r<N>.json.
+result="$scratch_abs/$row/run-r${round}.json"
+queue_out="$hb_dir/roll-queue.out"
+queue_args=(--scratch "$scratch_abs")
+[ -z "$mode" ] || queue_args+=("$mode")
+[ -z "$row_history" ] || queue_args+=(--row-history "$row_history")
+if [ "$selected_kind" = evidence-only ] || [ -n "$round_kind" ]; then queue_args+=(--round-kind "$selected_kind"); fi
+[ -z "$diff_main" ] || queue_args+=(--diff-main "$diff_main")
+if [ -z "$size" ] && [ -f "$row_lines" ]; then
+  size="$(python3 -I -c '
+import re, sys
+rank = {"S": 0, "M": 1, "L": 2}
+with open(sys.argv[1], encoding="utf-8") as fh:
+    for line in fh:
+        m = re.match(r"^\s*(?:[-*]\s+)?(?:\*\*)?Size(?:\*\*)?:(?:\*\*)? (S|M|L)(?:[-/–](S|M|L))?(?:\b|$)", line)
+        if not m:
+            continue
+        a, b = m.group(1), m.group(2)
+        print(a if b is None or rank[a] >= rank[b] else b)
+        break
+' "$row_lines")"
+fi
+[ -z "$size" ] || queue_args+=(--size "$size")
+queue_args+=("$row" "$round" "$brief")
+queue_rc=0
+ROLL_MODEL="$omp_model" ROLL_THINKING="$omp_thinking" "$ROLL_QUEUE" "${queue_args[@]}" \
+  > "$queue_out" 2>&1 || queue_rc=$?
+# Relay at most three lines, so the whole print stays within six, seven with --item.
+relayed=0
+while IFS= read -r line; do
+  case "$line" in
+    QUEUED\ *|LANE_WAIT_COMMAND=*)
+      if [ "$relayed" -lt 3 ]; then
+        printf '%s\n' "$line"
+        relayed=$((relayed + 1))
+      fi ;;
+  esac
+done < "$queue_out"
+if [ "$queue_rc" -ne 0 ]; then
+  printf 'roll-dispatch: roll-queue rc=%s (output: %s)\n' "$queue_rc" "$queue_out"
+  exit "$queue_rc"
+fi
+printf 'LANE_RESULT_PATH=%s\n' "$result"
+exit 0

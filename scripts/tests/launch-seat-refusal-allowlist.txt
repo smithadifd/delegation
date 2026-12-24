@@ -1,0 +1,20 @@
+# TOKEN<TAB>one-line reason. Allowlisted tokens have focused behavioral coverage outside this fixture matrix.
+launch_seat_retire_process_identity_unproven	Covered by lifecycle tests requiring the exact recorded session identity before /quit.
+launch_seat_retire_stop_refused	Covered by lifecycle tests exercising safe-send permission-prompt refusal.
+launch_seat_retire_stop_timeout	Covered by lifecycle tests exercising the bounded exit wait.
+launch_seat_retire_background_work	Covered by lifecycle tests proving an exit wait that times out on Claude's exit-with-background-work dialog is refused by name, and any other pane keeps launch_seat_retire_stop_timeout.
+launch_seat_retire_idle_wait_timeout	Covered by lifecycle tests proving a target busy past the idle-wait bound, or a poll step past its deadline, is refused with nothing typed.
+launch_seat_retire_process_state_unknown	Covered by lifecycle tests proving an unreadable ps result refuses instead of reading as exited.
+launch_seat_retire_target_uuid_unrecorded	Covered by lifecycle tests proving a launch row without a cmux UUID is never closed by short ref.
+launch_seat_retire_gate_timeout	Covered by lifecycle tests proving a close gate past its deadline never closes.
+launch_seat_retire_target_idle_unproven	Covered by lifecycle tests proving OMP retirement fails closed before typing.
+launch_seat_design_roll_only	Covered by work-kind DesignSeatTests: launch and watch --design with a non-ROLL kind refuse.
+launch_seat_design_wrap_conflict	Covered by work-kind DesignSeatTests: launch --design --wrap and watch --design --wrap-tokens refuse.
+launch_seat_rows_helper_missing	Covered by skills/launch-seat/tests/launch-rows-cases.sh (T15): a missing or symlinked launch_rows.py refuses with nothing created.
+launch_seat_rows_parse_failed	Covered by skills/launch-seat/tests/launch-rows-cases.sh (T15): a helper exit other than 0, 2 or 3, an unknown name or an id outside the grammar refuses.
+launch_seat_rows_brief_unsafe	Covered by skills/launch-seat/tests/launch-rows-cases.sh (T13, R10): a symlinked, directory or unopenable brief refuses before creation.
+launch_seat_rows_continuation	Covered by skills/launch-seat/tests/launch-rows-cases.sh (T11): --rows on a continuation refuses; its rows come from the packet's ITEMS line (D1-D14).
+launch_seat_rows_unwatched	Covered by skills/launch-seat/tests/launch-rows-cases.sh (T11): --rows on a launch that arms no watcher refuses.
+launch_seat_rows_ledger_unset	Covered by skills/launch-seat/tests/launch-rows-cases.sh (T11): ROWS with no LEDGER_DB refuses before any row-item call.
+launch_seat_rows_claim_refused	Covered by skills/launch-seat/tests/launch-rows-cases.sh (T5, T6, T9, T14): a claim that cannot succeed refuses, before creation or by stopping the seat.
+launch_seat_rows_claim_refused_workspace_leftover	Covered by skills/launch-seat/tests/launch-rows-cases.sh (T9 ii-b to ii-d): a write-point refusal whose close fails names the leftover workspace.

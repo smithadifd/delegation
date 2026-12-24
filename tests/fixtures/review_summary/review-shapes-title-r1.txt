@@ -1,0 +1,9 @@
+VERDICT: APPROVE_WITH_FINDINGS
+
+## Findings
+
+1. MINOR - the first finding, which a reader must be able to count.
+2. MINOR - the second finding, same body in every heading-shape fixture.
+3. MINOR - the third finding, so the count is three, not zero.
+
+Closing prose that is not a finding.

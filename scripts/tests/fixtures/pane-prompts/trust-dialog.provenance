@@ -1,0 +1,4 @@
+source: synthetic; not a live capture
+options and footer: the trust dialog text in scripts/birth_probe.py and the shim in scripts/tests/test_birth_probe.py (`No, exit / Yes, I trust this folder / Enter to confirm, Esc to cancel`), with the live `·` separator
+layout: follows the live bash-no-countdown.txt capture (rule, indented rows, one cursor, blank line, footer)
+header lines: not live-captured

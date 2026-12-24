@@ -1,0 +1,7 @@
+✦ Working…
+
+Reading scripts/launch-seat.sh
+Running focused checks (2m 18s · press esc to interrupt)
+
+──────────────────────────────────────────────────────────────────────
+❯

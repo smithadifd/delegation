@@ -1,0 +1,9 @@
+SHIPPED (2)
+- R1 — Rollup verb ships (PR https://github.com/smithadifd/claude-toolkit/pull/401, commit 1a2b3c4)
+- R2 — Chart reads the rollup (PR https://github.com/smithadifd/claude-toolkit/pull/402, commit 5d6e7f8)
+
+GATED (0)
+(none)
+
+DELIVERED (0)
+(none)

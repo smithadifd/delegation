@@ -1,0 +1,12 @@
+Output format:
+VERDICT: <APPROVE | APPROVE_WITH_FINDINGS | REQUEST_CHANGES>
+FINDINGS:
+- <finding or "none">
+ANALYSIS:
+<concise assessment>
+codex
+VERDICT: APPROVE_WITH_FINDINGS
+FINDINGS:
+- test-pool-gate.sh §3 does not block bash exec-sleep, so the matching argv is dropped.
+ANALYSIS:
+The production fix is correct. Official suite execution was blocked by the sandbox.

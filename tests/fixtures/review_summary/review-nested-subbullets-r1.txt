@@ -1,0 +1,13 @@
+VERDICT: REQUEST_CHANGES
+
+## Findings
+
+1. MAJOR - first finding, with its evidence broken out below it.
+   - evidence line one, a sub-point of the first finding.
+   - evidence line two, still the first finding.
+2. MAJOR - second finding.
+   - its own single sub-point.
+3. MINOR - third finding.
+4. MINOR - fourth finding, no sub-points at all.
+
+Four findings, seven bullet lines.

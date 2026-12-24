@@ -1,0 +1,7 @@
+╭────────────────────────────────────────────────────────────────────╮
+│ Which release channel should receive the build?                    │
+│ ❯ 1. Stable                                                        │
+│   2. Preview                                                       │
+╰─────────────────────────────────────────────────────────────────────╨
+Enter to select · ↑/↓ to navigate · Esc to cancel
+Refreshing available choices…

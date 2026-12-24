@@ -1,0 +1,37 @@
+{
+  "harness_root": {
+    "root": null,
+    "roadmaps": null,
+    "standards": null,
+    "decisions": null,
+    "topics": null,
+    "memory_index": null,
+    "delivery": null
+  },
+  "sot_path": "wave-current.md",
+  "calibration_sot": "calibration.md",
+  "roadmaps_glob": "*.md",
+  "design_briefs": [
+    "fleet-control-plane.md",
+    "multi-provider.md",
+    "hermes-agent-eval.md"
+  ],
+  "topics_glob": "*.md",
+  "model_routing_standard": "model-routing.md",
+  "delegation_loop_standard": "delegation-loop.md",
+  "trust_ladder_standard": "trust-ladder.md",
+  "trust_grants_standard": "trust-grants.md",
+  "growth_standard": "growth.md",
+  "report_dir": "~/.claude/logs/chart-wave/",
+  "triage_wave": {
+    "attended_page_ids": [],
+    "kickoff_model": "claude-opus-5-5",
+    "kickoff_harness": "claude",
+    "kickoff_repo": "foundry",
+    "kickoff_cwd": null,
+    "_notes": "CA1 — defaults for triage_wave.py, the Ready-lane -> Queue-row bridge (`sharpen-bridge-and-omp-seats-2026-09-04.md` must-dos 1/4/9, RATIFIED 2026-09-04). attended_page_ids is the STANDING half of the headless brief's must-do 8 attended list: a ticket-board page id here is never minted, whatever its TRIAGE SPECIFICATION says; `--attended <page-id>` (repeatable) is the per-run half and the two are unioned, never substituted. kickoff_model is pinned to `claude-opus-5-5` so a cadenced `--write` (the wrapper invokes `--write` with no `--model`) can register a ROLL kickoff; there is still no in-code fallback — a config that sets this back to null (or omits it) with no `--model` exits 2 BEFORE it mutates anything rather than minting a wave with no registered kickoff. kickoff_harness names the harness the registered ROLL continuation carries and is forwarded verbatim to continuation.py's `--harness` flag, which owns the accepted values (CA4); the bridge implements no second-harness support of its own, it only refuses to hardcode `claude` where a parameter belongs. kickoff_repo/kickoff_cwd fill continuation.py's own registration fields; a null kickoff_cwd derives from the resolved SoT path. The SoT itself is sot_path above, never a filename hardcoded in triage_wave.py."
+  },
+  "sot_commit": true,
+  "handoff_mirror_path": "~/Desktop/CLAUDE-NEXT/",
+  "_notes": "SWEPT 2026-09-11 (CS2, D1 bucket 3 — the four-skill literal sweep). sot_path, calibration_sot, roadmaps_glob, design_briefs, topics_glob, model_routing_standard, delegation_loop_standard now carry BARE filenames/globs, resolved via skills/_lib/harness_root.py's resolve_relative(paths, <subkey>, value): sot_path/calibration_sot/roadmaps_glob/design_briefs/growth_standard against the 'roadmaps' subkey, topics_glob against 'topics', model_routing_standard/delegation_loop_standard against 'standards'. trust_ladder_standard and trust_grants_standard take resolve_standard(paths, value) instead (instance, then core; refused when in neither, or in both without an override). Each still resolves to the exact literal it carried before this sweep under a configured root, proven in skills/chart-wave/tests/test_harness_root_resolution.py, and every one relocates under HARNESS_ROOT when it is redirected. trust_ladder_standard and growth_standard are NEW keys, added by this sweep for consistency with model_routing_standard/delegation_loop_standard — both were previously hardcoded literals in SKILL.md prose with no matching config key at all; adding them is additive and changes no resolved path (§ Mapping / § GROWTH already cited both standards by the same literal this key now names). The standalone memory_index key is REMOVED: harness_root.memory_index already carries the identical default, and a second key naming the same value was the quiet schema fork this sweep exists to avoid (see skills/chart-wave/tests/test_harness_root_resolution.py's equivalence test). Defaults for the chart-wave front-bookend skill. sot_path is the live rolling delegation source-of-truth this skill writes a fresh Queue into, and reads in full to build the dedup set (prior Queue tables + the §0 prior-wave dedup note). wave-current.md is the canonical live SoT (deliberately generic, rolling name); last-stretch.md (inside the roadmaps subkey) is wave 1 / frozen history (holds the older #14-#17 ledgers if a deeper dedup check is needed). Override sot_path with a path arg any time; never hardcode the filename in skill logic. calibration_sot is the NORMATIVE portfolio-priority declaration (declared mode + band, ratified tier table, the period's ranked outcomes, the audience grid) read LIVE at CHART open per SKILL.md § Calibration binding; it binds only while RATIFIED and un-stale AND all four of those fields parse AND its ratification date parses AND that date is no later than today or than the STALE date — the date steers nothing but is in the must-parse set, so a ratification date that is missing, malformed, self-conflicting, or later than today or than the STALE date (which parses cleanly and is wrong anyway — validity is not parseability) makes the calibration UNUSABLE rather than binding partially — and this skill NEVER writes to it. Note what is deliberately NOT a key here: the staleness horizon. Staleness is computed at read time against the STALE date the calibration file itself carries (falling back to ratified + 8 weeks ONLY when no STALE stamp is present at all AND the ratification date itself parsed — a STALE stamp that IS present but malformed or self-conflicting makes the calibration UNUSABLE and never licenses the derive, and a missing or malformed ratification date is UNUSABLE too because the derive would be computing the horizon out of the value it could not read, per SKILL.md § Calibration binding + its § 2) — a horizon in this config could silently fork from the normative one, which is the same reason model ids live in the standard and not here. roadmaps_glob + design_briefs are the read-only survey targets. memory_index (now harness_root.memory_index) is read (never written — memory edits are the memory-gardener's job). model_routing_standard is the NORMATIVE source for model ids + the pinning policy the emitted ROLL kickoff cites — never hardcode model names; read the standard live. trust_ladder_standard is NORMATIVE for merge classes MC-0..MC-4 (§ 4) the ceremony tag maps to; trust_grants_standard holds this setup's current rungs and grants. growth_standard is NORMATIVE for the (a)/(b)/(c) decision rule a GOAL: GROWTH row's one-line why must cite (§1). report_dir is where the dry-run report is written. sot_commit=true lands the SoT (docs: commit + push) at --write per ADR 0020 / delegation-loop § wave-SoT convention; set false to leave landing to the user. handoff_mirror_path (BB4) is READ-ONLY here — this skill never writes it, session-handoff's config key of the same name owns the write contract — it is read once at Flow step 1 for the mirror-gap check (§ Flow, step 1) against the same directory session-handoff mirrors into. It is the fallback when harness_root.delivery does not name a mirror dir; resolution goes through session-handoff's harness_paths.handoff_mirror_path. topics_glob (2026-09-01) is the bespoke topic-file safety net: read-only leak detection ONLY (a Close-ledger emitted item with no disposition -> WARN in the report), never a work source and never a queue candidate -- PARKED stamps are honored by design; README.md and TEMPLATE.md under the glob are skipped."
+}

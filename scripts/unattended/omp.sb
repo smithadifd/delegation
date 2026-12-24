@@ -1,0 +1,132 @@
+;; scripts/unattended/omp.sb — OMP layer 2 Seatbelt profile (CX22)
+;;
+;; Set as the profile `scripts/unattended/omp-shell.sh` (OMP's `shellPath`)
+;; wraps every OMP bash-tool command in via `sandbox-exec -f`. This is the
+;; SandVault shape named by E6 (A) (~/work/chart-e/reply-2b.md) and the
+;; per-harness OS-level confinement layer2 the industry-norm research pass
+;; found missing for pi/OMP (~/work/chart-e/prior-art-e4.md): the same
+;; kernel-level Seatbelt primitive Codex (`-s workspace-write`), Claude
+;; Code (`@anthropic-ai/sandbox-runtime`), and Gemini CLI already use
+;; natively (ADR 0025 dual-layer).
+;;
+;; Paths are Seatbelt PARAMETERS (`-D key=value` on the `sandbox-exec`
+;; invocation), not literals baked into this file, so one profile serves
+;; every seat: `omp-shell.sh` supplies `OMP_WORKTREE` and `OMP_TMP` per
+;; invocation from its own environment (D-record, PR body — shellPath's
+;; invocation form leaves no argv slot for extra per-seat parameters, so
+;; env is the parameterization channel, not argv).
+;;
+;; Reads: broad/anywhere, matching Codex's own `-s workspace-write` model
+;; (prior-art-e4.md addendum ~16:25 ET: "profiles are read-wide /
+;; write-narrow ... CX22's `omp.sb` reads repos/memory/toolkit broadly").
+;; An enumerated read allowlist (worktree / ~/.omp / toolchain only, the
+;; row's literal text) was tried first and rejected: it denies
+;; `file-read-data /` before any toolchain path is even reached —
+;; sandbox-exec on this macOS needs a broad read grant to resolve
+;; dyld/process-exec plumbing at all — and an OMP seat legitimately reads
+;; sibling worktrees, `~/.claude` memory, and the toolkit itself for normal
+;; orchestration work, which an enumerated list would have to keep
+;; guessing at (D-record, PR body).
+;;
+;; Writes: worktree + seat tmp ONLY — never `~/.omp` (READ-only here, not
+;; write-allowed: D7, PR body — the addendum's own write list also names
+;; `~/.omp`, but the row's literal OUTCOME text scopes writes to worktree +
+;; seat tmp, and that narrower scope is what this profile enforces), never
+;; `$HOME`, never a sibling worktree. This is the actual confinement
+;; boundary this profile exists to enforce (the seam this row's tests
+;; probe).
+;;
+;; Network: DENY BY DEFAULT (D-record, PR body). Seatbelt's `network*`
+;; primitives filter on socket family / local port, not remote hostname
+;; (docs/confinement-design-brief.md line 31 — `man sandbox-exec` documents
+;; no per-host allow rule), so `(allow network-outbound)` here would open
+;; outbound access to ANY host, not just a model API — the same
+;; exfiltration risk the design brief's Grok pre-mortem point 4 names for a
+;; process with live credentials in its environment. Leave commented; the
+;; escape hatch is a per-row declared widening in the contract block
+;; (prior-art-e4.md addendum ~16:25 ET), reviewed like any rail exception,
+;; never a blanket default.
+;; (allow network-outbound)
+;; (allow network-inbound)
+
+(version 1)
+(deny default)
+
+;; Process bookkeeping needed for any command (including pipelines and
+;; subprocess-spawning tools like git/python3) to run at all. This profile
+;; does not restrict WHICH binaries execute — matching Codex's own
+;; `-s workspace-write`, which likewise scopes writes and network, not the
+;; exec surface.
+(allow process-fork)
+(allow process-exec)
+;; `(target self)` alone is insufficient — verified empirically
+;; (fix-forward): a wrapped shell cannot `kill $!` its own backgrounded
+;; child, and Python's `subprocess.Popen(...).terminate()` raises
+;; `PermissionError`, under `(target self)` only. `(target same-sandbox)`
+;; parses on this macOS and fixes both cases without opening signals to
+;; processes outside this Seatbelt profile entirely (the untested,
+;; unscoped `(allow signal)` form was not needed once this narrower one
+;; was confirmed to work).
+(allow signal (target same-sandbox))
+(allow sysctl-read)
+(allow mach-lookup)
+
+;; Reads: everywhere (see header rationale above).
+(allow file-read*)
+
+;; Writes: the seat's worktree and its own scratch/tmp only. `(param ...)`
+;; returns boolean #f, not a string, when `-D` was not passed for that key
+;; (e.g. the bare `sandbox-exec -f omp.sb /usr/bin/true` parse-smoke-test
+;; this file's own test suite runs) — `subpath` rejects a boolean argument
+;; outright ("invalid data type of path filter; expected pattern, got
+;; boolean"), which would make the whole profile fail to parse rather than
+;; just deny writes. Guard each with `(string? (param ...))` so an unset
+;; parameter degrades to a real, but nonexistent, literal path instead of a
+;; parse error: the profile still loads, and the writable root is simply a
+;; path nothing will ever create.
+(if (string? (param "OMP_WORKTREE"))
+  (allow file-write* (subpath (param "OMP_WORKTREE")))
+  (allow file-write* (subpath "/var/empty/omp-sandbox-no-worktree-param")))
+(if (string? (param "OMP_TMP"))
+  (allow file-write* (subpath (param "OMP_TMP")))
+  (allow file-write* (subpath "/var/empty/omp-sandbox-no-tmp-param")))
+
+;; Destructive-command adapter, typically outside the worktree. Broad
+;; file-read* already covers it; naming the -D parameter keeps the
+;; adapter loadable if reads are later narrowed.
+(if (string? (param "OMP_HOOK"))
+  (allow file-read* (literal (param "OMP_HOOK"))))
+
+
+;; A handful of /dev nodes ordinary shell commands write to even though
+;; they sit outside the two writable roots above (redirecting to
+;; /dev/null, interactive tty echo, and explicit stdout/stderr/fd
+;; redirection — `echo x >/dev/stderr` and similar fail under
+;; `(deny default)` without these; found real by the fix-forward review,
+;; verified empirically here before adding).
+;;
+;; /dev/ptmx and /dev/ttys* (r3, Grok r2 finding): OMP's bash tool is
+;; PTY-backed by default, so an unattended OMP seat allocates a PTY on its
+;; very first command. `/dev/pts/*` is deliberately NOT listed — this
+;; macOS has no `/dev/pts` node at all (`ls -d /dev/pts` fails), so that
+;; regex would only ever match nothing; add it if a future macOS exposes
+;; it.
+(allow file-write-data
+  (literal "/dev/null")
+  (literal "/dev/tty")
+  (literal "/dev/stdout")
+  (literal "/dev/stderr")
+  (literal "/dev/ptmx")
+  (regex #"^/dev/fd/[0-9]+$")
+  (regex #"^/dev/ttys[0-9]+$"))
+
+;; PTY allocation also needs `file-ioctl` on the same two nodes — verified
+;; empirically, not assumed: `file-write-data` alone still denies with
+;; `PermissionError` because grantpt()/unlockpt() (invoked internally by
+;; `pty.openpty()`/`os.openpty()`) issue `ioctl(TIOCPTYGRANT)` and
+;; `ioctl(TIOCPTYUNLK)` on the master, a Seatbelt operation class distinct
+;; from file-write-data/file-read-data. Reads of both nodes are already
+;; covered by the blanket `(allow file-read*)` above.
+(allow file-ioctl
+  (literal "/dev/ptmx")
+  (regex #"^/dev/ttys[0-9]+$"))

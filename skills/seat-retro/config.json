@@ -1,0 +1,13 @@
+{
+  "harness_root": {
+    "root": null,
+    "roadmaps": null,
+    "standards": null,
+    "decisions": null,
+    "topics": null,
+    "memory_index": null,
+    "delivery": null
+  },
+  "sot_path": "wave-current.md",
+  "_notes": "New 2026-09-11 (CS2, D1) — seat-retro had NO config.json before this row; it is created here rather than left absent because § 5 item 1 (Wave-SoT addendum) names a concrete write target and § 5 item 2 (memory note) names a concrete write target, and both were hardcoded literals in SKILL.md prose until this sweep. harness_root is the shared root (env HARNESS_ROOT > this key's root > the resolver's own documented default; roadmaps/standards/decisions/topics each default to <root>/<name>; memory_index/delivery are independent overrides) resolved through skills/_lib/harness_root.py, exactly as every other loop skill's config.json now reads it. sot_path is the ONLY other key: § 5 item 1's addendum block lands in the wave-SoT, resolved via skills/_lib/harness_root.py's resolve_relative(paths, 'roadmaps', sot_path) — default 'wave-current.md' relative to harness_root.roadmaps, byte-identical to the literal example SKILL.md carried before this sweep (proven in skills/seat-retro/tests/test_harness_root_resolution.py). § 5 item 2's memory note write target needs NO separate key: it resolves against harness_root.memory_index's PARENT directory (unchanged default), since a bare directory is exactly what that attribute's parent already names — inventing a second key for the same value would be the kind of quiet schema fork model_routing_standard's own note already warns against elsewhere in this loop. Read-only: this skill never writes sot_path itself, only the block the wave-SoT addendum names inside it."
+}

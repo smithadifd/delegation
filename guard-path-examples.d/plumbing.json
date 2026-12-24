@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "examples": [
+    ["scripts/check-lanes-vendor.py", "scripts/check-lanes-vendor.py"],
+    ["scripts/vendor-lanes.py", "scripts/vendor-lanes.py"],
+    ["lanes-vendor.pin", "lanes-vendor.pin"],
+    [".lanes-executables", ".lanes-executables"],
+    ["scripts/check-core-vendor.py", "scripts/check-core-vendor.py"],
+    ["scripts/vendor-core.py", "scripts/vendor-core.py"],
+    ["vendor-parts.json", "vendor-parts.json"],
+    ["scripts/ci/**", "scripts/ci/part-suite-state.json"],
+    ["scripts/part_resolver.py", "scripts/part_resolver.py"],
+    ["scripts/check-loop-seats-vendor.py", "scripts/check-loop-seats-vendor.py"],
+    ["scripts/core-manifest.py", "scripts/core-manifest.py"],
+    ["scripts/check-layers.py", "scripts/check-layers.py"],
+    ["scripts/dev/build-lanes-export.py", "scripts/dev/build-lanes-export.py"],
+    ["scripts/tests/lanes-export.golden", "scripts/tests/lanes-export.golden"],
+    ["layers.json", "layers.json"],
+    ["scripts/ci/**", "scripts/ci/run-suite.sh"],
+    ["install.sh", "install.sh"],
+    ["uninstall.sh", "uninstall.sh"],
+    ["skills-upstream.pin", "skills-upstream.pin"],
+    ["scripts/omp-harness-rules.py", "scripts/omp-harness-rules.py"],
+    ["scripts/retire-codex-export.sh", "scripts/retire-codex-export.sh"],
+    ["install-profiles/**", "install-profiles/loop.txt"],
+    ["hooks/**", "hooks/x.sh"],
+    [".github/**", ".github/scripts/check_effort_pins.py"],
+    ["skills/_lib/standards/trust-ladder.md", "skills/_lib/standards/trust-ladder.md"]
+  ]
+}

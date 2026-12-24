@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""ledger — the only reader and writer for the local SQLite item store."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from typing import Any, Mapping
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "skills" / "_lib"))
+ROADMAP_PARSER = ROOT / "skills/_lib/roadmap_parser.py"
+
+import ledger_plugins  # noqa: E402
+from ledger import cli  # noqa: E402
+
+
+def search_fallback_root(config: Mapping[str, Any]):
+    """The search index's fallback root: the harness root, never a discovered checkout.
+
+    Reads ``HARNESS_ROOT`` or ``harness_root.root`` from the ledger's own
+    config. ``git_guard`` is dropped, so the resolver's checkout discovery
+    can never adopt the working directory. Raises ``LookupError`` (the
+    resolver's ``HarnessRootAbsent``) when neither names a root.
+    """
+    import harness_root
+    from ledger.search import Root
+
+    raw = config.get("harness_root")
+    settings = (
+        {key: value for key, value in raw.items() if key != "git_guard"}
+        if isinstance(raw, Mapping)
+        else {}
+    )
+    paths = harness_root.resolve({"harness_root": settings})
+    return Root(
+        paths.root.resolve(),
+        paths.standards.resolve(),
+        paths.decisions.resolve(),
+        standards_configured=bool(settings.get("standards")),
+        decisions_configured=bool(settings.get("decisions")),
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    """The shared ledger CLI with the toolkit's plugin verbs (import, recall)."""
+    return cli.main(
+        argv,
+        roadmap_parser=ROADMAP_PARSER,
+        plugin_modules=ledger_plugins.MODULES,
+        search_fallback_root=search_fallback_root,
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

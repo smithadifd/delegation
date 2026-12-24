@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "examples": [
+    ["job-host/**", "job-host/jh_secrets.py"],
+    ["job-host/**", "job-host/host.sh"],
+    ["launchd-kit/**", "launchd-kit/lib.sh"],
+    ["skills/_lib/ledger/**", "skills/_lib/ledger/store.py"]
+  ]
+}

@@ -1,0 +1,12 @@
+# The write roots Claude Code's sandbox grants every Claude lane outside its
+# settings files, which scripts/review_receipts.py refuses a receipt store in,
+# for merge-pr.sh and apply-reviewed-patch.sh. Each line is a path relative to
+# the reader's home directory; a store inside one, or one inside the
+# store, is refused by file identity. A missing, symlinked or malformed copy of
+# this file refuses every store.
+#
+# Each root here was seen in a Claude review lane's own sandbox write
+# allowlist. The lane's sandbox temp directory, /tmp/claude, is under /tmp in
+# receipt-temp-roots.txt. Add only a root a lane is shown to be granted.
+.npm/_logs
+.claude/debug

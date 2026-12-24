@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "event_id": "01K6R0DG9DESGNEXAMP0000000",
+  "kind": "evidence.ci",
+  "recorded_at": "2025-10-04T16:20:56.749Z",
+  "effective_at": null,
+  "producer": {
+    "tool": "fixture",
+    "version": "1"
+  },
+  "actor": {
+    "authority": "tool",
+    "session_n": null,
+    "label": "fixture"
+  },
+  "source_refs": [],
+  "subject": {
+    "identity_key": "ci:12345678-1234-4123-8123-123456789abc",
+    "document_key": "wave-current"
+  },
+  "payload": {
+    "fields": {
+      "evidence_id": "12345678-1234-4123-8123-123456789abc",
+      "pr": "owner/repo#1",
+      "run_id": 1,
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "conclusion": "success",
+      "jobs": [
+        {
+          "name": "test",
+          "conclusion": "success"
+        }
+      ]
+    },
+    "render_segments": [
+      {
+        "segment_key": "seg:fixture",
+        "position_key": "pos:10/1",
+        "role": "primary",
+        "utf8_base64": "Zml4dHVyZQo="
+      }
+    ],
+    "render_owner_identity": null,
+    "extracted_ok": true,
+    "provenance": {
+      "type": "mechanical",
+      "quote": null,
+      "reference": "reviewed record",
+      "instrument": null,
+      "elected_label": null,
+      "elected_description": null,
+      "question": null,
+      "date": null,
+      "rejected_labels": [],
+      "source_event_ids": []
+    },
+    "backdated_reason": null,
+    "future_effective_reason": null,
+    "correction_reason": null,
+    "tombstone": false,
+    "reason": null
+  },
+  "supersedes": [],
+  "caused_by": []
+}

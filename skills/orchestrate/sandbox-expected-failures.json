@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "description": "Per-suite set of assertion labels EXPECTED to fail when the suite runs inside the measured restricted sandbox described by `derived.environment` (no process enumeration, no live system binaries). A lane's sandboxed baseline PASSES only when its observed failing-label set equals the suite's set exactly: an observed failure not listed here is a real regression, and a listed entry that no longer fails is a stale manifest entry. Both fail the scorer. Entries are derived by running the suite sandboxed and reading each failing assertion's source; mechanism is never transcribed from a brief.",
+  "suites": {
+    "test-launch-seat.sh": {
+      "command": "bash test-launch-seat.sh",
+      "derived": {
+        "date": "2026-09-22",
+        "commit": "57753b0",
+        "environment": "restricted lane sandbox (macOS seatbelt; ps/pgrep cannot enumerate processes)",
+        "observed_counts": { "pass": 404, "fail": 13 }
+      },
+      "expected_failures": [
+        {
+          "label": "wrapped claude binary is detected ready",
+          "mechanism": "pid-liveness",
+          "probe": "pgrep",
+          "evidence": "test-launch-seat.sh:1049. The launch under test (line 1046) passes no --pgrep fake, so the readiness probe at scripts/launch-seat.sh:776 runs the REAL pgrep against a fixture binary compiled by write_claude_standin (test-launch-seat.sh:1005, a C pause() binary — never a real claude). Process enumeration is dead inside the sandbox, so the probe finds nothing and the launch exits 2 with launch_seat_not_ready."
+        },
+        {
+          "label": "wrapped claude ready output exact",
+          "mechanism": "pid-liveness",
+          "probe": "pgrep",
+          "evidence": "test-launch-seat.sh:1050. Same readiness probe as the preceding entry: with pgrep blind the launcher prints launch_seat_not_ready instead of LAUNCHED, so the exact-output comparison fails."
+        },
+        {
+          "label": "unwrapped claude binary is detected ready",
+          "mechanism": "pid-liveness",
+          "probe": "pgrep",
+          "evidence": "test-launch-seat.sh:1069. Identical shape to the wrapped case (launch at line 1066, standin written at line 1054): real-pgrep readiness probe at scripts/launch-seat.sh:776 is blind inside the sandbox."
+        },
+        {
+          "label": "unwrapped claude ready output exact",
+          "mechanism": "pid-liveness",
+          "probe": "pgrep",
+          "evidence": "test-launch-seat.sh:1070. Same readiness probe as the preceding entry: launch_seat_not_ready replaces the expected LAUNCHED line."
+        },
+        {
+          "label": "census prints workspace_gone when tracked workspace vanished and pid lives",
+          "mechanism": "pid-liveness",
+          "probe": "ps",
+          "evidence": "test-launch-seat.sh:1106. check_workspace_presence (scripts/launch-seat.sh:210) gates the workspace_gone print on `ps -p \"$pid\"`; inside the sandbox ps cannot see the live `sleep 30` child, so the function returns silent and the expected line is absent (observed got [])."
+        },
+        {
+          "label": "boundary: workspace:7a in list must not satisfy presence for workspace:7",
+          "mechanism": "pid-liveness",
+          "probe": "ps",
+          "evidence": "test-launch-seat.sh:1160 via wsboundary_case: census must print workspace_gone only when the workspace is absent AND the recorded pid is alive; the `ps -p` liveness gate at scripts/launch-seat.sh:210 is blind in the sandbox, so census stays silent."
+        },
+        {
+          "label": "boundary: workspace:7-2 in list must not satisfy presence for workspace:7",
+          "mechanism": "pid-liveness",
+          "probe": "ps",
+          "evidence": "test-launch-seat.sh:1161. Same ps-gated liveness path as the other boundary rows (scripts/launch-seat.sh:210)."
+        },
+        {
+          "label": "boundary: workspace:70 in list must not satisfy presence for workspace:7",
+          "mechanism": "pid-liveness",
+          "probe": "ps",
+          "evidence": "test-launch-seat.sh:1162. Same ps-gated liveness path as the other boundary rows (scripts/launch-seat.sh:210)."
+        },
+        {
+          "label": "boundary: workspace:71 in list must not satisfy presence for workspace:7",
+          "mechanism": "pid-liveness",
+          "probe": "ps",
+          "evidence": "test-launch-seat.sh:1163. Same ps-gated liveness path as the other boundary rows (scripts/launch-seat.sh:210)."
+        },
+        {
+          "label": "boundary: workspace:17 in list must not satisfy presence for workspace:7",
+          "mechanism": "pid-liveness",
+          "probe": "ps",
+          "evidence": "test-launch-seat.sh:1164. Same ps-gated liveness path as the other boundary rows (scripts/launch-seat.sh:210)."
+        },
+        {
+          "label": "boundary: empty workspace list reports workspace:7 gone",
+          "mechanism": "pid-liveness",
+          "probe": "ps",
+          "evidence": "test-launch-seat.sh:1165. Same ps-gated liveness path as the other boundary rows (scripts/launch-seat.sh:210)."
+        },
+        {
+          "label": "inherited probe full suite exits successfully",
+          "mechanism": "meta-probe",
+          "evidence": "test-launch-seat.sh:1204. The suite re-runs itself nested (TEST_LAUNCH_SEAT_NESTED=1) and asserts the child exits 0; the child inherits the eleven sandbox-blind failures above, so it exits 1."
+        },
+        {
+          "label": "inherited probe full suite reports completion",
+          "mechanism": "meta-probe",
+          "evidence": "test-launch-seat.sh:1205. The nested child never prints ALL TESTS PASSED because its own eleven sandbox-blind assertions failed; the parent's assert_has for that marker fails."
+        }
+      ]
+    }
+  }
+}

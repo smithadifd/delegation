@@ -1,0 +1,27 @@
+{
+  "sandbox": {
+    "enabled": false
+  },
+  "permissions": {
+    "defaultMode": "acceptEdits",
+    "additionalDirectories": ["~/.local/share/ledger"],
+    "deny": ["Read(~/.ssh)"]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {"type": "command", "command": "~/.claude/hooks/destructive-command-guard.sh"},
+          {"type": "command", "command": "~/.claude/hooks/exfil-guard.sh"},
+          {"type": "command", "command": "~/.claude/hooks/git-guard.sh"},
+          {"type": "command", "command": "~/.claude/hooks/ledger-capture.sh"},
+          {"type": "command", "command": "~/.claude/hooks/notify-owner.sh"},
+          {"type": "command", "command": "~/.claude/hooks/review-gate.sh"},
+          {"type": "command", "command": "~/.claude/hooks/skill-load-guard.sh"},
+          {"type": "command", "command": "~/.claude/hooks/verify-gate.sh"}
+        ]
+      }
+    ]
+  }
+}

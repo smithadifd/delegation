@@ -1,0 +1,4 @@
+# Directory basenames that make a receipt store lane-writable, anywhere in
+# its resolved ancestry or descendant directory walk. One lowercase ASCII
+# basename per line; blank lines and whole-line comments are ignored.
+.omp

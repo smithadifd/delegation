@@ -1,0 +1,4 @@
+VERDICT: APPROVE
+
+FINDINGS:
+- none (redacted fixture)

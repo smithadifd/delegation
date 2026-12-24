@@ -1,0 +1,28 @@
+{
+  "header": {
+    "eyebrow": "Queue ZZ · session #999 · 2026-01-01, Sonnet, golden fixture",
+    "title": "The golden-fixture wave landed — 2 items, 1 PR",
+    "lede": "A fixed, hand-authored input for wave_card.py's byte-stability test. Never edited without regenerating the committed expected.html alongside it.",
+    "stats": [
+      {"label": "items terminal", "value": "2 / 2", "tone": "good"},
+      {"label": "PRs merged", "value": "1", "tone": "accent"},
+      {"label": "held for Andrew", "value": "1", "tone": "attn"}
+    ]
+  },
+  "items": [
+    {
+      "item_id": "ZZ1",
+      "title": "claude-toolkit: the fixture's first row, a merged PR",
+      "who": "sonnet",
+      "outcome": "DONE",
+      "pr_refs": ["claude-toolkit#999"]
+    },
+    {
+      "item_id": "ZZ2",
+      "title": "foundry: the fixture's second row, held for Andrew's call",
+      "who": "sonnet",
+      "outcome": "HELD",
+      "pr_refs": []
+    }
+  ]
+}

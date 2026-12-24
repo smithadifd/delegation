@@ -1,0 +1,23 @@
+{
+  "harness_root": {
+    "root": null,
+    "roadmaps": null,
+    "standards": null,
+    "decisions": null,
+    "topics": null,
+    "memory_index": null,
+    "delivery": null
+  },
+  "sot_path": "wave-current.md",
+  "calibration_sot": "calibration.md",
+  "roadmaps_glob": "*.md",
+  "design_briefs": [],
+  "topics_glob": "*.md",
+  "model_routing_standard": "model-routing.md",
+  "delegation_loop_standard": "delegation-loop.md",
+  "trust_ladder_standard": "trust-ladder.md",
+  "trust_grants_standard": "trust-grants.md",
+  "growth_standard": "growth.md",
+  "report_dir": "~/.claude/logs/chart-wave/",
+  "sot_commit": false
+}

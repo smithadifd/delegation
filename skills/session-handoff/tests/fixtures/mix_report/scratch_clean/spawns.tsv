@@ -1,0 +1,2 @@
+2026-09-20T10:20:00Z	build:de9 r1	xai-oauth/grok-4.6	kind=build(omp -p --thinking high --mode json)	de9/run-r1.json
+2026-09-20T10:25:00Z	review:de9 r1 delta (claude-toolkit#500 abc1234..def5678)	xai-oauth/grok-4.6	kind=review(omp -p --no-tools --mode json)	de9/grok-r1.json

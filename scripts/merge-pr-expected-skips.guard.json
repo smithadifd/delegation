@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "repo": "smithadifd/hoard",
+      "workflow": "Docs",
+      "job": "Deploy to Pages",
+      "event": "pull_request"
+    }
+  ]
+}

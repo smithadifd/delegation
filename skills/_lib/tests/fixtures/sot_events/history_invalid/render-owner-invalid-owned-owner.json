@@ -1,0 +1,176 @@
+[
+  {
+    "schema_version": 1,
+    "event_id": "01K6R0DG9DESGNEXAMP0000000",
+    "kind": "sot.prose_span",
+    "recorded_at": "2025-10-04T16:20:56.749Z",
+    "effective_at": null,
+    "producer": {
+      "tool": "fixture",
+      "version": "1"
+    },
+    "actor": {
+      "authority": "tool",
+      "session_n": null,
+      "label": "fixture"
+    },
+    "source_refs": [],
+    "subject": {
+      "identity_key": "prose:12345678-1234-4123-8123-123456789abc",
+      "document_key": "wave-current"
+    },
+    "payload": {
+      "fields": {
+        "span_id": "12345678-1234-4123-8123-123456789abc",
+        "role": "other"
+      },
+      "render_segments": [
+        {
+          "segment_key": "seg:fixture",
+          "position_key": "pos:10/1",
+          "role": "primary",
+          "utf8_base64": "Zml4dHVyZQo="
+        }
+      ],
+      "render_owner_identity": null,
+      "extracted_ok": true,
+      "provenance": {
+        "type": "mechanical",
+        "quote": null,
+        "reference": "reviewed record",
+        "instrument": null,
+        "elected_label": null,
+        "elected_description": null,
+        "question": null,
+        "date": null,
+        "rejected_labels": [],
+        "source_event_ids": []
+      },
+      "backdated_reason": null,
+      "future_effective_reason": null,
+      "correction_reason": null,
+      "tombstone": false,
+      "reason": null
+    },
+    "supersedes": [],
+    "caused_by": []
+  },
+  {
+    "schema_version": 1,
+    "event_id": "01K6R019NE0000000000000000",
+    "kind": "queue.opened",
+    "recorded_at": "2025-10-04T16:14:16.750Z",
+    "effective_at": null,
+    "producer": {
+      "tool": "fixture",
+      "version": "1"
+    },
+    "actor": {
+      "authority": "tool",
+      "session_n": null,
+      "label": "fixture"
+    },
+    "source_refs": [],
+    "subject": {
+      "identity_key": "queue:DL",
+      "document_key": "wave-current"
+    },
+    "payload": {
+      "fields": {
+        "queue": "DL",
+        "heading_raw": "## Queue DL",
+        "opened_on": null
+      },
+      "render_segments": [],
+      "render_owner_identity": "prose:12345678-1234-4123-8123-123456789abc",
+      "extracted_ok": true,
+      "provenance": {
+        "type": "mechanical",
+        "quote": null,
+        "reference": "reviewed record",
+        "instrument": null,
+        "elected_label": null,
+        "elected_description": null,
+        "question": null,
+        "date": null,
+        "rejected_labels": [],
+        "source_event_ids": []
+      },
+      "backdated_reason": null,
+      "future_effective_reason": null,
+      "correction_reason": null,
+      "tombstone": false,
+      "reason": null
+    },
+    "supersedes": [],
+    "caused_by": []
+  },
+  {
+    "schema_version": 1,
+    "event_id": "01K6R019NF0000000000000000",
+    "kind": "row.chartered",
+    "recorded_at": "2025-10-04T16:14:16.751Z",
+    "effective_at": null,
+    "producer": {
+      "tool": "fixture",
+      "version": "1"
+    },
+    "actor": {
+      "authority": "tool",
+      "session_n": null,
+      "label": "fixture"
+    },
+    "source_refs": [],
+    "subject": {
+      "identity_key": "charter:DL:EX1:queue",
+      "document_key": "wave-current"
+    },
+    "payload": {
+      "fields": {
+        "queue": "DL",
+        "row_id": "EX1",
+        "title": "Title",
+        "intent_raw": "INTENT: MECHANICAL",
+        "intent": "MECHANICAL",
+        "origin_raw": "origin",
+        "goal_raw": "goal",
+        "goal_class": "GROWTH",
+        "outcome_raw": "outcome",
+        "questions_raw": "QUESTIONS: none",
+        "decisions_raw": "DECISIONS: none",
+        "placement": "queue",
+        "who": null,
+        "size": "M",
+        "source": null,
+        "constraints_raw": null,
+        "ceremony": null,
+        "merge_class": null,
+        "tag": null,
+        "tag_why": null,
+        "carried_from": null
+      },
+      "render_segments": [],
+      "render_owner_identity": "queue:DL",
+      "extracted_ok": true,
+      "provenance": {
+        "type": "mechanical",
+        "quote": null,
+        "reference": "reviewed record",
+        "instrument": null,
+        "elected_label": null,
+        "elected_description": null,
+        "question": null,
+        "date": null,
+        "rejected_labels": [],
+        "source_event_ids": []
+      },
+      "backdated_reason": null,
+      "future_effective_reason": null,
+      "correction_reason": null,
+      "tombstone": false,
+      "reason": null
+    },
+    "supersedes": [],
+    "caused_by": []
+  }
+]

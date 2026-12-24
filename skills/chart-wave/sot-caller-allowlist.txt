@@ -1,0 +1,3 @@
+# Markdown-SoT caller registration for this folder. Later changes may only shrink this list.
+
+skills/chart-wave/triage_wave.py  # reads and edits the roadmap file it is given

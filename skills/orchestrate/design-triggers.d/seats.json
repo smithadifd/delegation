@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "parser": [
+    "skills/orchestrate/packet_writer.py",
+    "skills/orchestrate/packet_pr_diff.py"
+  ],
+  "launch": [
+    "scripts/launch-seat.sh"
+  ]
+}

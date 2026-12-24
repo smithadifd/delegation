@@ -1,0 +1,10 @@
+{
+  "smithadifd/claude-toolkit": [
+    {"number": 11, "title": "feat: land FX1, the first fixture", "body": "", "mergedAt": "2026-11-01T00:00:00Z"},
+    {"number": 12, "title": "docs: file FX3 as a roadmap ticket", "body": "Files FX3.", "mergedAt": "2026-11-02T00:00:00Z"}
+  ],
+  "smithadifd/foundry": [],
+  "smithadifd/skills": [],
+  "smithadifd/ledger": [],
+  "smithadifd/dotfiles-core": []
+}

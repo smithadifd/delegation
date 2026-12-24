@@ -1,0 +1,9 @@
+SHIPPED (0)
+(none)
+
+GATED (0)
+(none)
+
+DELIVERED (2)
+- R20 — Research spike into the OMP driver latency (stamp: roadmaps/wave-current.md § Session #351)
+- R21 — Triage-third-lane investigation doc (stamp: roadmaps/triage-third-lane.md § Session #348)

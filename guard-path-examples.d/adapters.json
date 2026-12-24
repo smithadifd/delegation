@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "examples": [
+    ["integrations/question-herald/**", "integrations/question-herald/tests/test_transport.py"],
+    ["integrations/notion/config.json", "integrations/notion/config.json"],
+    ["scripts/unattended/**", "scripts/unattended/omp.sb"],
+    ["scripts/adapters/telemetry/**", "scripts/adapters/telemetry/serotine_gov.py"],
+    ["integrations/policy-tuner/registry_apply.py", "integrations/policy-tuner/registry_apply.py"],
+    ["integrations/notion/notion_tasks.py", "integrations/notion/notion_tasks.py"],
+    ["integrations/second-family/**", "integrations/second-family/model-policy.json"],
+    ["scripts/receipt-lane-folders.txt", "scripts/receipt-lane-folders.txt"],
+    ["skills/chart-wave/config.json", "skills/chart-wave/config.json"]
+  ]
+}

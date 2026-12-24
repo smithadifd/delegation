@@ -1,0 +1,11 @@
+{
+  "calibration": {
+    "state_label": "CAL-CHK-9 MINTED 2026-01-01",
+    "lines": [
+      "mode GROWTH (ratified 2025-12-01, STALE 2026-02-01) · growth-share 5/12 (42%), BELOW the >= 1/2 band",
+      "last calibration said: \"Serotine ranked #1\" — still true?",
+      "top-3 re-rank requested against the same outcomes; at most 3 delta questions"
+    ],
+    "packet_url": "https://claude.ai/code/artifact/00000000-0000-0000-0000-000000000000"
+  }
+}

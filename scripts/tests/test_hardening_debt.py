@@ -6,12 +6,17 @@ Every date is injected (`as_of`, `--as-of`); no test reads the wall clock.
 from __future__ import annotations
 
 import datetime as dt
+import fcntl
 import importlib.util
+import json
 import os
+import re
+import signal
 import stat
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -925,3 +930,377 @@ def test_week_report_does_not_flag_a_young_small_debt(tmp_path):
     done = week(tmp_path, directory, "2026-11-02")
     assert "H-debt: open 2, oldest 6 days, by file a-2026-10-27.md=2" in done.stdout.splitlines()
     assert "ALARM" not in done.stdout
+
+
+# --- the dispatch config lock ----------------------------------------------------
+#
+# roll-dispatch.sh calls started together on one clone take turns at .git/config.
+#
+# `git worktree add -b` writes the new branch's tracking keys to the clone's
+# shared config, and a public repository's dispatch writes the committer identity
+# there. Git makes one attempt at its own config lock, so two dispatches at once
+# can fail. Every test runs a scratch copy of the script on a throwaway clone with
+# a local origin and a stub `gh`; none reaches a real clone, ledger or network.
+#
+# The overlap tests put a `git` shim first on PATH. It stays one second inside each
+# guarded write and fails as git does when another call is already inside, so an
+# overlap is seen every time instead of once in a while.
+
+CONFIG_LOCK_NAME = "roll-dispatch-config.lock"
+CONFIG_LOCK_WAIT_LINE = "\nconfig_lock_wait=60\n"
+CONFIG_LOCK_ROWS = ("L1", "L2", "L3")
+CONFIG_LOCK_TIMEOUT = 50  # below the script's own 60 second wait
+
+CONFIG_LOCK_TREE_FILES = (
+    "scripts/roll-dispatch.sh", "scripts/seat_holder.py", "scripts/lane_result.py",
+    "scripts/lane_roots.py", "scripts/worktree-sweep.py", "scripts/hardening_debt.py",
+    "scripts/review_receipts.py", "scripts/row_base.py", "guard-paths.json",
+    "skills/orchestrate/design_tier.py", "skills/orchestrate/design_block.py",
+    "skills/orchestrate/row_paths.py", "skills/orchestrate/config.json",
+    "skills/_lib/sot_rows.py", "skills/_lib/contract_grammar.py", "skills/_lib/harness_root.py",
+)
+
+CONFIG_LOCK_STUB_BRIEF = """import sys
+open(sys.argv[sys.argv.index("--out") + 1], "w").write("BRIEF\\n")
+"""
+
+# Answers the row claim as the runner does for an open item; opens no ledger.
+CONFIG_LOCK_STUB_CLAIM = """import sys
+args = sys.argv[1:]
+print("ok 0 %s" % args[args.index("--") + 2])
+"""
+
+CONFIG_LOCK_REGISTRATION = ('{"version":1,"parser":["skills/orchestrate/packet_writer.py"],'
+                            '"launch":["scripts/launch-seat.sh"]}')
+
+# FIXTURE_AT_API is a command run when the account is read, which is after the
+# worktree is added and before the identity is written.
+CONFIG_LOCK_STUB_GH = """#!/bin/bash
+case "$1" in
+  repo) echo "$FIXTURE_VISIBILITY" ;;
+  api)
+    [ -z "${FIXTURE_AT_API:-}" ] || eval "$FIXTURE_AT_API"
+    echo '%s' ;;
+  *) exit 1 ;;
+esac
+""" % json.dumps({"id": 123, "login": "octocat", "name": "Octo Cat"})
+
+CONFIG_LOCK_EMAIL = "123+octocat@users.noreply.github.com"
+
+CONFIG_LOCK_SHIM = """#!/bin/bash
+step=""
+case " $* " in
+  *" worktree add "*) step=worktree ;;
+  *" config --local --replace-all user."*) step=identity ;;
+esac
+[ -n "$step" ] || exec "$SHIM_GIT" "$@"
+if ! mkdir "$SHIM_DIR/inside" 2>/dev/null; then
+  echo "overlap $step" >> "$SHIM_DIR/log"
+  echo "error: could not lock config file .git/config: File exists" >&2
+  exit 255
+fi
+trap 'sleep 1; echo "cleaned $step" >> "$SHIM_DIR/log"; exit 130' INT
+echo "enter $step" >> "$SHIM_DIR/log"
+sleep 1
+rc=0
+"$SHIM_GIT" "$@" || rc=$?
+rmdir "$SHIM_DIR/inside"
+exit "$rc"
+"""
+
+# Holds the branch check open long enough to interrupt it.
+CONFIG_LOCK_SLOW_CHECK_SHIM = """#!/bin/bash
+case " $* " in
+  *" show-ref --verify "*) : > "$SHIM_CHECKING"; sleep 5 ;;
+esac
+exec "$SHIM_GIT" "$@"
+"""
+
+
+class ConfigLockRig:
+    """One scratch toolkit copy and one throwaway clone."""
+
+    def __init__(self, base: Path):
+        self.base = base
+        self.toolkit = base / "toolkit"
+        for name in CONFIG_LOCK_TREE_FILES:
+            (self.toolkit / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / name, self.toolkit / name)
+        self.script = self.toolkit / "scripts" / "roll-dispatch.sh"
+        self.write("toolkit/scripts/mk-builder-brief.py", CONFIG_LOCK_STUB_BRIEF)
+        self.write("toolkit/scripts/row-item.sh", "#!/bin/bash\nexit 97\n")
+        self.write("toolkit/skills/launch-seat/launch_rows.py", CONFIG_LOCK_STUB_CLAIM)
+        self.write("toolkit/skills/orchestrate/design-triggers.d/fixture.json", CONFIG_LOCK_REGISTRATION)
+        self.write("bin/gh", CONFIG_LOCK_STUB_GH)
+        self.rows = self.write("rows.txt", "Collision group: scripts/a.py\n")
+        self.env = {name: value for name, value in os.environ.items()
+                    if not name.startswith(("GIT_", "LEDGER_", "CLEANUP_", "HARNESS_"))}
+        self.env.update(
+            GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, HOME=str(base),
+            LEDGER_DB="/dev/null/no-ledger.db", FIXTURE_VISIBILITY="PRIVATE",
+            PATH=str(base / "bin") + os.pathsep + os.environ["PATH"])
+        origin = base / "origin.git"
+        self.clone = base / "clone"
+        self.git("init", "-q", "-b", "main", str(self.clone), at=base)
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                 "commit", "-q", "--allow-empty", "-m", "init")
+        self.git("clone", "-q", "--bare", str(self.clone), str(origin), at=base)
+        self.git("remote", "add", "origin", str(origin))
+        self.git("fetch", "-q", "origin")
+        # The visibility check reads a GitHub address; nothing fetches after this.
+        self.git("remote", "set-url", "origin", "git@github.com:Acme/App.git")
+        self.lock = self.clone / ".git" / CONFIG_LOCK_NAME
+
+    def write(self, name: str, text: str) -> Path:
+        path = self.base / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        path.chmod(0o755)
+        return path
+
+    def git(self, *args: str, at: Path | None = None) -> str:
+        return subprocess.run(["git", "-C", str(at or self.clone), *args], check=True, env=self.env,
+                              capture_output=True, text=True).stdout
+
+    def add_shim(self) -> None:
+        self.env.update(SHIM_GIT=shutil.which("git", path=self.env["PATH"]), SHIM_DIR=str(self.base / "shim"))
+        (self.base / "shim").mkdir()
+        self.write("bin/git", CONFIG_LOCK_SHIM)
+
+    def shim_log(self) -> list[str]:
+        log = self.base / "shim" / "log"
+        return log.read_text().splitlines() if log.exists() else []
+
+    def shorten_wait(self) -> None:
+        text = self.script.read_text()
+        assert text.count(CONFIG_LOCK_WAIT_LINE) == 1, "the script's wait is not the one line this test shortens"
+        self.script.write_text(text.replace(CONFIG_LOCK_WAIT_LINE, "\nconfig_lock_wait=1\n"))
+
+    def start(self, row: str) -> subprocess.Popen:
+        return subprocess.Popen(
+            ["bash", str(self.script), "--scratch", str(self.base / ("scratch-" + row)), "--row", row,
+             "--round", "1", "--repo-path", str(self.clone), "--branch", "roll/" + row,
+             "--wt", str(self.base / "wt" / row), "--row-lines", str(self.rows), "--seat", "tester", "--claude"],
+            env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+
+    def dispatch(self, row: str) -> tuple[int, str]:
+        return config_lock_finish(self.start(row))
+
+    def together(self) -> dict[str, tuple[int, str]]:
+        started = {row: self.start(row) for row in CONFIG_LOCK_ROWS}
+        return {row: config_lock_finish(proc) for row, proc in started.items()}
+
+    def branches(self) -> list[str]:
+        return self.git("for-each-ref", "--format=%(refname:short)", "refs/heads/roll").split()
+
+    def worktrees(self) -> list[str]:
+        listed = self.git("worktree", "list", "--porcelain").splitlines()
+        return sorted(Path(line.split(" ", 1)[1]).name for line in listed if line.startswith("worktree "))
+
+    def assert_three(self, results: dict[str, tuple[int, str]]) -> None:
+        assert {row: rc for row, (rc, _) in results.items()} == dict.fromkeys(CONFIG_LOCK_ROWS, 0), results
+        assert self.branches() == ["roll/" + row for row in CONFIG_LOCK_ROWS]
+        assert self.worktrees() == [*CONFIG_LOCK_ROWS, "clone"]
+
+    def lock_is_free(self) -> bool:
+        with open(self.lock) as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+        return True
+
+
+def config_lock_finish(proc: subprocess.Popen) -> tuple[int, str]:
+    try:
+        _, err = proc.communicate(timeout=CONFIG_LOCK_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.communicate()
+        raise
+    return proc.returncode, err
+
+
+def config_lock_until(what: str, check, seconds: float = 20) -> None:
+    deadline = time.monotonic() + seconds
+    while not check():
+        assert time.monotonic() < deadline, "timed out waiting for: " + what
+        time.sleep(0.05)
+
+
+@pytest.fixture
+def config_lock_rig(tmp_path: Path) -> ConfigLockRig:
+    return ConfigLockRig(tmp_path.resolve())
+
+
+def config_lock_busy_line(config_lock_rig: ConfigLockRig, row: str = "L1") -> str:
+    return "roll_dispatch_config_busy: %s %s" % (row, config_lock_rig.lock)
+
+
+# --- dispatches started together ------------------------------------------------
+
+
+def test_three_dispatches_never_overlap_in_worktree_add(config_lock_rig):
+    config_lock_rig.add_shim()
+    config_lock_rig.assert_three(config_lock_rig.together())
+    assert config_lock_rig.shim_log() == ["enter worktree"] * 3
+
+
+def test_three_dispatches_of_a_public_repository_never_overlap_in_any_config_write(config_lock_rig):
+    config_lock_rig.env["FIXTURE_VISIBILITY"] = "PUBLIC"
+    config_lock_rig.add_shim()
+    config_lock_rig.assert_three(config_lock_rig.together())
+    assert sorted(config_lock_rig.shim_log()) == ["enter identity"] * 6 + ["enter worktree"] * 3
+    assert config_lock_rig.git("config", "--local", "--get-all", "user.email").split() == [CONFIG_LOCK_EMAIL]
+
+
+def test_three_dispatches_succeed_with_the_real_git(config_lock_rig):
+    config_lock_rig.env["FIXTURE_VISIBILITY"] = "PUBLIC"
+    config_lock_rig.assert_three(config_lock_rig.together())
+    for row in CONFIG_LOCK_ROWS:
+        # The shared write the lock is for: each branch's tracking keys.
+        assert config_lock_rig.git("config", "--local", "branch.roll/%s.remote" % row) == "origin\n"
+        assert config_lock_rig.git("config", "--local", "branch.roll/%s.merge" % row) == "refs/heads/main\n"
+
+
+# --- the refusal ------------------------------------------------------------------
+
+
+def test_a_held_lock_refuses_by_name_and_creates_nothing(config_lock_rig):
+    config_lock_rig.shorten_wait()
+    with open(config_lock_rig.lock, "w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        rc, err = config_lock_rig.dispatch("L1")
+    assert rc == 2, err
+    assert err.splitlines().count(config_lock_busy_line(config_lock_rig)) == 1, err
+    assert config_lock_rig.branches() == []
+    assert config_lock_rig.worktrees() == ["clone"]
+
+
+def test_a_lock_lost_before_the_identity_writes_refuses_and_takes_the_worktree_back(config_lock_rig):
+    config_lock_rig.env["FIXTURE_VISIBILITY"] = "PUBLIC"
+    config_lock_rig.env["FIXTURE_AT_API"] = "mv '%s' '%s.old'; mkdir '%s'" % ((config_lock_rig.lock,) * 3)
+    rc, err = config_lock_rig.dispatch("L1")
+    assert rc == 2, err
+    assert err.splitlines().count(config_lock_busy_line(config_lock_rig)) == 1, err
+    assert "user." not in config_lock_rig.git("config", "--local", "--list")
+    assert config_lock_rig.worktrees() == ["clone"]
+
+
+@pytest.mark.parametrize("kind", ["symlink", "dangling-symlink", "fifo"])
+def test_a_lock_path_that_is_not_a_regular_file_refuses(config_lock_rig, kind):
+    target = config_lock_rig.base / "elsewhere"
+    if kind == "symlink":
+        target.write_text("")
+    if kind != "fifo":
+        config_lock_rig.lock.symlink_to(target)
+    else:
+        os.mkfifo(config_lock_rig.lock)
+    rc, err = config_lock_rig.dispatch("L1")
+    assert rc == 2, err
+    assert err.splitlines().count(config_lock_busy_line(config_lock_rig)) == 1, err
+    assert config_lock_rig.branches() == []
+    assert target.exists() == (kind == "symlink"), "the lock's link was followed and its target created"
+
+
+def config_lock_code() -> dict:
+    """The script's own lock function, loaded from its text."""
+    text = (ROOT / "scripts/roll-dispatch.sh").read_text()
+    found = re.findall(r"^config_lock_py='\n(.*?)^'$", text, re.M | re.S)
+    assert len(found) == 1
+    names: dict = {}
+    exec(found[0], names)
+    return names
+
+
+def test_a_lock_file_replaced_while_it_was_taken_refuses(tmp_path, monkeypatch, capsys):
+    lock = tmp_path / CONFIG_LOCK_NAME
+    real_flock = fcntl.flock
+
+    def replace_then_lock(fd, flags):
+        lock.rename(tmp_path / "old")
+        lock.write_text("")
+        real_flock(fd, flags)
+
+    monkeypatch.setattr(fcntl, "flock", replace_then_lock)
+    with pytest.raises(SystemExit) as stop:
+        config_lock_code()["take_config_lock"]("L1", str(tmp_path), 1)
+    assert stop.value.code == 2
+    assert capsys.readouterr().err == "roll_dispatch_config_busy: L1 %s\n" % lock
+
+
+def test_a_fifo_refuses_even_where_the_system_can_lock_one(tmp_path, monkeypatch, capsys):
+    # macOS refuses to flock a FIFO and Linux does not; the script must not rely on it.
+    os.mkfifo(tmp_path / CONFIG_LOCK_NAME)
+    monkeypatch.setattr(fcntl, "flock", lambda fd, flags: None)
+    with pytest.raises(SystemExit) as stop:
+        config_lock_code()["take_config_lock"]("L1", str(tmp_path), 1)
+    assert stop.value.code == 2
+    assert capsys.readouterr().err == "roll_dispatch_config_busy: L1 %s\n" % (tmp_path / CONFIG_LOCK_NAME)
+
+
+def test_no_common_dir_refuses_and_writes_no_lock_file(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as stop:
+        config_lock_code()["take_config_lock"]("L1", "", 1)
+    assert stop.value.code == 2
+    assert capsys.readouterr().err == "roll_dispatch_config_busy: L1 -\n"
+    assert list(tmp_path.iterdir()) == []
+
+
+# --- the release --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("hook_rc", [0, 1], ids=["added", "add-failed"])
+def test_a_hook_left_running_does_not_keep_the_lock(config_lock_rig, hook_rc):
+    pid_file = config_lock_rig.base / "sleeper"
+    hook = config_lock_rig.clone / ".git" / "hooks" / "post-checkout"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/bash\nsleep 60 </dev/null >/dev/null 2>&1 &\necho $! > '%s'\nexit %d\n"
+                    % (pid_file, hook_rc))
+    hook.chmod(0o755)
+    rc, err = config_lock_rig.dispatch("L1")
+    try:
+        assert rc == hook_rc, err
+        os.kill(int(pid_file.read_text()), 0)  # the hook's process is still running
+        assert config_lock_rig.lock_is_free()
+    finally:
+        os.kill(int(pid_file.read_text()), signal.SIGKILL)
+
+
+def test_a_killed_dispatch_keeps_the_lock_only_until_its_git_has_finished(config_lock_rig):
+    config_lock_rig.add_shim()
+    proc = config_lock_rig.start("L1")
+    config_lock_until("the worktree add", lambda: "enter worktree" in config_lock_rig.shim_log())
+    proc.kill()
+    proc.wait()
+    assert not config_lock_rig.lock_is_free(), "the lock was free while git was still writing"
+    config_lock_until("the lock to be freed", config_lock_rig.lock_is_free)
+    proc.communicate()
+
+
+def test_an_interrupt_during_the_branch_check_stops_the_dispatch(config_lock_rig):
+    checking = config_lock_rig.base / "checking"
+    config_lock_rig.env.update(SHIM_GIT=shutil.which("git", path=config_lock_rig.env["PATH"]),
+                               SHIM_CHECKING=str(checking))
+    config_lock_rig.write("bin/git", CONFIG_LOCK_SLOW_CHECK_SHIM)
+    proc = config_lock_rig.start("L1")
+    config_lock_until("the branch check", checking.exists)
+    os.killpg(proc.pid, signal.SIGINT)
+    rc, err = config_lock_finish(proc)
+    assert rc == -signal.SIGINT, err
+    assert config_lock_rig.branches() == []
+    assert config_lock_rig.worktrees() == ["clone"]
+    assert config_lock_rig.lock_is_free()
+
+
+def test_an_interrupt_lets_git_clean_up_before_the_lock_is_freed(config_lock_rig):
+    config_lock_rig.add_shim()
+    proc = config_lock_rig.start("L1")
+    config_lock_until("the worktree add", lambda: "enter worktree" in config_lock_rig.shim_log())
+    os.killpg(proc.pid, signal.SIGINT)
+    rc, err = config_lock_finish(proc)
+    assert rc != 0, err
+    assert config_lock_rig.shim_log() == ["enter worktree", "cleaned worktree"]
+    assert config_lock_rig.lock_is_free()

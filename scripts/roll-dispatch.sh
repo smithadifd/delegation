@@ -268,6 +268,28 @@ lock lies where the base record does, so a dispatch dir inside the worktree,
 the git common dir or the hand-back dir refuses
 roll_dispatch_base_record_unconfined before the lock is taken.
 
+Dispatches of different rows on one clone take turns at the clone's shared
+.git/config, whatever their seat or scratch dir. git worktree add -b writes the
+new branch's tracking keys there and a public repository's identity is written
+there, and git gives up at once when another process holds its own config lock.
+So a dispatch takes the config lock, an exclusive flock on the file
+roll-dispatch-config.lock in the clone's git common dir, twice and briefly:
+around the branch check and the worktree add, and around the two identity
+writes, never over the gh calls between them. The row lock is always taken
+first. Each time it waits at most 60 seconds. The lock is held by the process
+that runs git, which passes the descriptor to no child, so the kernel frees it
+when that process exits, however it exits, and a hook left running cannot keep
+it. The file is empty, is never read and stays after every dispatch: never
+delete or rename it. Refused, exit 2, skipping the write it guards:
+  roll_dispatch_config_busy: ROW LOCK    the wait ran out; the lock path is not
+                                         a regular file, or was replaced
+                                         meanwhile; the lock could not be
+                                         opened or taken; or git names no
+                                         common dir (LOCK is then -)
+At the worktree add nothing has been created in the clone but the lock file; at
+the identity writes the rollback above applies. A git command run outside this
+script does not take this lock.
+
 Before the brief is rendered, the gate's base is taken from the row's dispatch
 record DIR/dispatch/ID.base: one line holding a full 40-hex commit id, then a
 newline. It is resolved from a ref once per row and never again: the row's
@@ -890,6 +912,41 @@ if [ -n "$gate_out" ]; then
   fi
 fi
 
+# The config lock (see the usage text): one flock per clone around each step
+# that writes the clone's shared .git/config. The Python process that runs git
+# holds it, through a descriptor no child inherits, and its exit frees it. If
+# this shell is killed, that process and the lock last until git has finished.
+# There is no unlocked fallback: anything but the lock refuses.
+config_lock_wait=60
+config_lock_py='
+import fcntl, os, stat, sys, time
+
+def take_config_lock(row, common, seconds):
+    lock = os.path.join(common, "roll-dispatch-config.lock") if os.path.isabs(common) else "-"
+    try:
+        if lock == "-":
+            raise OSError("no git common dir")
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644)
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("not a regular file")
+        deadline = time.monotonic() + seconds
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.1)
+        held, at = os.fstat(fd), os.lstat(lock)
+        if (held.st_dev, held.st_ino) != (at.st_dev, at.st_ino):
+            raise OSError("replaced")
+        return fd
+    except OSError:
+        print("roll_dispatch_config_busy: %s %s" % (row, lock), file=sys.stderr)
+        sys.exit(2)
+'
+
 if [ -e "$wt" ]; then
   # An existing path is reused only when it is this clone's worktree on this branch.
   wt_top="$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null || true)"
@@ -911,11 +968,23 @@ if [ -e "$wt" ]; then
 else
   # The checkout runs the clone's hooks, which may leave a process running past
   # this dispatch; none of them gets the row lock (fd 9).
-  if git -C "$repo_path" show-ref --verify --quiet "refs/heads/$branch"; then
-    git -C "$repo_path" worktree add -q "$wt" "$branch" >&2 9>&-
-  else
-    git -C "$repo_path" worktree add -q -b "$branch" "$wt" origin/main >&2 9>&-
-  fi
+  # The branch check and the add run under the config lock. Ctrl-C during the
+  # check stops the dispatch there. During the add it reaches git too: this
+  # process then waits for it, so git can clean up before the lock is freed.
+  python3 -I -c "$config_lock_py"'
+import signal, subprocess
+repo, branch, wt = sys.argv[4:7]
+take_config_lock(sys.argv[1], sys.argv[2], int(sys.argv[3]))
+git = ["git", "-C", repo]
+exists = subprocess.call(git + ["show-ref", "--verify", "--quiet", "refs/heads/" + branch]) == 0
+if signal.getsignal(signal.SIGINT) is signal.default_int_handler:
+    signal.signal(signal.SIGINT, lambda *_: None)
+if exists:
+    rc = subprocess.call(git + ["worktree", "add", "-q", wt, branch])
+else:
+    rc = subprocess.call(git + ["worktree", "add", "-q", "-b", branch, wt, "origin/main"])
+sys.exit(rc if rc >= 0 else 128 - rc)
+' "$row" "$gate_common" "$config_lock_wait" "$repo_path" "$branch" "$wt" >&2 9>&-
   worktree_created=1
 fi
 wt_abs="$(cd "$wt" && pwd -P)"
@@ -943,8 +1012,8 @@ elif [ "$(basename "$wt_abs")" != "$row" ]; then
 fi
 # Both launch modes, before publishing a brief. Keep account data and command
 # diagnostics out of the dispatch log, including on a failed config write.
-python3 -I -c '
-import json, re, subprocess, sys
+python3 -I -c "$config_lock_py"'
+import json, re, subprocess
 
 def run(*args):
     try:
@@ -988,15 +1057,17 @@ if (type(uid) is not int or uid <= 0 or not isinstance(login, str)
         or not isinstance(name, str) or not name.strip() or not name.isprintable() or re.search(r"[<>]", name)):
     refuse("roll_dispatch_identity_failed")
 email = f"{uid}+{login}@users.noreply.github.com"
+config_lock = take_config_lock(sys.argv[2], sys.argv[3], int(sys.argv[4]))
 if run("git", "config", "--local", "--replace-all", "user.email", email) is None:
     refuse("roll_dispatch_identity_failed")
 if run("git", "config", "--local", "--replace-all", "user.name", name) is None:
     refuse("roll_dispatch_identity_failed")
+os.close(config_lock)
 # Environment, includes and worktree settings can outrank local config.
 for kind in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"):
     if not (run("git", "var", kind) or "").startswith(f"{name} <{email}> "):
         refuse("roll_dispatch_identity_failed")
-' "$wt_abs"
+' "$wt_abs" "$row" "$gate_common" "$config_lock_wait"
 
 # Register once for both launch modes; lane_roots.py adds no row for a path it has.
 python3 -I "$ROOTS_HELPER" register --scratch "$scratch_abs" --path "$wt_abs" --branch "$branch" > /dev/null

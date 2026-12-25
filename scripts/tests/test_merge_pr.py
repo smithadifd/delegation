@@ -5763,6 +5763,11 @@ def test_each_shipped_signal_requires_its_part_file(tmp_path, part, signal):
     assert text == f"guard_paths_fragment_missing: {part} ({signal} exists)"
 
 
+def test_a_copy_of_the_shipped_reader_carries_the_shipped_part_files(tmp_path, reader):
+    path, _ = _guard_paths_copy(tmp_path)
+    assert _guard_paths_import(path).GUARD_PATTERNS == reader.GUARD_PATTERNS
+
+
 def test_launchd_kit_alone_requires_no_part_file(tmp_path):
     path, _ = _guard_paths_copy(tmp_path, _guard_table("external/other/**").encode())
     (path.parent.parent / "launchd-kit").mkdir()
@@ -5888,6 +5893,17 @@ def test_a_pattern_outside_its_part_refuses(tmp_path, pattern):
     path = _fragment_tree(tmp_path, fragments={"alpha": [pattern]}, signals=("alpha-a",))
     text = _guard_refusal(path, "guard_paths_fragment_outside_part")
     assert text == f"guard_paths_fragment_outside_part: alpha pattern 0 {pattern}"
+
+
+@pytest.mark.parametrize("char", ["*", "?", "["], ids=["star", "question-mark", "square-bracket"])
+def test_the_literal_prefix_stops_at_each_wildcard_character(tmp_path, char):
+    # The signal's own name holds the character, so only the stop keeps the
+    # pattern's prefix from being equal to that name.
+    signal = f"gamma-{char}a"
+    pattern = f"{signal}/x"
+    path = _fragment_tree(tmp_path, fragments={"gamma": [pattern]}, parts={"gamma": (signal,)})
+    text = _guard_refusal(path, "guard_paths_fragment_outside_part")
+    assert text == f"guard_paths_fragment_outside_part: gamma pattern 0 {pattern}"
 
 
 @pytest.mark.parametrize("pattern", ["alpha-a/*/x", "alpha-a/**", "alpha-a", "alpha-b/y?", "ALPHA-A/x"])

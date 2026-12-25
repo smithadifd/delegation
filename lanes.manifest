@@ -1,4 +1,4 @@
-sha 9a9e7efbcd3efc0af9a96bbecf6319203b5830ba
+sha 92d2b9df5e1e543d6da2c0d6fca3594b3981f28c
 9c6a1074821af7e3231a3540aacf6c7b97c6b8e6 .github/scripts/check_agent_frontmatter.py
 5043a29b6ac8990fa4172830b85e63042e1b4d0e .github/scripts/check_effort_pins.py
 fa87ed2e93d07274e0b19957445f14b3b9f13f21 .github/scripts/check_skill_descriptions.py
@@ -142,7 +142,7 @@ cb3e18ec91337c6ff317055e437e9f3dc605746b scripts/review_migration_legacy.py
 91eee4ed7b0375eb579fbc387954ce2cf773b5f1 scripts/review_receipts.py
 179cc6c41fac9065e827ce3475798d51d8d67302 scripts/review_records.py
 6e3078a15203b61d26e5eb1c20c68403f92c4154 scripts/roadmap-status-probe.py
-fe3a55307a35119a355779945b02e87d7de940ae scripts/roll-dispatch.sh
+efa4b8c7a3b2d2694b46753a477328f07235ba75 scripts/roll-dispatch.sh
 198e78f7c28ebe6b2f2988d2e7ca7281f85d2e51 scripts/roll-land.sh
 dbe0614355d90e1864e920aaedb378757dc6b98e scripts/roll-post-fix.sh
 1fd8682f9bfbf8000f6c2877f21259ee066e7273 scripts/roll-prepare-decisions.py

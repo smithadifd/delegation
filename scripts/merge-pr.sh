@@ -3,7 +3,7 @@
 # the review-gate entry scripts/merge_pr_gate.py. This script merges nothing
 # itself and reads no review receipt: it checks its arguments, runs the entry
 # once, reports the result and, after a confirmed merge, closes the named
-# ledger items.
+# ledger items and names their review-finding records that are still open.
 #
 #   merge-pr.sh <PR URL> <full 40-hex lowercase sha> --items ID[,ID]
 #               [--remediation=JOB[,JOB]] [--receipts DIR]
@@ -40,7 +40,7 @@
 #   - entry exit 0, and its stdout is zero or more `unrelated_update_accepted: `
 #     lines followed by exactly `merge-pr: merged <url> head=<sha> squash` and a
 #     newline: merged. stdout is relayed unchanged, the merge is logged, the
-#     items are closed, and the exit is 0.
+#     items are closed, the open finding records are named, and the exit is 0.
 #   - entry exit 2: refused, this run merged nothing. The reason is the last non-blank
 #     stderr line that does not start `merge-pr: ` (evaluator_failed when there
 #     is none), printed as `merge-pr: refused: <reason>` and logged. Exit 2.
@@ -76,6 +76,20 @@
 # stderr is items_write_failed); a missing row-item.sh prints
 # items_helper_missing once and makes no call. No post-merge ledger outcome
 # changes the exit code or stdout. The write ignores SIGINT.
+#
+# Last, after a confirmed merge only, each finding record that is still open is
+# named; nothing closes it. A finding record of a ticket is a ledger item whose
+# creation source is `<ticket>:harden:<finding id>`, linked or not. The tickets
+# are the --items ids and the ticket linked to the pull request. One stderr
+# line each:
+# `merge-pr: open finding record: <record id> of ticket <ticket id>`.
+# merge_pr_harden_sources.py open-records reads them through the gate's
+# read-only reader, in its own session; after 10 s its whole process group is
+# killed. A read that fails or runs out of time, or a linked ticket that cannot
+# be looked up, prints one line starting
+# `merge-pr: open finding records could not be listed`. The listing ignores
+# SIGINT and SIGPIPE, writes nothing to the ledger, and changes neither the exit
+# code, stdout nor the merge log.
 #
 # The decisions-shadow-v2 record is retired at this swap; recording stops here.
 #
@@ -285,6 +299,64 @@ record_items() {
   python3 -I -c "$ITEMS_WRITE_PY" "$here/row-item.sh" "$url" "$sha" "$items" "${LEDGER_HARNESS:-merge-pr}" </dev/null >/dev/null
 }
 
+# The open finding records, read only after a confirmed merge. The reader runs
+# in its own session with a 10 s bound; on timeout its whole group is killed. It
+# only reads. The runner relays its lines to stderr, prints one line when there
+# is no answer, and always exits 0.
+OPEN_RECORDS_PY='import os, signal, subprocess, sys
+BOUND = 10
+
+
+def say(line):
+    try:
+        os.write(2, (line + "\n").encode("utf-8", "replace"))
+    except BaseException:
+        pass
+
+
+def read(helper, url, head, items):
+    """(the lines to print, why there are none or None)"""
+    proc = subprocess.Popen([sys.executable, "-I", helper, "open-records", url, head, "--items", items],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            start_new_session=True)
+    try:
+        out, err = proc.communicate(timeout=BOUND)
+    except BaseException as exc:
+        # A timeout, or anything else: the whole group goes, never a lone PID.
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        proc.wait()
+        if not isinstance(exc, subprocess.TimeoutExpired):
+            raise
+        return [], "the read did not finish in %ds" % BOUND
+    if proc.returncode != 0:
+        lines = err.decode("utf-8", "replace").splitlines()
+        return [], "rc=%d: %s" % (proc.returncode, (lines[0] if lines else "-")[:300])
+    return out.decode("utf-8", "replace").splitlines(), None
+
+
+try:
+    lines, problem = read(*sys.argv[1:5])
+except BaseException as exc:
+    lines, problem = [], "runner: " + type(exc).__name__
+for line in lines:
+    say(line)
+if problem is not None:
+    say("merge-pr: open finding records could not be listed: " + problem)
+os._exit(0)'
+
+# list_open_records: after a confirmed merge only; its status is never used
+# (`list_open_records || true`). The ignored signals are set before python3
+# starts, and python3 inherits them.
+list_open_records() {
+  (
+    trap '' INT PIPE
+    python3 -I -c "$OPEN_RECORDS_PY" "$here/merge_pr_harden_sources.py" "$url" "$sha" "$items" </dev/null >/dev/null
+  )
+}
+
 # Exits 0 only when the file is the success grammar for this URL and sha: zero
 # or more `unrelated_update_accepted: ` lines, then the merged line, each ended
 # by a newline, and nothing after.
@@ -445,5 +517,6 @@ fi
 
 log_refusal merged
 relay_out
-# Last: the --items ledger write; the run exits 0.
+# Last: the --items ledger write, then the open finding records; the run exits 0.
 record_items || true
+list_open_records || true

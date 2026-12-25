@@ -11,7 +11,6 @@ import pytest
 
 import row_merge_probe as probe
 import row_state_lint as lint
-import row_state_writeback as writer
 
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = Path(__file__).with_name("fixtures") / "contract_blocks_queue_ef.md"
@@ -30,8 +29,8 @@ def source():
     return "\n".join(lines)
 
 
-def read_writeback(text):
-    return sorted(writer.parse_source(text, "EF")[2])
+def read_row_state_blocks(text):
+    return sorted(lint.parse_source(text, "EF")[2])
 
 
 def read_probe(text):
@@ -41,8 +40,8 @@ def read_probe(text):
 
 
 READERS = {
-    "row_state_writeback": read_writeback,
-    "row_state_lint": lambda text: (lint.findings(text, queue="EF"), read_writeback(text))[1],
+    "row_state_parser": read_row_state_blocks,
+    "row_state_lint": lambda text: (lint.findings(text, queue="EF"), read_row_state_blocks(text))[1],
     "row_merge_probe": read_probe,
 }
 REFUSALS = (ValueError,)
@@ -104,9 +103,9 @@ def test_an_unknown_key_between_origin_and_goal_still_fails(name):
         READERS[name](text)
 
 
-def test_writeback_still_tolerates_an_evidence_line():
+def test_row_state_parser_still_tolerates_an_evidence_line():
     text = source().replace("\nfollow_up: ZZ12\n", "\nfollow_up: ZZ12\nEVIDENCE (x): y\n", 1)
-    assert read_writeback(text) == sorted(ROWS)
+    assert read_row_state_blocks(text) == sorted(ROWS)
 
 
 @pytest.mark.parametrize("name", ["row_merge_probe"])

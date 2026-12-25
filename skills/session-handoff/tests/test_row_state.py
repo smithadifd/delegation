@@ -387,6 +387,25 @@ def test_cli(sot, script):
         assert result.stdout == ''
 
 
+def test_a_fresh_interpreter_importing_the_writer_does_not_load_the_queue_reader():
+    probe = ('import importlib, json, sys\n'
+             'sys.path.insert(0, sys.argv[1])\n'
+             'importlib.import_module(sys.argv[2])\n'
+             'files = [getattr(module, "__file__", None) for module in list(sys.modules.values())]\n'
+             'print(json.dumps([file for file in files if isinstance(file, str)]))\n')
+
+    def loaded(module):
+        done = subprocess.run([sys.executable, '-c', probe, str(Path(writer.__file__).parent), module],
+                              capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+        return {Path(name).name for name in json.loads(done.stdout)}
+
+    assert 'sot_rows.py' in loaded('row_state_lint'), 'the probe must see the reader where it is loaded'
+    names = loaded('row_state_writeback')
+    assert 'row_state_writeback.py' in names
+    assert 'sot_rows.py' not in names, 'importing the writer loaded the queue reader'
+
+
 @pytest.mark.parametrize('source,expected', [
     (wave(), []),
     (wave() + wave('DE20') + 'DE2 MeRgEd abcdef0\n', ['merged_without_receipt DE2']),
@@ -447,7 +466,7 @@ def test_titled_heading_and_extra_key_line_bind_their_own_block(sot):
     sot.write_text(wave('DD15') + '\n**DE20** — findings count under-reports (chartered mid-wave)\ncontract: v3\n'
                    'INTENT: CONFIRMED\nORIGIN: election\nGOAL: signal\nEVIDENCE (two reproductions; not re-derived): seat 3\n'
                    'OUTCOME: counter fixed\nQUESTIONS: none\nDECISIONS: none yet\n')
-    lines, _rows, blocks = writer.parse_source(sot.read_text())
+    lines, _rows, blocks = lint.parse_source(sot.read_text())
     assert set(blocks) == {'DD15', 'DE20'}
     assert lines[blocks['DE20']].strip() == 'DECISIONS: none yet'
 
@@ -459,7 +478,7 @@ def test_titled_heading_and_extra_key_line_bind_their_own_block(sot):
 ])
 def test_block_shape_refusals(sot, capsys, source, message):
     with pytest.raises(ValueError, match=re.escape(message)):
-        writer.parse_source(source)
+        lint.parse_source(source)
 
 
 @pytest.mark.parametrize('line, fires', [
@@ -536,7 +555,7 @@ def spanning_queue():
 def test_span_reaches_past_roll_and_session_decoys_do_not_bind(sot, capsys):
     text = spanning_queue()
     sot.write_text(text)
-    lines, rows, blocks = writer.parse_source(text, 'AA')
+    lines, rows, blocks = lint.parse_source(text, 'AA')
     assert lines[blocks['A1']].startswith('DECISIONS: ORIGINAL A1')
     assert rows == {'A1', 'A2', 'A3'}
     assert set(blocks) == {'A1', 'A2', 'A3'}

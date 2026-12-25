@@ -9,6 +9,7 @@ launchd-kit/test-elect.sh
 launchd-kit/test-elicitation.py
 launchd-kit/test-records.py
 launchd-kit/test_elect_identity.py
+launchd-kit/test_question_socket_drift.py
 scripts/adapter_registry.py
 scripts/apply-reviewed-patch.sh
 scripts/apply_reviewed_patch.py

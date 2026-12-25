@@ -212,9 +212,9 @@ def test_refresh_reads_only_committed_objects(hub):
 
 
 @pytest.mark.parametrize('kind', ['link', 'dangling', 'link-to-folder', 'folder'])
-@pytest.mark.parametrize('name, other', [(PIN, PKG), (PKG, PIN)], ids=['pin', 'manifest'])
-def test_refresh_refuses_a_destination_that_is_no_regular_file(released, name, other, kind):
-    # Both destinations are at the top of the repository, so neither has a folder that could be a link.
+@pytest.mark.parametrize('name', [PIN, PKG, OWN, '.lanes-manifest'], ids=['pin', 'manifest', 'owned', 'member-list'])
+def test_refresh_refuses_a_destination_that_is_no_regular_file(released, name, kind):
+    # Every destination is at the top of the repository, so none has a folder that could be a link.
     outside = released.parent / 'outside'
     outside.mkdir()
     write(outside, 'kept.txt', 'kept\n')
@@ -227,12 +227,13 @@ def test_refresh_refuses_a_destination_that_is_no_regular_file(released, name, o
     if name == PIN:
         commit(released, 'the branch controls the source file')
     else:
-        # A committed manifest link is refused as control_missing, so this one is only in the working tree.
+        # A committed link in place of any of these is refused as control_missing, so it is only in the working tree.
         commit_empty(released)
-    before = (released / other).read_bytes()
+    others = {PIN, PKG, OWN, *LISTS} - {name}
+    before = {other: (released / other).read_bytes() for other in others}
     code, out, err = release_source(released, 'refresh')
     assert (code, out, err) == (2, '', f'destination_not_regular: {name}\n')
-    assert (released / other).read_bytes() == before
+    assert {other: (released / other).read_bytes() for other in others} == before
     assert {p.name: p.read_text() for p in outside.iterdir()} == {'kept.txt': 'kept\n'}
 
 
@@ -759,6 +760,14 @@ def test_a_declaration_that_is_not_so_is_refused_by_name(hub, line, expected):
     commit(hub, 'only declared')
     result = findings(release_source(hub, 'refresh'))
     assert [found for found in result if not found.startswith('removed ')] == expected
+    assert git(hub, 'status', '--porcelain') == ''
+
+
+def test_a_file_outside_the_package_joins_no_member_list_of_its_part(hub):
+    parts(hub, **{'README.md': 'lanes'})
+    declare(hub, 'member README.md')
+    commit(hub, 'a part with a member list')
+    assert findings(release_source(hub, 'refresh')) == ['not-package README.md']
     assert git(hub, 'status', '--porcelain') == ''
 
 

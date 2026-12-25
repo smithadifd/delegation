@@ -74,19 +74,22 @@ commit and package bytes disagree. TAG below is the last release that passed
 `check`. It cannot be v0.1.0, which has no review-gate or job-host pin.
 The first previous release is v0.2.0.
 
-1. In the pull request, commit the edit, then rebuild the records from that
-   commit and commit them too:
+1. In the pull request, commit the edit, with a
+   [declaration](#declaring-a-change-of-files) when it is more than new bytes in
+   existing files. Then rebuild the records and lists from that commit and
+   commit them too:
 
    ```sh
    python3 -B scripts/release-source.py refresh --previous TAG
-   git add lanes.manifest delegation-source.pin
+   git add -A -- lanes.manifest delegation-source.pin ':(glob).*-manifest' ':(glob).*-executables'
    ```
 
    `check-lanes-core.py` fails on an edit without this step and passes after it.
    Review and merge.
 2. If the merge was a squash, S is no longer on main. Open a release pull request
-   that runs `refresh` again at the merged main commit and commits only the two
-   records. After a merge commit, S is still on main and this step is not needed.
+   that runs `refresh` again at the merged main commit and commits what it
+   writes: the lists come out the same, and only the two records change. After a
+   merge commit, S is still on main and this step is not needed.
 3. Fetch `origin` with its tags, then check the exact main commit to be released:
 
    ```sh
@@ -102,20 +105,72 @@ dropped. Only a commit that passed `check` is certified.
 
 Both commands refuse, naming each path:
 
-- a package path that was added, removed or renamed, or whose mode changed;
+- a package path that was added, removed or renamed, or whose mode changed, and
+  any other new file, unless the declaration says so;
+- a line of the declaration that is not carried out;
 - a change to `core-vendor.pin`, `review-gate-vendor.pin` or
   `job-host-vendor.pin`, or to a file that one of them names at TAG: those files
-  change in their own repository first;
-- a change to `.lanes-manifest`, `.loop-seats-manifest` or either list of
-  executables;
-- a changed package file that is neither a lanes or loop-seats member at TAG nor
+  change in their own repository first, and no declaration frees them;
+- a member, executables or ownership list that differs from the rebuilt one
+  (`refresh` lets a list lack changes that are declared, because it writes them);
+- a changed package file that is neither on a member list at TAG nor
   named by the new commit's `.lanes-owned-manifest`.
 
 `check` also refuses any other added or changed file that the new commit's
 `.lanes-owned-manifest` does not name.
 
 The `adapters` and `jobs` files in the package, as the `parts` map in
-`layers.json` names them, are still edited in claude-toolkit, and both reviews of
-a release check its diff for them because neither command refuses them.
+`layers.json` names them, are still edited in claude-toolkit, except the ones a
+pin names, which change in their own repository. Both reviews of a release check
+its diff for the others because neither command refuses new bytes in them. Adding
+or removing one takes a declaration, like any other package file.
 Every release change gets two independent reviews, by two different AI model
 families, neither of which wrote the change.
+
+### Declaring a change of files
+
+`package-changes.txt` says how the files differ from TAG's. Its lines end in LF.
+The first is `previous TAG`; the rest are sorted and unique, each one of:
+
+| Line | Meaning |
+|---|---|
+| `add PATH PART` | a new package file; PART must be what the `parts` map in `layers.json` gives it |
+| `remove PATH` | a package file that is gone |
+| `rename OLD NEW` | a package file that moved; it keeps its mode, and its bytes may change |
+| `mode PATH 100644 100755` | a package file that became executable; the modes the other way round for the reverse |
+| `member PATH` | a file already in the package that joins the member list of its part |
+| `shell PATH` | a new file that is not in the package |
+
+For example, a new loop file in a release after v0.2.0:
+
+```text
+previous v0.2.0
+add scripts/example.py loop
+shell package-changes.txt
+```
+
+- A path is on one line only, but `mode` may also name the NEW path of a
+  `rename`. The same bytes under `remove` and `add` are refused: use `rename`.
+- Every file that is new since TAG needs a line. That includes the declaration
+  itself, a new list and `delegation-source.pin` in the first release that has
+  them. A file outside the package may be changed or removed without a line.
+- The part is that of the longest key in `parts` that is the path or a folder
+  above it. When no key gives the right part, edit `layers.json` in the same
+  commit.
+- A declaration that names another tag declares nothing. Replace its whole text
+  for the next release.
+
+| Part | Member list | Its list of executables |
+|---|---|---|
+| `lanes` | `.lanes-manifest` | `.lanes-executables` |
+| `loop`, `seats` | `.loop-seats-manifest` | `.loop-seats-executables` |
+| `review-runner` | `.review-runner-manifest` | `.review-runner-executables` |
+
+A file of any other part is on no member list. It is in `lanes.manifest`, and on
+the ownership list if it is new or that list named it at TAG. A
+renamed file goes on the list of its new path's part, and both commands print a
+move between lists. The second and third pair of lists may be absent; this
+repository has no `review-runner` pair yet. A pair exists only while it has a
+member and an executable, both files or neither, and no file is on two member
+lists. When a list changes a row that `scripts/no-person-baseline.tsv` records,
+update that file by hand.

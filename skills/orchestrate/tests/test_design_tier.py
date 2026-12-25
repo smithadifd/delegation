@@ -47,6 +47,9 @@ LINT = _load("design_tier_test_pre_seat_lint", ROOT / "skills" / "orchestrate" /
 # scripts/review writes.
 INDEX_RECEIPT = runpy.run_path(str(SCRIPTS / "review"))["index_receipt"]
 
+# The lane-folders list, by the name the receipt reader gives it.
+LANE_FOLDERS = f"scripts/{RECEIPTS.LANE_FOLDERS_FILE}"
+
 # The files the gate loads, copied into each rig's tree at the same paths.
 TREE_FILES = (
     "skills/orchestrate/design_tier.py",
@@ -57,7 +60,7 @@ TREE_FILES = (
     "scripts/hardening_debt.py",
     "scripts/row_base.py",
     "scripts/receipt-sandbox-roots.txt",
-    "scripts/receipt-lane-folders.txt",
+    LANE_FOLDERS,
 )
 
 BLOCK = (
@@ -344,6 +347,8 @@ class Rig:
                 continue
             (self.tree / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source / name, self.tree / name)
+        assert (self.tree / LANE_FOLDERS).is_file() or not os.path.lexists(source / LANE_FOLDERS), (
+            f"the rig tree lacks {LANE_FOLDERS}, which the source tree has")
         self.lane_tmp = receipt_rig.mkdir_private(self.tmp / receipt_rig.LANE_TMP)
         receipt_rig.write_temp_roots(self.tree / "scripts", [self.lane_tmp])
         self.scratch = self.tmp / "scr"

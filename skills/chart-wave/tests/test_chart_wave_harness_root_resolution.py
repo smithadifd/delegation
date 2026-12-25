@@ -159,7 +159,9 @@ def _lines_naming_config_json():
 
 def test_shipped_text_treats_config_json_as_optional():
     hits = list(_lines_naming_config_json())
-    assert hits, "the files table must still name config.json as the optional overlay"
+    rows = [line for _, _, line in hits if line.startswith("| `skills/chart-wave/config.json` |")]
+    assert len(rows) == 1, "the files table must still name config.json as the optional overlay"
+    assert "`mirror_gap.py` does not read it" in rows[0]
     for path, number, line in hits:
         assert (
             "when present" in line

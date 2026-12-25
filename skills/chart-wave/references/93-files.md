@@ -4,7 +4,7 @@
 |---|---|
 | `skills/chart-wave/SKILL.md` | this playbook |
 | `skills/chart-wave/defaults.json` | the neutral base of the effective config: `harness_root` (CS2, D1) + wave-SoT / roadmaps-glob / model-routing / report keys, with no private value |
-| `skills/chart-wave/config.json` | optional, private: overlays `defaults.json` when present; the notes on each key live here. The skill runs without it |
+| `skills/chart-wave/config.json` | optional, private: overlays `defaults.json` when present, but `mirror_gap.py` does not read it; the notes on each key live here. The skill runs without it |
 | `skills/chart-wave/ledger_survey.py` | read-only `survey`: ready items with current specs beside roadmap candidates |
 | `scripts/row-item.sh` | `file --new` atomically owns the row's spec and relationships |
 | `<roadmaps>/wave-current.md` (`sot_path`) | optional historical dedup evidence, read-only; no registry access |
@@ -23,6 +23,8 @@
 ## Config keys
 
 The effective config is `defaults.json`, overlaid by `config.json` when present, then by the per-user override `~/.claude/skill-config/chart-wave.json`; each key resolves per field, the highest layer that sets it winning. `defaults.json` sets no `harness_root` value: the root is required and comes from `HARNESS_ROOT` or `harness_root.root` in the override, and with neither set the resolver refuses by name (`HarnessRootAbsent`, exit 2 for `mirror_gap.py`). A missing or malformed `defaults.json` is a broken install and refuses as `chart_wave_defaults_unreadable: <path>`.
+
+`mirror_gap.py` reads only `defaults.json` and the per-user override, never `config.json`. A mirror directory meant for that script goes in the override. An override that is present but broken exits 2 and names its path.
 
 - `sot_path`, `calibration_sot`, `roadmaps_glob`, `design_briefs`, `topics_glob`, `growth_standard`: bare names or globs under `<roadmaps>` (`topics_glob` under `<topics>`). `sot_path` is the rolling delegation SoT the skill reads and writes a fresh Queue into; override it with a path arg, never hardcode the name in skill logic. `design_briefs` lists the read-only survey targets and is empty by default.
 - `calibration_sot`: the normative portfolio-priority declaration, read live at CHART open (§ Calibration binding) and never written by this skill. It binds only while ratified and un-stale; staleness comes from the file's own STALE stamp, not from a config key.

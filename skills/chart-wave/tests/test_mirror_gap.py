@@ -223,6 +223,13 @@ def _scratch_env(tmp_path: Path, *, root: Path | None) -> dict[str, str]:
     return env
 
 
+def _override_path(tmp_path: Path) -> Path:
+    """The per-user override under the scratch home, its folder created."""
+    override = tmp_path / "home" / ".claude" / "skill-config" / "chart-wave.json"
+    override.parent.mkdir(parents=True)
+    return override
+
+
 def _run_scratch(chart: Path, tmp_path: Path, argv: list[str], *, root: Path | None):
     return subprocess.run(
         [sys.executable, str(chart / "mirror_gap.py"), *argv],
@@ -247,9 +254,7 @@ def test_cli_dir_uses_sparse_chart_wave_override_root(tmp_path):
     chart = _scratch_chart_wave(tmp_path)
     home = tmp_path / "home"
     root = tmp_path / "root"
-    override = home / ".claude" / "skill-config" / "chart-wave.json"
-    override.parent.mkdir(parents=True)
-    override.write_text(
+    _override_path(tmp_path).write_text(
         json.dumps({"harness_root": {"root": str(root)}}),
         encoding="utf-8",
     )
@@ -257,6 +262,34 @@ def test_cli_dir_uses_sparse_chart_wave_override_root(tmp_path):
     assert proc.returncode == 0, proc.stderr
     # With no private config the declaration's mirror directory is the fallback.
     assert proc.stdout.strip() == str(home / "example-mirror")
+
+
+def test_cli_dir_override_wins_over_the_shipped_defaults(tmp_path):
+    defaults = json.loads((SKILLS_DIR / "chart-wave" / "defaults.json").read_text())
+    defaults["handoff_mirror_path"] = str(tmp_path / "defaults-mirror")
+    chart = _scratch_chart_wave(tmp_path, defaults=json.dumps(defaults))
+    _override_path(tmp_path).write_text(
+        json.dumps({"handoff_mirror_path": str(tmp_path / "override-mirror")}),
+        encoding="utf-8",
+    )
+    root = tmp_path / "root"
+    root.mkdir()
+    proc = _run_scratch(chart, tmp_path, ["--dir"], root=root)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == str(tmp_path / "override-mirror")
+
+
+def test_cli_dir_ignores_a_config_json_beside_the_script(tmp_path):
+    chart = _scratch_chart_wave(tmp_path)
+    (chart / "config.json").write_text(
+        json.dumps({"handoff_mirror_path": str(tmp_path / "config-mirror")}),
+        encoding="utf-8",
+    )
+    root = tmp_path / "root"
+    root.mkdir()
+    proc = _run_scratch(chart, tmp_path, ["--dir"], root=root)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == str(tmp_path / "home" / "example-mirror")
 
 
 def test_cli_without_a_root_in_a_tree_with_no_private_config_prints_the_fix(tmp_path):
@@ -268,37 +301,42 @@ def test_cli_without_a_root_in_a_tree_with_no_private_config_prints_the_fix(tmp_
     assert proc.stdout == ""
 
 
-def test_cli_malformed_default_private_config_exits_2_and_names_the_path(tmp_path):
+def test_cli_malformed_override_exits_2_and_names_the_path(tmp_path):
     chart = _scratch_chart_wave(tmp_path)
-    (chart / "config.json").write_text("{not json", encoding="utf-8")
+    override = _override_path(tmp_path)
+    override.write_text("{not json", encoding="utf-8")
     root = tmp_path / "root"
     root.mkdir()
     proc = _run_scratch(chart, tmp_path, ["--dir"], root=root)
     assert proc.returncode == 2
-    assert str(chart / "config.json") in proc.stderr
-    assert "Desktop" not in proc.stdout
+    assert str(override) in proc.stderr
     assert "Traceback" not in proc.stderr
-
-
-def test_cli_default_private_config_that_is_not_an_object_exits_2(tmp_path):
-    chart = _scratch_chart_wave(tmp_path)
-    (chart / "config.json").write_text("[]", encoding="utf-8")
-    root = tmp_path / "root"
-    root.mkdir()
-    proc = _run_scratch(chart, tmp_path, ["--dir"], root=root)
-    assert proc.returncode == 2
-    assert str(chart / "config.json") in proc.stderr
     assert proc.stdout == ""
 
 
-def test_cli_dangling_symlink_for_the_private_config_exits_2(tmp_path):
+def test_cli_override_that_is_not_an_object_exits_2_and_names_the_path(tmp_path):
     chart = _scratch_chart_wave(tmp_path)
-    (chart / "config.json").symlink_to(tmp_path / "nowhere.json")
+    override = _override_path(tmp_path)
+    override.write_text("[]", encoding="utf-8")
     root = tmp_path / "root"
     root.mkdir()
     proc = _run_scratch(chart, tmp_path, ["--dir"], root=root)
     assert proc.returncode == 2
-    assert str(chart / "config.json") in proc.stderr
+    assert str(override) in proc.stderr
+    assert "Traceback" not in proc.stderr
+    assert proc.stdout == ""
+
+
+def test_cli_dangling_symlink_for_the_override_exits_2_and_names_the_path(tmp_path):
+    chart = _scratch_chart_wave(tmp_path)
+    override = _override_path(tmp_path)
+    override.symlink_to(tmp_path / "nowhere.json")
+    root = tmp_path / "root"
+    root.mkdir()
+    proc = _run_scratch(chart, tmp_path, ["--dir"], root=root)
+    assert proc.returncode == 2
+    assert str(override) in proc.stderr
+    assert "Traceback" not in proc.stderr
     assert proc.stdout == ""
 
 

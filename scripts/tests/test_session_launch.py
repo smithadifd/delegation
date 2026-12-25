@@ -173,7 +173,7 @@ def test_options_refuse_without_writes(options, tmp_path, observed, capsys, monk
     monkeypatch.setenv("LEDGER_DB", options[7])
     for flag, value in (("--harness", "omp"), ("--model", "bad\nvalue"), ("--name", "a\tb"),
                         ("--scratch", "relative"), ("--brief", "packet"), ("--brief", str(tmp_path)),
-                        ("--brief", str(tmp_path / "missing")), ("--cwd", "relative"),
+                        ("--brief", str(tmp_path / "missing")), ("--brief", "/dev/null"), ("--cwd", "relative"),
                         ("--worktree", "repo:/dir"), ("--worktree", "/repo:dir"), ("--worktree", "/repo")):
         args = options[:-2] + [flag, value] if flag == "--worktree" else options.copy()
         args[args.index(flag) + 1] = value

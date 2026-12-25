@@ -6026,8 +6026,9 @@ def test_a_part_file_is_guard_tier_by_the_floor_alone(tmp_path, changed):
     assert module.guard_rename_problem(changed, "beta.json") is not None
 
 
-# A change to one part file: the merge train sends it alone, and a design row
-# naming it is held to the merge-path floor. Read from the shipped modules.
+# A change to one part file: the merge train refuses a member that holds it, and
+# a design row naming it is held to the merge-path floor. Read from the shipped
+# modules.
 DESIGN_ROW = (
     "Row R1: change one part's guard patterns.\n"
     "Collision group: %s\n\n"
@@ -6041,7 +6042,8 @@ DESIGN_ROW = (
 
 
 def _shipped(monkeypatch, path):
-    """One shipped module; the import paths and modules it adds are undone after the test."""
+    """One shipped module. After the test the search path and this module's own entry are
+    restored; modules the loaded code imports stay loaded."""
     monkeypatch.setattr(sys, "path", list(sys.path))
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
     spec, module = _guard_paths_module(path)

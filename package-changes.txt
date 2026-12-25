@@ -277,4 +277,5 @@ shell .github/workflows/release-source.yml
 shell delegation-source.pin
 shell package-changes.txt
 shell scripts/release-source.py
+shell scripts/tests/test_draft_round_required_jobs.py
 shell scripts/tests/test_release_source.py

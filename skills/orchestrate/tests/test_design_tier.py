@@ -193,7 +193,12 @@ def test_decisions_reader_row_declared_below_its_floor_refuses_as_merge_path() -
 
 
 def test_lane_folder_authority_requires_merge_path_design() -> None:
-    path = "scripts/receipt-lane-folders.txt"
+    """The path comes from the adapter registry; the reader and the tree must agree with it."""
+    registry = _load("design_tier_test_adapter_registry", SCRIPTS / "adapter_registry.py")
+    declaration = _load("design_tier_test_ticket_source", SCRIPTS / "ticket_source.py").DECLARATION
+    path = registry.load_registry(declaration).required("receipt-lane-folders")
+    assert path == LANE_FOLDERS, f"the registry names {path}, the receipt reader {LANE_FOLDERS}"
+    assert (ROOT / path).is_file(), f"the tree has no file {path}"
     got = refusal(row_text("DESIGN-TIER: 1", group=f"Collision group: {path}\n"))
     assert got == (
         "design_tier_below_floor: R1 (declared 1, floor 2: "

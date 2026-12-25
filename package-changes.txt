@@ -1,4 +1,5 @@
 previous v0.2.0
+add skills/launch-seat/tests/test_launch_rows_seats.py seats
 member agents/contract-lint.md
 member launchd-kit/continuation.py
 member launchd-kit/elect.sh

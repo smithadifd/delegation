@@ -1,4 +1,4 @@
-previous T2-PLACEHOLDER
+previous v0.3.0
 add guard-paths.d/.keep loop
 add guard-paths.d/adapters.json adapters
 add guard-paths.d/jobs.json jobs

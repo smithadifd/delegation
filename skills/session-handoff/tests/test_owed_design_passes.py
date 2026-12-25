@@ -64,6 +64,7 @@ class Rig:
                 continue
             (self.tree / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, self.tree / name)
+        shutil.copytree(ROOT / "guard-paths.d", self.tree / "guard-paths.d")
         self.config = self.tmp / "config" / "harness-core"
         self.config.mkdir(parents=True)
         shutil.copy2(ROOT / "scripts/lanes/tests/fixtures/close-config/close-evidence.json", self.config / "close-evidence.json")

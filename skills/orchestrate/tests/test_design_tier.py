@@ -209,6 +209,15 @@ def test_a_row_editing_only_the_guard_table_is_merge_path() -> None:
     ), got
 
 
+def test_a_row_editing_only_a_guard_table_part_file_is_merge_path() -> None:
+    path = "guard-paths.d/example-only.json"
+    got = refusal(row_text("DESIGN-TIER: 1", group=f"Collision group: {path}\n"))
+    assert got == (
+        "design_tier_below_floor: R1 (declared 1, floor 2: "
+        f"merge-path={path}→guard-paths.d/**)"
+    ), got
+
+
 def test_merge_path_row_without_a_tier_line_refuses_missing() -> None:
     got = refusal(row_text(None))
     assert got.startswith("design_tier_missing: R1 (floor 2: merge-path=scripts/merge-pr.sh"), got
@@ -344,6 +353,7 @@ class Rig:
                 continue
             (self.tree / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source / name, self.tree / name)
+        shutil.copytree(source / "guard-paths.d", self.tree / "guard-paths.d")
         self.lane_tmp = receipt_rig.mkdir_private(self.tmp / receipt_rig.LANE_TMP)
         receipt_rig.write_temp_roots(self.tree / "scripts", [self.lane_tmp])
         self.scratch = self.tmp / "scr"

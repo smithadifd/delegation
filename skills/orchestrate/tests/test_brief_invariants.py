@@ -434,6 +434,7 @@ def _scratch_tree(tmp_path: Path, register_text: str) -> Path:
     ):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / rel, root / rel)
+    shutil.copytree(ROOT / "guard-paths.d", root / "guard-paths.d")
     target = root / "skills/orchestrate/references/brief-invariants.md"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(register_text, encoding="utf-8")

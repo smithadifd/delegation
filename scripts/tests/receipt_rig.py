@@ -78,6 +78,7 @@ def make(tmp: Path, source: Path = SOURCE, *, records: bool = False) -> Path:
             continue
         shutil.copy2(Path(source) / name, scripts / name)
     shutil.copy2(Path(source).parent / "guard-paths.json", scripts.parent / "guard-paths.json")
+    shutil.copytree(Path(source).parent / "guard-paths.d", scripts.parent / "guard-paths.d")
     (scripts / "ci").mkdir()
     for name in CI_COPIED:
         shutil.copy2(Path(source) / "ci" / name, scripts / "ci" / name)

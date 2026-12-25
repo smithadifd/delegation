@@ -357,12 +357,19 @@ The records wrapper/helpers, merge entry, store-free prover and entire
 `skills/_lib/review_gate/` tree, its loader, vendor checkers and review-gate pin
 require guard-tier review too.
 
-The guard inventory requires `guard-paths.json` at the root above this script's
-resolved location, independent of the working directory. Its UTF-8 JSON object
-has exactly `version` (integer 1, not Boolean) and `patterns` (a nonempty list
-of nonempty, non-whitespace strings). Casefolded duplicates, including static
-patterns, refuse. It is loaded once at import; any read or validation failure
-raises `Refusal`, or prints that named refusal and exits 2 when run as a command.
+The guard inventory requires `guard-paths.json` and the folder `guard-paths.d`
+at the root above this script's resolved location, independent of the working
+directory. Each file is a UTF-8 JSON object with exactly `version` (integer 1,
+not Boolean) and `patterns` (a nonempty list of nonempty, non-whitespace
+relative path patterns). The folder must be a real directory. Names starting
+with a dot are skipped; every other entry is a regular file named `<part>.json`
+for a part in `_GUARD_PART_SIGNALS`. A part's file is required when anything
+sits at one of that part's directories, and each of its patterns lies inside
+one of them. Casefolded duplicates, across the static patterns, the root file
+and the part files, refuse. The inventory is the static patterns, the root
+file, then the part files in part-name order. It is loaded once at import; any
+read or validation failure raises `Refusal`, or prints that named refusal and
+exits 2 when run as a command.
 `guard-path-examples.json` is independent test data, never a production input.
 
 The merge gate reads the pull request's state through one GraphQL query,
@@ -762,20 +769,33 @@ THINKING_RANK = {"off": 0, "minimal": 1, "low": 2, "medium": 3, "high": 4, "xhig
 # A change touching any of these needs a guard-tier review. A pattern is matched
 # segment by segment, casefolded (see pattern_match): `**` is zero or more whole
 # segments, and any other segment is an fnmatch pattern for exactly one segment.
-# The table lives in guard-paths.json, one pattern per line, and is joined after
-# this code-side floor: the reader, its entry and authority data stay guard
-# tier even when configurable patterns disappear.
+# The table lives in guard-paths.json and in one file per part under
+# guard-paths.d, one pattern per line, and is joined after this code-side floor:
+# the reader, its entry and authority data stay guard tier even when
+# configurable patterns disappear.
 _STATIC_GUARD_PATTERNS = (
     "scripts/review",
     "scripts/review_receipts.py",
     "scripts/receipt-lane-folders.txt",
     "guard-paths.json",
     "guard-path-examples.json",
+    "guard-paths.d/**",
+    "guard-path-examples.d/**",
 )
 
+# Each part that keeps its own patterns, and the directories that show the part
+# is there. Every pattern in a part's file lies inside one of that part's
+# directories, so a tree that has none of them holds no file those patterns
+# could match, and the file may be left out only then.
+_GUARD_PART_SIGNALS = {
+    "adapters": ("integrations", "scripts/adapters", "scripts/unattended"),
+    "jobs": ("jobs",),
+    "seats": ("skills/launch-seat", "skills/orchestrate/references/seat-cards"),
+}
 
-def _load_guard_patterns() -> tuple:
-    path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "guard-paths.json")
+
+def _read_guard_file(path: str, seen: dict) -> list:
+    """One guard file's patterns; `seen` maps each casefolded pattern already taken to its place."""
     try:
         with open(path, "rb") as handle:
             raw = handle.read()
@@ -808,7 +828,6 @@ def _load_guard_patterns() -> tuple:
     patterns = policy["patterns"]
     if not patterns:
         refuse("guard_paths_empty: %s: patterns must not be empty" % path)
-    seen = {pattern.casefold() for pattern in _STATIC_GUARD_PATTERNS}
     for index, pattern in enumerate(patterns):
         if not isinstance(pattern, str):
             refuse("guard_paths_pattern_type_invalid: %s: pattern %d is not a string" % (path, index))
@@ -824,8 +843,96 @@ def _load_guard_patterns() -> tuple:
                    " pattern without whitespace, backslash, or empty, . or .. segment" % (path, index, pattern))
         folded = pattern.casefold()
         if folded in seen:
-            refuse("guard_paths_duplicate: %s: pattern %d duplicates %r" % (path, index, pattern))
-        seen.add(folded)
+            refuse("guard_paths_duplicate: %s: pattern %d duplicates %r, held by %s"
+                   % (path, index, pattern, seen[folded]))
+        seen[folded] = "%s pattern %d" % (path, index)
+    return patterns
+
+
+def _guard_signal_present(root: str, signal: str) -> bool:
+    """Whether anything sits at `signal` under `root`, names compared casefolded.
+
+    A directory, a file or a symlink (dangling or not) counts. A level that
+    cannot be listed for any reason but absence counts too: the refusing side.
+    """
+    levels = [root]
+    for segment in signal.split("/"):
+        wanted = segment.casefold()
+        found = []
+        for level in levels:
+            try:
+                names = os.listdir(level)
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except OSError:
+                return True
+            found.extend(os.path.join(level, name) for name in names if name.casefold() == wanted)
+        levels = found
+    return bool(levels)
+
+
+def _guard_pattern_inside(pattern: str, directories: tuple) -> bool:
+    """Whether every path `pattern` can match lies in one of `directories`.
+
+    Read from the segments before the first wildcard segment, casefolded as
+    matching is.
+    """
+    literal = []
+    for segment in pattern.split("/"):
+        if any(char in segment for char in "*?["):
+            break
+        literal.append(segment.casefold())
+    prefix = "/".join(literal)
+    return any(
+        prefix == directory.casefold() or prefix.startswith(directory.casefold() + "/")
+        for directory in directories
+    )
+
+
+def _load_guard_patterns(parts: dict = _GUARD_PART_SIGNALS) -> tuple:
+    root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    seen = {pattern.casefold(): "the code-held floor" for pattern in _STATIC_GUARD_PATTERNS}
+    patterns = list(_read_guard_file(os.path.join(root, "guard-paths.json"), seen))
+    folder = os.path.join(root, "guard-paths.d")
+    try:
+        mode = os.lstat(folder).st_mode
+    except FileNotFoundError as exc:
+        refuse("guard_paths_dir_missing: %s: %s" % (folder, exc))
+    except OSError as exc:
+        refuse("guard_paths_dir_unreadable: %s: %s" % (folder, exc))
+    if not stat.S_ISDIR(mode):
+        refuse("guard_paths_dir_invalid: %s: not a real directory" % folder)
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError as exc:
+        refuse("guard_paths_dir_unreadable: %s: %s" % (folder, exc))
+    known = {part + ".json": part for part in parts}
+    held = {}
+    for name in names:
+        if name.startswith("."):
+            continue
+        if name not in known:
+            refuse("guard_paths_entry_unknown: %s: not <part>.json for a known part, in %s"
+                   % (name.encode("unicode_escape").decode("ascii"), folder))
+        path = os.path.join(folder, name)
+        try:
+            entry_mode = os.lstat(path).st_mode
+        except OSError as exc:
+            refuse("guard_paths_unreadable: %s: %s" % (path, exc))
+        if not stat.S_ISREG(entry_mode):
+            refuse("guard_paths_entry_invalid: %s: not a regular file" % path)
+        held[known[name]] = path
+    for part in sorted(parts):
+        if part not in held:
+            for signal in parts[part]:
+                if _guard_signal_present(root, signal):
+                    refuse("guard_paths_fragment_missing: %s (%s exists)" % (part, signal))
+            continue
+        fragment = _read_guard_file(held[part], seen)
+        for index, pattern in enumerate(fragment):
+            if not _guard_pattern_inside(pattern, parts[part]):
+                refuse("guard_paths_fragment_outside_part: %s pattern %d %s" % (part, index, pattern))
+        patterns.extend(fragment)
     return tuple(patterns)
 
 

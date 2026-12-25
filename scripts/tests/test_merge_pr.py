@@ -888,8 +888,13 @@ RECEIPTS_WARNING = (
 
 
 def stub_entry(rig, **plan):
-    """test_merge_pr_swap's stub entry beside the rig's merge-pr.sh; by default a confirmed merge of URL at SHA."""
+    """test_merge_pr_swap's stub entry beside the rig's merge-pr.sh; by default a confirmed merge of URL at SHA.
+
+    The finding-record reader beside it answers that nothing is open; a case about the
+    listing puts its own reader there afterwards.
+    """
     (rig.script.parent / "merge_pr_gate.py").write_text(STUB_ENTRY)
+    (rig.script.parent / "merge_pr_harden_sources.py").write_text("")
     plan.setdefault("stdout", f"merge-pr: merged {URL} head={SHA} squash\n")
     (rig.script.parent / "entry-plan.json").write_text(json.dumps(plan))
 
@@ -11857,6 +11862,212 @@ def test_sigint_during_the_write_still_exits_0_with_the_digest(rig):
     assert lines[1:] == [], stderr
     time.sleep(4)
     assert not (rig.dir / "late").exists()
+
+
+# The open finding records, named after a confirmed merge. merge-pr.sh runs
+# merge_pr_harden_sources.py open-records; the cases about what is listed run
+# the real reader on a fixture ledger, the cases about the runner a stand-in.
+
+READER_LOG = "reader.log"
+LISTING = "merge-pr: open finding record"
+NOT_LISTED = "merge-pr: open finding records could not be listed: "
+
+
+def listing_lines(result):
+    return [line for line in result.stderr.splitlines() if line.startswith(LISTING)]
+
+
+def reader_stub(rig, body):
+    """A stand-in reader: it logs its argv as one JSON line, then runs `body`; `HERE` is the rig's directory."""
+    (rig.script.parent / "merge_pr_harden_sources.py").write_text(
+        "import json, os, subprocess, sys, time\n"
+        f"HERE = {str(rig.dir)!r}\n"
+        f"with open(os.path.join(HERE, {READER_LOG!r}), 'a') as handle:\n"
+        "    handle.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+        f"{body}\n"
+    )
+
+
+class FindingRecords:
+    """A fixture ledger, and the real reader over it beside the rig's merge-pr.sh.
+
+    Only the store check's temp roots are the fixture's, as in receipt_rig: every
+    pytest tmp_path is under a real one, which the shipped check refuses.
+    """
+
+    def __init__(self, rig, items, linked=None):
+        import test_review_records as fixtures
+        self.rig = rig
+        self.fixture = fixtures.Fixture(
+            rig.dir / "records", items=items, links=[(linked, URL)] if linked else [])
+        stub_entry(rig)
+        row_item_stub(rig)
+        (rig.script.parent / "merge_pr_harden_sources.py").write_text(
+            "import os, sys\n"
+            "sys.dont_write_bytecode = True\n"
+            f"sys.path.insert(0, {str(SCRIPT.parent)!r})\n"
+            "import merge_pr_harden_sources as harden\n"
+            f"os.environ['PATH'] = {str(self.fixture.plugin / 'bin')!r} + os.pathsep + os.environ['PATH']\n"
+            f"os.environ['TMPDIR'] = {str(self.fixture.lane_tmp)!r}\n"
+            "store = harden.RG.store\n"
+            f"check = store.StoreCheck({str(self.fixture.temp_roots)!r},\n"
+            "    str(store.DATA_DIR / store.SANDBOX_ROOTS_FILE), environ=os.environ,\n"
+            "    gettempdir=lambda: os.environ['TMPDIR'])\n"
+            "store.StoreCheck.shipped = lambda: check\n"
+            "sys.exit(harden.main())\n"
+        )
+
+    def append(self, kind, item, payload):
+        done = subprocess.run(
+            [str(self.fixture.plugin / "bin" / "ledger"), "--db", self.fixture.db,
+             "append", "--kind", kind, "--item", item, "--payload", json.dumps(payload)],
+            cwd=self.rig.dir, capture_output=True, text=True, env={**os.environ, "LEDGER_HARNESS": "pytest"},
+        )
+        assert done.returncode == 0, done.stdout + done.stderr
+
+    def file(self, record, source, *, parent=None, closed=False):
+        self.append("item.created", record, {"type": "ticket", "title": "Harden", "source": source})
+        if parent:
+            self.append("item.linked", record, {"rel": "child-of", "target": parent})
+        if closed:
+            self.append("item.state", record, {"status": "closed"})
+
+    def merge(self, items):
+        before = self.fixture.events()
+        result = self.rig.run(items=items, extra_env={"LEDGER_DB": self.fixture.db})
+        assert (result.returncode, result.stdout) == (0, DIGEST + "\n"), result.stderr
+        assert self.fixture.events() == before, "the listing writes nothing"
+        return result
+
+
+def test_open_finding_records_of_every_items_ticket_are_named_after_the_merge(rig):
+    ledger = FindingRecords(rig, ["A", "B"], linked="A")
+    ledger.file("it-a1", "A:harden:one", parent="A")
+    ledger.file("it-b1", "B:harden:two")
+    ledger.file("it-a2", "A:harden:three", parent="B")
+    result = ledger.merge("A,B")
+    # In creation order, after the item closes, linked or not.
+    assert result.stderr.splitlines()[-5:] == [
+        "merge-pr: items: close A (written=1 revision=3)",
+        "merge-pr: items: close B (written=1 revision=3)",
+        f"{LISTING}: it-a1 of ticket A",
+        f"{LISTING}: it-b1 of ticket B",
+        f"{LISTING}: it-a2 of ticket A",
+    ], result.stderr
+    assert item_lines(result) == result.stderr.splitlines()[-5:-3], "a listing line is never an items line"
+    assert [entry["outcome"] for entry in refusal_log(rig)] == ["merged"]
+
+
+def test_closed_and_foreign_records_are_not_named(rig):
+    ledger = FindingRecords(rig, ["A", "AB", "A-1"], linked="A")
+    ledger.file("it-closed", "A:harden:closed", parent="A", closed=True)
+    ledger.file("it-longer", "AB:harden:one", parent="AB")
+    ledger.file("it-dashed", "A-1:harden:one", parent="A-1")
+    ledger.file("it-empty", "A:harden:", parent="A")
+    ledger.file("it-word", "A:hardened:one", parent="A")
+    ledger.file("it-case", "A:Harden:one", parent="A")
+    ledger.file("it-row", "row:A", parent="A")
+    assert listing_lines(ledger.merge("A")) == []
+    ledger.file("it-open", "A:harden:one", parent="A")
+    assert listing_lines(ledger.merge("A")) == [f"{LISTING}: it-open of ticket A"]
+
+
+def test_the_linked_ticket_s_open_records_are_named_when_items_names_its_parent(rig):
+    ledger = FindingRecords(rig, ["PARENT", "CHILD"], linked="CHILD")
+    ledger.append("item.linked", "CHILD", {"rel": "child-of", "target": "PARENT"})
+    ledger.file("it-child", "CHILD:harden:one", parent="CHILD")
+    assert listing_lines(ledger.merge("PARENT")) == [f"{LISTING}: it-child of ticket CHILD"]
+
+
+def test_a_linked_ticket_that_cannot_be_looked_up_is_said_and_items_are_still_read(rig):
+    ledger = FindingRecords(rig, ["A"])
+    ledger.file("it-a1", "A:harden:one", parent="A")
+    assert listing_lines(ledger.merge("A")) == [
+        f"{LISTING}: it-a1 of ticket A",
+        f"{LISTING}s could not be listed for the ticket linked to this pull request: pr_item_missing",
+    ]
+
+
+@pytest.mark.parametrize("database,reason", [
+    ("", "rc=2: records_unavailable: LEDGER_DB is required"),
+    ("absent.db", "rc=2: receipt_store_database_missing: "),
+])
+def test_an_unreadable_ledger_prints_the_could_not_list_line(rig, database, reason):
+    ledger = FindingRecords(rig, ["A"], linked="A")
+    path = str(Path(ledger.fixture.db).with_name(database)) if database else ""
+    result = rig.run(items="A", extra_env={"LEDGER_DB": path})
+    assert (result.returncode, result.stdout) == (0, DIGEST + "\n"), result.stderr
+    [line] = listing_lines(result)
+    assert line.startswith(NOT_LISTED + reason), line
+
+
+@pytest.mark.parametrize("body,reason", [
+    ("print('merge-pr: open finding record: it-x of ticket A', flush=True)\n"
+     "sys.stderr.write('ledger broke\\nsecond line\\n')\nsys.exit(3)", "rc=3: ledger broke"),
+    ("os.kill(os.getpid(), 9)", "rc=-9: -"),
+    (None, "rc=2: "),
+])
+def test_a_failed_read_prints_one_line_and_changes_no_outcome(rig, body, reason):
+    stub_entry(rig)
+    row_item_stub(rig)
+    if body is None:
+        (rig.script.parent / "merge_pr_harden_sources.py").unlink()
+    else:
+        reader_stub(rig, body)
+    result = rig.run(items="A,B")
+    assert (result.returncode, result.stdout) == (0, DIGEST + "\n"), result.stderr
+    [line] = listing_lines(result)
+    assert line.startswith(NOT_LISTED + reason), line
+    assert result.stderr.splitlines()[-1] == line
+    if body is not None:
+        calls = [json.loads(call) for call in (rig.dir / READER_LOG).read_text().splitlines()]
+        assert calls == [["open-records", URL, SHA, "--items", "A,B"]]
+
+
+def test_a_read_past_its_bound_is_killed_with_its_group(rig):
+    stub_entry(rig)
+    row_item_stub(rig)
+    reader_stub(rig, "subprocess.Popen([sys.executable, '-c', 'import sys, time; time.sleep(13); "
+                     "open(sys.argv[1], \"w\")', os.path.join(HERE, 'late')])\ntime.sleep(60)")
+    result = rig.run(items="A", timeout=50)
+    assert (result.returncode, result.stdout) == (0, DIGEST + "\n"), result.stderr
+    assert listing_lines(result) == [NOT_LISTED + "the read did not finish in 10s"]
+    # The reader's own child was in the killed group: it never writes.
+    time.sleep(5)
+    assert not (rig.dir / "late").exists()
+
+
+@pytest.mark.parametrize("plan,code", [
+    ({"rc": 2, "stdout": "", "stderr": "open_bug_unwaived: x\n"}, 2),
+    ({"rc": 4, "stdout": ""}, 4),
+    ({"rc": 0, "stdout": "merged, or so it says\n"}, 4),
+])
+def test_a_run_that_is_not_a_confirmed_merge_lists_nothing(rig, plan, code):
+    stub_entry(rig, **plan)
+    row_item_stub(rig)
+    reader_stub(rig, f"print({LISTING + ': it-x of ticket A'!r})")
+    result = rig.run(items="A")
+    assert result.returncode == code, result.stderr
+    assert not (rig.dir / READER_LOG).exists()
+    assert listing_lines(result) == []
+
+
+def test_sigint_during_the_listing_leaves_the_confirmed_merge_at_exit_0(rig):
+    stub_entry(rig)
+    row_item_stub(rig)
+    reader_stub(rig, f"time.sleep(2)\nprint({LISTING + ': it-x of ticket A'!r})")
+    argv, env = rig.command(items="A")
+    process = subprocess.Popen(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                               cwd=rig.dir, start_new_session=True)
+    deadline = time.monotonic() + 60
+    while not (rig.dir / READER_LOG).exists():
+        assert process.poll() is None and time.monotonic() < deadline, process.communicate()
+        time.sleep(0.05)
+    os.killpg(process.pid, signal.SIGINT)
+    stdout, stderr = process.communicate(timeout=60)
+    assert (process.returncode, stdout) == (0, DIGEST + "\n"), stderr
+    # The interrupt does not cut the listing short either.
+    assert stderr.splitlines()[-1] == f"{LISTING}: it-x of ticket A", stderr
 
 
 # SETTLE-LANE-AUTO1 at the merge gate: the settle writer records a settle turn's

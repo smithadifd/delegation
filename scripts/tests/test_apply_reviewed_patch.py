@@ -1810,6 +1810,202 @@ def test_harden_requires_authoritative_child(rig, coverage):
     assert not rig.gh_log.exists()
 
 
+def test_harden_child_closed_before_the_check_still_covers_its_finding(rig):
+    """Current behaviour: coverage does not read the child's status."""
+    harden_pair(rig)
+    child(rig, finding())
+    append_event(rig, "item.state", "it-child", {"status": "closed"})
+    listed = rig.authority.fixture.ledger_cli("query", "--item", "it-child", "--status", "closed")
+    assert listed.returncode == 0 and "it-child" in listed.stdout, listed.stdout + listed.stderr
+    applied(rig.run(), rig, 1)
+
+
+# merge_pr_harden_sources.py's recipe on this rig's ledger. Only GitHub's answer
+# (the subject) and the store check's temp roots are the test's.
+RECIPE_CHILD = r'''
+import json, os, sys
+config = json.loads(sys.argv[1])
+sys.path.insert(0, config["scripts"])
+import merge_pr_harden_sources as harden
+rg = harden.RG
+def subject(state):
+    args = state.args
+    state.subject = rg.records.Subject(args.url, args.pr.key, args.pr.number, args.sha, "main",
+                                       config["files"], args.items)
+rg.gate.stage_state_read = subject
+check = rg.store.StoreCheck(
+    config["temp_roots"], str(rg.store.DATA_DIR / rg.store.SANDBOX_ROOTS_FILE),
+    environ=os.environ, gettempdir=lambda: config["lane_tmp"])
+rg.store.StoreCheck.shipped = lambda: check
+sys.exit(harden.main(config["argv"]))
+'''
+CLOSE_RULE = ("Run the next command only for a finding carried from an earlier round whose fix you have "
+              "checked in this head; leave the record of a finding first raised at this head open.")
+NEW_ID = "'<the id ledger new prints>'"
+
+
+def recipe_env(rig):
+    """A seat's environment: the fixture's ledger command and database, and a harness name."""
+    fixture = rig.authority.fixture
+    return {**receipt_rig.env(rig.tmp), "LEDGER_DB": fixture.db, "LEDGER_HARNESS": "pytest",
+            "TMPDIR": str(fixture.lane_tmp), "PATH": f"{fixture.plugin / 'bin'}:{rig.bin}:{os.environ['PATH']}"}
+
+
+def recipe(rig, items="it-pr"):
+    """The helper's exit status and stdout lines for the rig's head."""
+    rig.prepare_authority()
+    fixture = rig.authority.fixture
+    receipt = json.loads((rig.store / "sol/review-run.json").read_bytes())
+    config = dict(scripts=str(SCRIPTS), argv=[URL, rig.head, "--items", items],
+                  files=receipt["changed_files_sha256"], temp_roots=str(fixture.temp_roots),
+                  lane_tmp=str(fixture.lane_tmp))
+    done = subprocess.run([sys.executable, "-I", "-B", "-c", RECIPE_CHILD, json.dumps(config)],
+                          env=recipe_env(rig), cwd=rig.tmp, capture_output=True, text=True)
+    assert done.stderr == ""
+    return done.returncode, done.stdout.splitlines()
+
+
+def run_printed(rig, line):
+    """One printed command, exactly as a shell reads it."""
+    done = subprocess.run(["bash", "-c", line], env=recipe_env(rig), cwd=rig.tmp, capture_output=True, text=True)
+    assert done.returncode == 0, (line, done.stdout, done.stderr)
+    return done.stdout
+
+
+def close_line(rig, name):
+    return (f"{SCRIPTS / 'row-item.sh'} close {name} --why 'fixed at reviewed head {rig.head}' "
+            "--harness seat --agent harden-recipe")
+
+
+def assert_closed_without_a_pull_request_link(rig, record):
+    fixture = rig.authority.fixture
+    listed = fixture.ledger_cli("query", "--item", record, "--status", "closed")
+    assert listed.returncode == 0 and record in listed.stdout, listed.stdout + listed.stderr
+    links = [event["payload"] for event in fixture.events("item.linked") if event["item"] == record]
+    assert links and {link["rel"] for link in links} == {"child-of"}, links
+
+
+def test_recipe_for_a_missing_source_files_links_and_then_closes_the_record(rig):
+    harden_pair(rig)
+    source = f"it-pr:harden:{finding_ident(finding())}"
+    status, lines = recipe(rig)
+    assert status == 1
+    assert lines == [
+        f"harden: {source} child=missing",
+        f"ledger new --type ticket --source '{source}' --title 'Harden {finding_ident(finding())}'",
+        f"ledger link {NEW_ID} --rel child-of --target it-pr",
+        CLOSE_RULE,
+        close_line(rig, NEW_ID),
+    ]
+    before = {event["item"] for event in rig.authority.fixture.events("item.created")}
+    run_printed(rig, lines[1])
+    [record] = {event["item"] for event in rig.authority.fixture.events("item.created")} - before
+    run_printed(rig, lines[2].replace(NEW_ID, record))
+    assert run_printed(rig, lines[4].replace(NEW_ID, record)).startswith(f"row-item close {record}: written=2 ")
+    assert_closed_without_a_pull_request_link(rig, record)
+    # The closed record still covers its finding.
+    assert recipe(rig) == (0, [f"harden: {source} child={record}"])
+
+
+@pytest.mark.parametrize("record,name", [("it-child", "it-child"), ("rm-CHILD", "CHILD")])
+def test_recipe_for_a_record_under_another_ticket_moves_and_then_closes_it(rig, record, name):
+    harden_pair(rig)
+    child(rig, finding(), name=record, parent="it-other")
+    source = f"it-pr:harden:{finding_ident(finding())}"
+    status, lines = recipe(rig)
+    assert status == 1
+    assert lines == [
+        f"harden: {source} child=missing",
+        f"ledger link {record} --rel child-of --target it-pr --move",
+        CLOSE_RULE,
+        close_line(rig, name),
+    ]
+    run_printed(rig, lines[1])
+    assert run_printed(rig, lines[3]).startswith(f"row-item close {record}: written=2 ")
+    assert_closed_without_a_pull_request_link(rig, record)
+    assert recipe(rig) == (0, [f"harden: {source} child={record}"])
+
+
+def bystander(rig, name):
+    """An item that is no finding record."""
+    append_event(rig, "item.created", name, dict(type="ticket", title="Another ticket", source=f"row:{name}"))
+
+
+def closed_by_printed_commands(rig, lines, record):
+    """Run every printed close command; the items the ledger then holds closed."""
+    for line in lines:
+        if line.startswith(f"{SCRIPTS / 'row-item.sh'} "):
+            run_printed(rig, line.replace(NEW_ID, record))
+    return {event["item"] for event in rig.authority.fixture.events("item.state")
+            if event["payload"]["status"] == "closed"}
+
+
+def mismatch_line(record):
+    return (f"close_target_mismatch: no close command for finding record {record}: "
+            f"row-item.sh would close rm-{record} instead")
+
+
+def test_recipe_prints_no_close_command_for_a_moved_record_beside_its_rm_twin(rig):
+    harden_pair(rig)
+    child(rig, finding(), name="REC", parent="it-other")
+    bystander(rig, "rm-REC")
+    status, lines = recipe(rig)
+    assert status == 1
+    run_printed(rig, lines[1])
+    assert closed_by_printed_commands(rig, lines, "REC") == set()
+    assert lines[1:] == ["ledger link REC --rel child-of --target it-pr --move", mismatch_line("REC")]
+    # What the refusal says is what the row tool does with that id.
+    assert closed_by_printed_commands(rig, [close_line(rig, "REC")], "REC") == {"rm-REC"}
+
+
+def test_recipe_prints_no_close_command_for_a_new_record_beside_its_rm_twin(rig):
+    harden_pair(rig)
+    source = f"it-pr:harden:{finding_ident(finding())}"
+    record = "it-" + hashlib.sha256(f"item.created:{source}".encode()).hexdigest()[:12]
+    rig.prepare_authority()
+    bystander(rig, f"rm-{record}")
+    status, lines = recipe(rig)
+    assert status == 1
+    run_printed(rig, lines[1])
+    assert rig.authority.fixture.events("item.created")[-1]["item"] == record
+    run_printed(rig, lines[2].replace(NEW_ID, record))
+    assert closed_by_printed_commands(rig, lines, record) == set()
+    assert lines[3:] == [mismatch_line(record)]
+    assert closed_by_printed_commands(rig, [close_line(rig, NEW_ID)], record) == {f"rm-{record}"}
+
+
+def test_recipe_closes_an_rm_record_and_not_the_plain_item_beside_it(rig):
+    harden_pair(rig)
+    child(rig, finding(), name="rm-REC", parent="it-other")
+    bystander(rig, "REC")
+    status, lines = recipe(rig)
+    assert status == 1
+    assert lines[1:] == ["ledger link rm-REC --rel child-of --target it-pr --move", CLOSE_RULE, close_line(rig, "REC")]
+    run_printed(rig, lines[1])
+    assert closed_by_printed_commands(rig, lines, "rm-REC") == {"rm-REC"}
+
+
+def test_recipe_prints_no_close_command_the_row_tool_would_refuse(rig):
+    harden_pair(rig)
+    child(rig, finding(), name="REC-r2fix", parent="it-other")
+    status, lines = recipe(rig)
+    assert status == 1
+    assert lines[1:] == ["ledger link REC-r2fix --rel child-of --target it-pr --move"]
+
+
+def test_recipe_prints_no_close_command_for_a_record_in_items(rig):
+    harden_pair(rig)
+    child(rig, finding())
+    status, lines = recipe(rig, items="it-pr,it-child")
+    assert status == 1
+    source = f"it-pr:harden:{finding_ident(finding())}"
+    assert lines == [
+        f"harden: {source} child=missing",
+        f"source {source} cannot be covered while it-child is in the items set; "
+        "remove it-child from --items or defer this merge.",
+    ]
+
+
 def test_same_locator_distinct_hardens_need_distinct_sources(rig):
     first, second = finding(description="first"), finding(description="second")
     harden_pair(rig, findings=(first, second))

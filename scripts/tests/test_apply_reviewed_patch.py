@@ -1926,6 +1926,65 @@ def test_recipe_for_a_record_under_another_ticket_moves_and_then_closes_it(rig, 
     assert recipe(rig) == (0, [f"harden: {source} child={record}"])
 
 
+def bystander(rig, name):
+    """An item that is no finding record."""
+    append_event(rig, "item.created", name, dict(type="ticket", title="Another ticket", source=f"row:{name}"))
+
+
+def closed_by_printed_commands(rig, lines, record):
+    """Run every printed close command; the items the ledger then holds closed."""
+    for line in lines:
+        if line.startswith(f"{SCRIPTS / 'row-item.sh'} "):
+            run_printed(rig, line.replace(NEW_ID, record))
+    return {event["item"] for event in rig.authority.fixture.events("item.state")
+            if event["payload"]["status"] == "closed"}
+
+
+def mismatch_line(record):
+    return (f"close_target_mismatch: no close command for finding record {record}: "
+            f"row-item.sh would close rm-{record} instead")
+
+
+def test_recipe_prints_no_close_command_for_a_moved_record_beside_its_rm_twin(rig):
+    harden_pair(rig)
+    child(rig, finding(), name="REC", parent="it-other")
+    bystander(rig, "rm-REC")
+    status, lines = recipe(rig)
+    assert status == 1
+    run_printed(rig, lines[1])
+    assert closed_by_printed_commands(rig, lines, "REC") == set()
+    assert lines[1:] == ["ledger link REC --rel child-of --target it-pr --move", mismatch_line("REC")]
+    # What the refusal says is what the row tool does with that id.
+    assert closed_by_printed_commands(rig, [close_line(rig, "REC")], "REC") == {"rm-REC"}
+
+
+def test_recipe_prints_no_close_command_for_a_new_record_beside_its_rm_twin(rig):
+    harden_pair(rig)
+    source = f"it-pr:harden:{finding_ident(finding())}"
+    record = "it-" + hashlib.sha256(f"item.created:{source}".encode()).hexdigest()[:12]
+    rig.prepare_authority()
+    bystander(rig, f"rm-{record}")
+    status, lines = recipe(rig)
+    assert status == 1
+    run_printed(rig, lines[1])
+    assert rig.authority.fixture.events("item.created")[-1]["item"] == record
+    run_printed(rig, lines[2].replace(NEW_ID, record))
+    assert closed_by_printed_commands(rig, lines, record) == set()
+    assert lines[3:] == [mismatch_line(record)]
+    assert closed_by_printed_commands(rig, [close_line(rig, NEW_ID)], record) == {f"rm-{record}"}
+
+
+def test_recipe_closes_an_rm_record_and_not_the_plain_item_beside_it(rig):
+    harden_pair(rig)
+    child(rig, finding(), name="rm-REC", parent="it-other")
+    bystander(rig, "REC")
+    status, lines = recipe(rig)
+    assert status == 1
+    assert lines[1:] == ["ledger link rm-REC --rel child-of --target it-pr --move", CLOSE_RULE, close_line(rig, "REC")]
+    run_printed(rig, lines[1])
+    assert closed_by_printed_commands(rig, lines, "rm-REC") == {"rm-REC"}
+
+
 def test_recipe_prints_no_close_command_the_row_tool_would_refuse(rig):
     harden_pair(rig)
     child(rig, finding(), name="REC-r2fix", parent="it-other")

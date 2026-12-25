@@ -21,7 +21,10 @@ removing it from --items or deferring the merge, and print no close command.
 The close command is for a carried finding whose fix is in this head. A closed
 record still covers its finding, and the command adds no pull request link,
 which would stop it covering. row-item.sh names an rm-<ID> item as <ID>; an id
-it cannot name gets no close command.
+it cannot name gets no close command. It has no exact-id form: given <ID> it
+takes rm-<ID> whenever that item exists. A record <ID> beside an rm-<ID> would
+get the wrong item closed, so one line replaces the sentence and the command:
+    close_target_mismatch: no close command for finding record <ID>: row-item.sh would close rm-<ID> instead
 Every argument is shell-quoted independently; source prefixes must not be
 shortened. Any number of qualifying children covers a source; children closed
 by --items do not count.
@@ -54,6 +57,7 @@ up, the --items tickets are still read and a last line says so:
 """
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 import shlex
@@ -86,13 +90,26 @@ def admitted(argv, environ, store_check, plugin_check):
     return args, records
 
 
-def close_recipe(record, head):
-    """The rule sentence and the row tool's close command, or nothing for an id that tool cannot name."""
-    # row-item.sh refuses an rm- id and finds the rm-<ID> item from <ID>.
+def new_record_id(source):
+    """The id `ledger new` derives from a source when it is given no --id."""
+    return "it-" + hashlib.sha256(f"item.created:{source}".encode()).hexdigest()[:12]
+
+
+def close_recipe(record, head, items, placeholder=None):
+    """The rule sentence and the row tool's close command for exactly this record.
+
+    Nothing for an id that tool cannot name, and one refusal line when it would
+    close another of the ledger's items. A placeholder is printed for the id.
+    """
+    # row-item.sh refuses an rm- id; given <ID> it takes rm-<ID> when that exists, else <ID>.
     name = record.removeprefix("rm-")
-    if record != NEW_ID and not context.closable_item(name):
+    if not context.closable_item(name):
         return ()
-    command = (str(Path(__file__).resolve().with_name("row-item.sh")), "close", name,
+    target = f"rm-{name}" if f"rm-{name}" in items else name
+    if target != record:
+        return (f"close_target_mismatch: no close command for finding record {record}: "
+                f"row-item.sh would close {target} instead",)
+    command = (str(Path(__file__).resolve().with_name("row-item.sh")), "close", placeholder or name,
                "--why", f"fixed at reviewed head {head}", "--harness", "seat", "--agent", "harden-recipe")
     return CLOSE_RULE, shlex.join(command)
 
@@ -140,6 +157,8 @@ def run(argv, *, environ, gh, store_check, out, err, plugin_check=None):
         RG.gate.stage_state_read(state)
         item = records.item(state.subject)
         entries = records.hardening_sources(state.subject, item)
+        with records._open() as lg:
+            items = {row["item_id"] for row in lg.items()}
     except RG.refusal.Refusal as exc:
         err.write(exc.line() + "\n")
         return 2
@@ -163,7 +182,7 @@ def run(argv, *, environ, gh, store_check, out, err, plugin_check=None):
         if existing is not None:
             command = ("ledger", "link", existing, "--rel", "child-of", "--target", item, "--move")
             out.write(" ".join(shlex.quote(arg) for arg in command) + "\n")
-            for line in close_recipe(existing, args.sha):
+            for line in close_recipe(existing, args.sha, items):
                 out.write(line + "\n")
             continue
         title = f"Harden {entry['finding_id']}"
@@ -172,7 +191,7 @@ def run(argv, *, environ, gh, store_check, out, err, plugin_check=None):
             ("ledger", "link", NEW_ID, "--rel", "child-of", "--target", item),
         ):
             out.write(" ".join(shlex.quote(arg) for arg in command) + "\n")
-        for line in close_recipe(NEW_ID, args.sha):
+        for line in close_recipe(new_record_id(source), args.sha, items, NEW_ID):
             out.write(line + "\n")
     return int(bool(missing))
 

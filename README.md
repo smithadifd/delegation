@@ -219,7 +219,9 @@ required by the offline tests.
 
 To see which prerequisites of the loop an account has, run
 `python3 -B scripts/check-loop-prereqs.py --github-account NAME --target-repo OWNER/NAME`
-from a checkout. It changes nothing and prints one line per check, which begins
+from a checkout. Python's temporary-directory check creates and removes a
+short-lived probe file, leaving no file behind. The command prints one line
+per check, which begins
 `PASS`, `GAP`, `NOTE` or `NOT CHECKED`. It exits 0 with no `GAP`, 1 with any, and
 2 on bad arguments. It does not check the launcher config files described above,
 and its one `NOT CHECKED` line says so; the engine declaration is the exception:

@@ -87,11 +87,13 @@ def load(name="check_loop_prereqs", path=COMMAND):
 
 prereqs = load()
 
-sys.path.insert(0, str(ROOT / "skills" / "_lib"))
-from review_gate import ledger_records, ledger_runtime, store  # noqa: E402
-from review_gate.records import DatabasePaths  # noqa: E402
-from review_gate.refusal import Refusal  # noqa: E402
-sys.path.pop(0)  # for the tests that run after this file
+loader = load("prereqs_test_review_gate_loader", ROOT / "skills/_lib/review_gate_loader.py")
+rg = loader.load_review_gate()
+ledger_records = rg.ledger_records
+ledger_runtime = rg.ledger_runtime
+store = rg.store
+DatabasePaths = rg.records.DatabasePaths
+Refusal = rg.refusal.Refusal
 
 from test_lane_engine_identity import declare_scratch_engine  # noqa: E402
 

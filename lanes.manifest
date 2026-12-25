@@ -1,4 +1,4 @@
-sha e683f7bd909f74e8176d22525f4c332302f06154
+sha 4bb6d992aff462bdef9de5573f0e60c5396878c8
 9c6a1074821af7e3231a3540aacf6c7b97c6b8e6 .github/scripts/check_agent_frontmatter.py
 5043a29b6ac8990fa4172830b85e63042e1b4d0e .github/scripts/check_effort_pins.py
 fa87ed2e93d07274e0b19957445f14b3b9f13f21 .github/scripts/check_skill_descriptions.py
@@ -281,7 +281,7 @@ b7181c21b9de98f7854e9ac78bec70b8df2d98af scripts/tests/parity_record_base.py
 ff357fbd64b6d1c8146ff04124d77bab748a2319 scripts/tests/test-pool-gate-sandbox-tree.sh
 e3a24484b916a83261278d0ea9b686e9e5829ca0 scripts/tests/test-roll-land.sh
 f30acf7a56bd1edbf085bb649a60e31f46ad7806 scripts/tests/test-roll-post-fix-reviewed-base.sh
-626ee0dbfc1879dc0ed4cc79ecfb22dadd895c2a scripts/tests/test-roll-post-fix.sh
+8f596df1de34f945cc4b5ddb4e47faaabddbaa47 scripts/tests/test-roll-post-fix.sh
 923e886f411d55b44781d70d717fff9fa5089276 scripts/tests/test-roll-queue-gitdir-envelope.sh
 6b89994304b52eb4fd7078b6711b702ba90d922c scripts/tests/test-roll-queue.sh
 311f096815e67716ab6112cb011532b566d3b3a9 scripts/tests/test-sandbox-envelope.sh

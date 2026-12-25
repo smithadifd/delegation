@@ -8,31 +8,50 @@ The recorded source S is a commit of this repository. lanes.manifest holds
 `sha S` and one `blob path` line per package file; delegation-source.pin holds
 exactly `repo smithadifd/delegation` and `sha S`, both lines LF ended.
 
-refresh writes both files with S = HEAD. check passes a COMMIT (40 hex digits,
-HEAD when absent) only when both files name the same S, S is an ancestor of
-COMMIT, both are on origin/main, the records rebuilt from S equal lanes.manifest
-byte for byte, and no package blob or mode differs between S and COMMIT.
+refresh writes both files with S = HEAD, and rebuilds the member, executables
+and ownership lists. check passes a COMMIT (40 hex digits, HEAD when absent) only
+when both files name the same S, S is an ancestor of COMMIT, both are on
+origin/main, the records rebuilt from S equal lanes.manifest byte for byte, no
+package blob or mode differs between S and COMMIT, and every list equals the
+rebuilt one.
 
-TAG is the last checked release. Its own lists say which files are the package:
-the paths, modes, executable lists and the core, review-gate and job-host pins
-must equal TAG's. A file that one of those three pins names at TAG must not be
-added, changed or removed here, in the package or not, whatever any other list
-says. Any other changed package file must be a lanes or loop-seats member at
-TAG, or be named by the ownership list of COMMIT (of HEAD for refresh). check
-also refuses any other file added or changed since TAG unless it is a regular
-file that the same list names.
+TAG is the last checked release. The package is TAG's package changed by the
+declaration, package-changes.txt at COMMIT (at HEAD for refresh), and nothing
+else. Its lines end in LF: `previous TAG`, then sorted unique lines, each one of
+
+    add PATH PART          a new package file; PART is what layers.json gives it
+    remove PATH            a package file that is gone
+    rename OLD NEW         a package file that moved
+    mode PATH FROM TO      100644 100755, or the other way round
+    member PATH            a package file that joins the member list of its part
+    shell PATH             a new file that is not in the package
+
+A path is on one line only, but `mode` may also name the NEW path of a rename. A
+declaration that is absent or names another tag declares nothing; one that breaks
+this grammar is refused. Every new file needs a line, the lists and the
+declaration itself included.
+
+The core, review-gate and job-host pins must equal TAG's. A file that one of
+those three pins names at TAG must not be added, changed or removed here, in the
+package or not, whatever any other list or the declaration says. Any other
+changed package file must be a member at TAG, or be named by the ownership list
+of COMMIT (of HEAD for refresh). check also refuses any other file added or
+changed since TAG unless it is a regular file that the same list names.
 
 Everything is read from committed objects, never the working tree or the index.
 Nothing is fetched: fetch origin first. An origin/main that is behind can only
-refuse. Outside the package, refresh looks only at files that a pin names.
+refuse. refresh accepts lists at HEAD that lack some declared changes, since it
+is about to write them, but no list that differs from TAG's in any other way.
 
 Exit 0 means done or verified, 1 means findings (one `kind detail` line each),
 and 2 means refused or unverifiable. refresh writes nothing unless it exits 0,
-or a write fails; run it again then, since each run replaces both files. It
-refuses before either write when one of the two is a link or no regular file.
+or a write fails; run it again then, since each run replaces every file. It
+refuses before any write when one of them is a link or no regular file.
 """
 import argparse
 import importlib.util
+from itertools import combinations
+import json
 import os
 from pathlib import Path
 import re
@@ -42,13 +61,32 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = 'delegation-source.pin'
 REPO = 'smithadifd/delegation'
+CHANGES = 'package-changes.txt'
+LAYERS = 'layers.json'
+# Member list: its list of executables, and the parts whose files it names.
+MEMBERS = {
+    '.lanes-manifest': ('.lanes-executables', ('lanes',)),
+    '.loop-seats-manifest': ('.loop-seats-executables', ('loop', 'seats')),
+    '.review-runner-manifest': ('.review-runner-executables', ('review-runner',)),
+}
+LISTS = (*MEMBERS, *(executables for executables, _ in MEMBERS.values()))
+# Every other pair of lists may be absent.
 REQUIRED = ('.lanes-manifest', '.lanes-executables')
-MEMBERS = ('.lanes-manifest', '.loop-seats-manifest')
-LISTS = (*MEMBERS, '.lanes-executables', '.loop-seats-executables')
 # Pin file: its repository, and the folder here that its paths are relative to.
 VENDORS = {
     'review-gate-vendor.pin': ('smithadifd/review-gate', 'skills/_lib/review_gate/'),
     'job-host-vendor.pin': ('smithadifd/job-host', ''),
+}
+
+
+# Declaration verb: how many paths it names, and what must follow them.
+VERBS = {
+    'add': (1, ' [a-z]+(?:-[a-z]+)*'),
+    'remove': (1, ''),
+    'rename': (2, ''),
+    'mode': (1, ' 100644 100755| 100755 100644'),
+    'member': (1, ''),
+    'shell': (1, ''),
 }
 
 
@@ -62,6 +100,9 @@ def _load():
 
 
 core = _load()
+FILE_MODES = (core.REG, core.EXE)
+# Files that describe the package, so none of them can be in it. The two vendor pins are package files.
+RESERVED = {*LISTS, *core.CONTROLS, SOURCE, CHANGES}
 
 
 def _refuse(reason, detail):
@@ -134,36 +175,235 @@ def _records(sha, tree, paths):
     return (f'sha {sha}\n' + ''.join(f'{tree[p][1]} {p}\n' for p in sorted(paths))).encode()
 
 
-def _scope(root, tag, commit, tree):
-    """Return TAG's package paths and every way COMMIT leaves TAG's package."""
+def _changes(root, tree, sha, previous):
+    """Return the declared changes as verb: list of words. The grammar holds for a stale file too."""
+    changes = {verb: [] for verb in VERBS}
+    if CHANGES not in tree:
+        return changes
+    head, *lines = core._lines(_control(root, tree, sha, CHANGES), CHANGES)
+    if not re.fullmatch('previous ' + core.TAG.pattern, head):
+        _refuse('changes_malformed', f'first line {head!r}')
+    named, modes = [], []
+    for before, line in zip(['', *lines], lines):
+        verb, *words = line.split(' ')
+        count, rest = VERBS.get(verb, (0, ''))
+        if not count or len(words) < count or not re.fullmatch(rest, ''.join(' ' + w for w in words[count:])):
+            _refuse('changes_malformed', repr(line))
+        if line <= before:
+            _refuse('changes_unsorted', repr(line))
+        for path in words[:count]:
+            core._path(path, CHANGES)
+        (modes if verb == 'mode' else named).extend(words[:count])
+        changes[verb].append(words)
+    moved = {new for _, new in changes['rename']}
+    for path in {*named, *modes}:
+        if named.count(path) > 1 or modes.count(path) > 1 or (path in named and path in modes and path not in moved):
+            _refuse('changes_repeated', path)
+    return changes if head == 'previous ' + previous else {verb: [] for verb in VERBS}
+
+
+def _unique(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError('repeated key')
+    return result
+
+
+def _parts(root, tree, sha):
+    """Return the parts map at SHA. Its keys may name files that are not in this repository."""
+    try:
+        layers = json.loads(_control(root, tree, sha, LAYERS), object_pairs_hook=_unique)
+    except ValueError as exc:
+        _refuse('parts_malformed', f'{LAYERS} at {sha}: {exc}')
+    parts = layers.get('parts') if isinstance(layers, dict) else None
+    if not isinstance(parts, dict) or not all(isinstance(part, str) for part in parts.values()):
+        _refuse('parts_malformed', f'{LAYERS} at {sha}')
+    return parts
+
+
+def _part(parts, path):
+    """Return the part of the longest key that is PATH or a folder above it."""
+    while path and path not in parts:
+        path = path.rpartition('/')[0]
+    return parts.get(path)
+
+
+def _members(root, tree, sha, package):
+    """Return the files that each member list at SHA names, without its list of executables."""
+    members = {}
+    for name, (executables, _) in MEMBERS.items():
+        if (name in tree) != (executables in tree):
+            _refuse('list_pair', f'{name} and {executables} at {sha}')
+        members[name] = _listed(root, tree, sha, name) - {executables}
+        if members[name] - package:
+            _refuse('member_not_package', f'{name} at {sha}: {min(members[name] - package)}')
+    return members
+
+
+def _apply(changes, parts, before, tree, package, members):
+    """Apply the declaration to PACKAGE (path: mode) and MEMBERS, both as at TAG, in place.
+
+    Return what the declaration says that is not so, and notes for the reader.
+    """
+    findings, notes = [], []
+    released = set(package)
+
+    def arrive(path, line):
+        if path in RESERVED:
+            findings.append(('reserved', path))
+        elif path in before:
+            findings.append(('not-new', path))
+        elif path not in tree:
+            findings.append(('not-made', line))
+        elif tree[path][0] not in FILE_MODES:
+            findings.append(('not-regular', path))
+
+    def leave(path, line):
+        if path not in released:
+            findings.append(('not-package', path))
+        elif path in tree:
+            findings.append(('not-made', line))
+        package.pop(path, None)
+        held = [name for name, paths in members.items() if path in paths]
+        for name in held:
+            members[name].remove(path)
+        return held
+
+    def lists(path):
+        return [name for name, (_, owners) in MEMBERS.items() if _part(parts, path) in owners]
+
+    for path, part in changes['add']:
+        arrive(path, f'add {path}')
+        if _part(parts, path) != part:
+            findings.append(('part', f'{path} claimed {part}, {LAYERS} gives {_part(parts, path)}'))
+        package[path] = tree[path][0] if path in tree else core.REG
+        for name in lists(path):
+            members[name].add(path)
+    for path, in changes['remove']:
+        leave(path, f'remove {path}')
+        for new, _ in changes['add']:
+            if path in before and new in tree and before[path][1] == tree[new][1]:
+                findings.append(('use-rename', f'{path} {new}'))
+    for old, new in changes['rename']:
+        arrive(new, f'rename {old} {new}')
+        mode = package.get(old, core.REG)
+        held = leave(old, f'rename {old} {new}')
+        if _part(parts, new) is None:
+            findings.append(('part', f'{new} has none in {LAYERS}'))
+        package[new] = mode
+        for name in lists(new):
+            members[name].add(new)
+        if old in before and new in tree and before[old][1] != tree[new][1]:
+            notes.append(f'renamed with changed bytes: {old} {new}')
+        if held != lists(new):
+            notes.append(f'renamed to another member list: {old} {new}, '
+                         f'from {" ".join(held) or "none"} to {" ".join(lists(new)) or "none"}')
+    for path, old, new in changes['mode']:
+        if path not in package:
+            findings.append(('not-package', path))
+            continue
+        if package[path] != old:
+            findings.append(('mode-from', path))
+        package[path] = new
+    for path, in changes['member']:
+        if path not in released:
+            findings.append(('not-package', path))
+        elif not lists(path):
+            findings.append(('no-member-list', path))
+        elif path in members[lists(path)[0]]:
+            findings.append(('already-member', path))
+        else:
+            members[lists(path)[0]].add(path)
+    return findings, notes
+
+
+def _rebuild(package, members):
+    """Return each member and executables list that must exist, and what no list can say."""
+    findings, lists = [], {}
+    for one, other in combinations(members.values(), 2):
+        findings.extend(('two-lists', path) for path in one & other)
+    for name, (executables, _) in MEMBERS.items():
+        paths = members[name]
+        findings.extend(('member-path', path) for path in paths if path.split('/')[0].casefold() == '.github')
+        if paths or name in REQUIRED:
+            lists[name] = paths | {executables}
+            lists[executables] = {path for path in paths if package.get(path) == core.EXE}
+            # The list grammar has no empty list, here or in claude-toolkit.
+            findings.extend(('empty', kind) for kind, held in ((name, paths), (executables, lists[executables]))
+                            if not held)
+    return lists, findings
+
+
+def _scope(root, previous, tag, commit, tree, writing):
+    """Return the package COMMIT must have, its lists, every way COMMIT differs, and notes.
+
+    WRITING is for refresh: the lists may still lack declared changes, and the files
+    refresh is about to write count as present.
+    """
     before = core._entries(root, tag)
-    package = core._package_record(_control(root, before, tag, core.PKG)).keys()
-    findings = _names(package, core._package_record(_control(root, tree, commit, core.PKG)).keys())
+    released = core._package_record(_control(root, before, tag, core.PKG)).keys()
+    recorded = core._package_record(_control(root, tree, commit, core.PKG)).keys()
     for path in REQUIRED:
         _control(root, before, tag, path)
-    for path in (core.PIN, *VENDORS, *LISTS):
-        if before.get(path) != tree.get(path):
-            findings.append(('control', path))
-            if path in LISTS:
-                findings.extend(_names(_listed(root, before, tag, path), _listed(root, tree, commit, path)))
     # Pins and members come from TAG, so that a commit cannot free a file by editing a list.
     pinned = _pinned(root, before, tag)
-    members = set().union(*(_listed(root, before, tag, path) for path in MEMBERS))
+    held = _members(root, before, tag, released)
+    was_member = set().union(*held.values())
+    changes = _changes(root, tree, commit, previous)
+    parts = _parts(root, tree, commit) if changes['add'] or changes['rename'] or changes['member'] else {}
+    package = {path: before[path][0] if path in before else None for path in released}
+    findings, notes = _apply(changes, parts, before, tree, package, held)
+    named = {path for verb, lines in changes.items() for words in lines for path in words[:VERBS[verb][0]]}
+    findings.extend(('pinned', path) for path in named & pinned)
+    lists, more = _rebuild(package, held)
+    findings.extend(more)
+
+    present = set(tree)
+    if writing:
+        present = present - set(LISTS) | lists.keys() | {core.PKG, core.OWN, SOURCE}
+    core._paths(sorted(present), f'files at {commit}')
+    shell = {path for path, in changes['shell']}
+    for path in shell:
+        if path in before:
+            findings.append(('not-new', path))
+        elif path not in present:
+            findings.append(('not-made', f'shell {path}'))
+        elif path in tree and tree[path][0] not in FILE_MODES:
+            findings.append(('not-regular', path))
+    findings.extend(('added', path) for path in present - before.keys() - package.keys() - shell - pinned)
+
+    was_owned = _owned(root, before, tag)
     owned = _owned(root, tree, commit)
-    for path in package:
+    # A package file that the ownership list does not name at TAG belongs to the core pin.
+    lists[core.OWN] = (((was_owned - released) & present) | (was_owned & package.keys())
+                       | (package.keys() - released) | shell)
+    for path in (core.PIN, *VENDORS):
+        if before.get(path) != tree.get(path):
+            findings.append(('control', path))
+    for path, old, now, new in ((core.PKG, released, recorded, package.keys()),
+                                *((name, _listed(root, before, tag, name), _listed(root, tree, commit, name),
+                                   lists.get(name, set())) for name in (*LISTS, core.OWN))):
+        extra, lost = now - new, new - now
+        if writing:
+            extra, lost = extra - old, lost & old
+        if extra or lost:
+            findings.extend([('added', p) for p in extra] + [('removed', p) for p in lost])
+            if path != core.PKG:
+                findings.append(('control', path))
+
+    for path, mode in package.items():
         old, new = before.get(path), tree.get(path)
-        if old is None or new is None:
+        if path in released and (old is None or new is None):
             findings.append(('removed', path))
-            continue
-        if old[0] != new[0]:
+        elif new is not None and new[0] != mode:
             findings.append(('mode', path))
-        if old[1] != new[1]:
+        if old and new and old[1] != new[1]:
             if path in pinned:
                 findings.append(('pinned', path))
-            elif path not in members and path not in owned:
+            elif path not in was_member and path not in owned:
                 findings.append(('not-owned', path))
-    findings.extend(('pinned', path) for path in pinned - package if before.get(path) != tree.get(path))
-    return package, findings
+    findings.extend(('pinned', path) for path in pinned - released if before.get(path) != tree.get(path))
+    return package.keys(), lists, findings, notes
 
 
 def _unowned(root, tag, commit, tree, package):
@@ -172,7 +412,7 @@ def _unowned(root, tag, commit, tree, package):
     owned = _owned(root, tree, commit)
     return [('unowned', path) for path, entry in tree.items()
             if before.get(path) != entry and path not in package
-            and (path not in owned or entry[0] not in (core.REG, core.EXE))]
+            and (path not in owned or entry[0] not in FILE_MODES)]
 
 
 def _writable(root, names):
@@ -203,14 +443,19 @@ def refresh(root, previous):
     tag = _previous(root, previous)
     head = core._git(root, 'rev-parse', '--verify', 'HEAD^{commit}').decode().strip()
     tree = core._entries(root, head)
-    package, findings = _scope(root, tag, head, tree)
+    package, lists, findings, notes = _scope(root, previous, tag, head, tree, writing=True)
     findings.extend(_ancestor(root, (previous, tag), ('HEAD', head)))
     if not findings:
         core._objects(root, {tree[p][1] for p in package})
-        _writable(root, (core.PKG, SOURCE))
+        _writable(root, (core.PKG, SOURCE, core.OWN, *LISTS))
         _write(root / core.PKG, _records(head, tree, package))
         _write(root / SOURCE, f'repo {REPO}\nsha {head}\n'.encode())
-    return findings, f'recorded source {head}'
+        for name in (core.OWN, *LISTS):
+            if name in lists:
+                _write(root / name, ''.join(f'{p}\n' for p in sorted(lists[name])).encode())
+            else:
+                (root / name).unlink(missing_ok=True)
+    return findings, '\n'.join([f'recorded source {head}', *notes])
 
 
 def _source(root, tree, commit):
@@ -240,12 +485,14 @@ def check(root, previous, commit):
     # An unknown id is reported as missing on stdout, with exit 0.
     if core._git(root, 'cat-file', '--batch-check=%(objecttype)', stdin=source.encode() + b'\n') != b'commit\n':
         _refuse('source_absent', source)
-    package, findings = _scope(root, tag, commit, tree)
+    package, _, findings, notes = _scope(root, previous, tag, commit, tree, writing=False)
     findings.extend(_unowned(root, tag, commit, tree, package))
     for old, new in (((previous, tag), ('commit', commit)), (('source', source), ('commit', commit)),
                      (('source', source), ('origin/main', main)), (('commit', commit), ('origin/main', main))):
         findings.extend(_ancestor(root, old, new))
     origin = core._entries(root, source)
+    released = core._package_record(_control(root, core._entries(root, tag), tag, core.PKG)).keys()
+    findings.extend(('source-has', path) for path in released - package if path in origin)
     for path in package:
         if path not in origin:
             findings.append(('source-lacks', path))
@@ -260,7 +507,7 @@ def check(root, previous, commit):
     if _records(source, origin, present) != manifest:
         findings.append(('records', core.PKG))
     core._objects(root, {origin[p][1] for p in present})
-    return findings, f'{commit} from source {source}'
+    return findings, '\n'.join([f'{commit} from source {source}', *notes])
 
 
 def main():

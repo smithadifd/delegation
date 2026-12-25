@@ -1,4 +1,4 @@
-sha e1f0da1095a5b8efe33a49be6973342b2bf5e832
+sha 5ee927038aa6ac27b6b8cea53b70d7738413b7d0
 9c6a1074821af7e3231a3540aacf6c7b97c6b8e6 .github/scripts/check_agent_frontmatter.py
 5043a29b6ac8990fa4172830b85e63042e1b4d0e .github/scripts/check_effort_pins.py
 fa87ed2e93d07274e0b19957445f14b3b9f13f21 .github/scripts/check_skill_descriptions.py
@@ -853,7 +853,7 @@ c51ff98e7c99109614a2d9b7548731c75d90d01d skills/chart-wave/triage_wave.py
 e70e5e88654e8a206c28f9b589d44bac3b189290 skills/launch-seat/SKILL.md
 1a14b07f46e27ba7b4efc39f58b58ddc3cb7bb22 skills/launch-seat/burn_directive.py
 926fd4cf3ff97fa00e7f2c2ee821391771bdd7b3 skills/launch-seat/config.json
-0d90684fa472333287505e0c5e62b79944ac45af skills/launch-seat/launch_rows.py
+b93ae39d4e4cca479999cedc0502ded80cc14c87 skills/launch-seat/launch_rows.py
 91bdb08ff7421b29843520f2238a5189d9750f40 skills/launch-seat/references/01-sandbox-and-confinement.md
 2d2fcc548863b11326ecd6e3ff624ce4d7841f1d skills/launch-seat/references/02-watchers-and-receipts.md
 1e3471e78fa5e7ea25b49329cb4c537fc831d04f skills/launch-seat/references/03-acknowledge-and-retire.md
@@ -867,7 +867,7 @@ cbe25471462b2756b6d7b67eb94c6ac74b6ab930 skills/launch-seat/references/disk-floo
 3ac7b7e4cb3bcec5ff350430b23449fb2047f64d skills/launch-seat/tests/launch-rows-cases.sh
 5b8a171eeecb9841278e2dd4d2c33ef44f0ba126 skills/launch-seat/tests/test_burn_directive.py
 d452189d63ad66e1cfa8acbcf4c151ec2a4cb31c skills/launch-seat/tests/test_design_trigger_registration.py
-adeaae2ee6af8e0ec71422f7e6e3b8767c304bf5 skills/launch-seat/tests/test_launch_rows.py
+7b397b236c5a1adc2aea24c9be83a6e20649e915 skills/launch-seat/tests/test_launch_rows.py
 ba04bf437d299cb720c8fc757e0981f442997d5e skills/launch-seat/tests/test_skill_size.py
 4f63a59608d062dd4f8d7d5d15e5646383d5e3ad skills/orchestrate/SKILL.md
 4d4cf687841a1844b1035569c06332a7e776c886 skills/orchestrate/brief_invariants.py

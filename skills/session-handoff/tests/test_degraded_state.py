@@ -27,6 +27,7 @@ HERE = Path(__file__).resolve().parent
 SKILL_DIR = HERE.parent
 CLI = SKILL_DIR / "harness_paths.py"
 HEADLESS_CLI = SKILL_DIR / "headless_close.py"
+SOT_ROWS = SKILL_DIR.parent / "_lib" / "sot_rows.py"
 
 SUBKEY_DIRS = ("roadmaps", "standards", "decisions", "topics")
 NEEDS_YOU_HEADERS = (
@@ -108,6 +109,27 @@ def test_init_root_creates_a_minimal_empty_root_only_when_asked(tmp_path):
     assert refused.returncode != 0
     assert occupied.joinpath("already-here").read_text(encoding="utf-8") == "no"
     assert not (occupied / "roadmaps").exists()
+
+
+def test_the_close_can_page_the_state_notes_of_a_new_root(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    env = _env_without_root(home)
+    created = _run(["--init-root", str(tmp_path / "root")], env, cwd=tmp_path)
+    assert created.returncode == 0, created.stderr
+    # The first of the reads that step 1 of the close makes of the wave file.
+    paged = subprocess.run(
+        [sys.executable, str(SOT_ROWS), "section",
+         str(tmp_path / "root" / "roadmaps" / "wave-current.md"),
+         "--heading", "## 0. State notes"],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=str(tmp_path),
+    )
+    assert (paged.returncode, paged.stderr) == (0, "")
+    assert "### Active waves\n" in paged.stdout
+    assert "| stem | status | opened | last stamp | merge target |\n" in paged.stdout
 
 
 def test_write_without_a_sot_prepares_reports_and_never_creates_sot(tmp_path):

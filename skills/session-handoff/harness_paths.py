@@ -192,7 +192,7 @@ PRINT_ORDER: tuple[str, ...] = ROOT_KEYS + tuple(SUBKEY_FOR_KEY) + ("memory_inde
 EMPTY_WAVE_CURRENT = (
     "# Wave SoT\n"
     "\n"
-    "## 0\n"
+    "## 0. State notes\n"
     "\n"
     "### Active waves\n"
     "\n"

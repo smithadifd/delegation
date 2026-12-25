@@ -824,6 +824,39 @@ def test_a_rename_may_change_bytes_mode_and_part_and_says_so(hub):
     verified(release_source(clone(hub), 'check'))
 
 
+def rename_to_another_part(repo):
+    (repo / 'lanes/b.txt').rename(repo / 'seats/moved.txt')
+    declare(repo, 'rename lanes/b.txt seats/moved.txt')
+    commit(repo, 'move')
+
+
+@pytest.mark.parametrize('command', ['refresh', 'check'])
+def test_both_commands_print_a_move_to_another_part(hub, command):
+    rename_to_another_part(hub)
+    result = release_source(hub, 'refresh')
+    if command == 'check':
+        refresh_and_commit(hub)
+        result = release_source(clone(hub), 'check')
+    verified(result)
+    assert result[1].splitlines()[1:] == [
+        'renamed to another member list: lanes/b.txt seats/moved.txt, from .lanes-manifest to .loop-seats-manifest']
+
+
+def test_a_renamed_file_on_its_old_and_new_list_is_refused(hub):
+    rename_to_another_part(hub)
+    refresh_and_commit(hub)
+    write(hub, '.lanes-manifest', '.lanes-executables\nlanes/a.sh\nseats/moved.txt\n')
+    commit(hub, 'on both lists')
+    assert findings(release_source(clone(hub), 'check')) == ['added seats/moved.txt', 'control .lanes-manifest']
+
+
+def test_a_new_file_without_a_part_is_refused(hub):
+    write(hub, 'loose.txt', 'new\n')
+    declare(hub, 'add loose.txt lanes')
+    commit(hub, 'no part')
+    assert findings(release_source(hub, 'refresh')) == ['part loose.txt claimed lanes, layers.json gives None']
+
+
 def test_a_rename_keeps_its_mode_unless_a_line_says_otherwise(hub):
     (hub / 'lanes/b.txt').rename(hub / 'lanes/new.txt')
     (hub / 'lanes/new.txt').chmod(0o755)

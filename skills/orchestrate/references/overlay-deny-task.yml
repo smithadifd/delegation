@@ -1,6 +1,6 @@
 # Deny overlay for an OMP second-harness builder seat.
 #
-# Paired with the tool allowlist in `second-harness-seat-form.md`'s OMP
+# Paired with the tool allowlist in `second-harness-builder-form.md`'s OMP
 # invocation (`--tools=bash,edit,glob,grep,read,write --config
 # overlay-deny-task.yml`). The allowlist already removes `task` (subagent)
 # and `hub` (mailbox) from the model's tool list structurally; this overlay
@@ -16,7 +16,7 @@
 # Never widen this file to permit `task` or `hub` for a second-harness
 # builder seat. It is a tool policy, not a sandbox, and not equivalent to a
 # Claude `builder` agent type, whose allowlist structurally omits the Agent
-# tool. See `second-harness-seat-form.md` § *Isolation properties* before
+# tool. See `second-harness-builder-form.md` § *Isolation properties* before
 # choosing a form.
 
 tools:

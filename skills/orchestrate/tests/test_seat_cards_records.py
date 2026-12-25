@@ -43,8 +43,11 @@ MERGE_SWEEP_CARD = (
 SECOND_HARNESS_FORM = Path(
     os.environ.get(
         "SECOND_HARNESS_FORM_PATH",
-        str(ROOT / "skills" / "orchestrate" / "references" / "second-harness-seat-form.md"),
+        str(ROOT / "skills" / "orchestrate" / "references" / "second-harness-builder-form.md"),
     )
+)
+SECOND_HARNESS_SEAT_FORM = (
+    ROOT / "skills" / "orchestrate" / "references" / "second-harness-seat-form.md"
 )
 LAUNCH_SEAT_SKILL = Path(
     os.environ.get(
@@ -118,6 +121,9 @@ def test_roll_card_and_second_harness_form_carry_probe_as_script_rule():
         assert text.count(PROBE_AS_SCRIPT_RULE) == 1, (
             f"{path} must carry the probe-as-script rule exactly once"
         )
+    assert PROBE_AS_SCRIPT_RULE not in SECOND_HARNESS_SEAT_FORM.read_text(encoding="utf-8"), (
+        "the second-harness forms must carry the probe-as-script rule once between them"
+    )
 
 
 
@@ -1927,6 +1933,7 @@ def test_design_seat_brief_tells_the_seat_to_write_done_txt_in_the_printed_watch
 # implementation calls and historical fixtures outside this documentation check.
 MERGE_INSTRUCTION_PATHS = (
     "skills/orchestrate/SKILL.md",
+    "skills/orchestrate/references/second-harness-builder-form.md",
     "skills/orchestrate/references/second-harness-seat-form.md",
     "skills/orchestrate/references/seat-cards/roll.md",
     "skills/orchestrate/references/seat-cards/chart.md",

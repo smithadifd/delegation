@@ -712,7 +712,6 @@
   "allow": [
     {"from": "scripts/ci/suite-inventory.txt", "to": "integrations/second-family", "reason": "The CI inventory registers the adapter-owned identity tests in the portable job; it does not load adapter data.", "follow_up": "Remove when the legacy layer scan distinguishes CI inventory paths from executable dependencies."},
     {"from": "scripts/tests/test_roll_post_fix_adapter_toolkit.py", "to": "integrations/second-family", "reason": "It holds the shipped adapter's own delta-check defaults, and stays in this repository.", "follow_up": "Remove it if the adapter's defaults move to the adapter's own tests."},
-    {"from": "scripts/tests/test-roll-post-fix.sh", "to": "integrations/second-family", "reason": "Delta-check parity pins a temporary declaration over byte copies of the shipped adapter.", "follow_up": "Keep this allowance confined to the post-fix engine fixture."},
     {
       "from": "launchd-kit/test-continuation.py",
       "to": "integrations/question-herald",

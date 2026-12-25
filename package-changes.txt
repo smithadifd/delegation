@@ -1,4 +1,5 @@
 previous v0.2.0
+add skills/orchestrate/references/second-harness-builder-form.md loop
 member agents/contract-lint.md
 member launchd-kit/continuation.py
 member launchd-kit/elect.sh

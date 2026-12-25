@@ -1028,6 +1028,7 @@ class ConfigLockRig:
         for name in CONFIG_LOCK_TREE_FILES:
             (self.toolkit / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / name, self.toolkit / name)
+        shutil.copytree(ROOT / "guard-paths.d", self.toolkit / "guard-paths.d")
         self.script = self.toolkit / "scripts" / "roll-dispatch.sh"
         self.write("toolkit/scripts/mk-builder-brief.py", CONFIG_LOCK_STUB_BRIEF)
         self.write("toolkit/scripts/row-item.sh", "#!/bin/bash\nexit 97\n")

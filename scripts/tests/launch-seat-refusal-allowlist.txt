@@ -10,6 +10,7 @@ launch_seat_retire_gate_timeout	Covered by lifecycle tests proving a close gate 
 launch_seat_retire_target_idle_unproven	Covered by lifecycle tests proving OMP retirement fails closed before typing.
 launch_seat_design_roll_only	Covered by work-kind DesignSeatTests: launch and watch --design with a non-ROLL kind refuse.
 launch_seat_design_wrap_conflict	Covered by work-kind DesignSeatTests: launch --design --wrap and watch --design --wrap-tokens refuse.
+launch_seat_start_send_not_found	Covered by test_launch_seat_watch_refusal.py: a start line answered not-found five times refuses by name, with nothing typed and the workspace closed.
 launch_seat_rows_helper_missing	Covered by skills/launch-seat/tests/launch-rows-cases.sh (T15): a missing or symlinked launch_rows.py refuses with nothing created.
 launch_seat_rows_parse_failed	Covered by skills/launch-seat/tests/launch-rows-cases.sh (T15): a helper exit other than 0, 2 or 3, an unknown name or an id outside the grammar refuses.
 launch_seat_rows_brief_unsafe	Covered by skills/launch-seat/tests/launch-rows-cases.sh (T13, R10): a symlinked, directory or unopenable brief refuses before creation.

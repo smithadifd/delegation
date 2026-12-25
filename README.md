@@ -24,8 +24,9 @@ This repository ships these parts:
   files: the skills, scripts and helpers with their tests and fixtures. Its
   guard data is on no member list: `guard-paths.json`,
   `guard-path-examples.json`, and `seats.json` and `.keep` in
-  `guard-path-examples.d/`. `.lanes-owned-manifest` lists every file this
-  repository owns.
+  `guard-path-examples.d/`. The part's files that the core pin names are on no
+  member list either. `.lanes-owned-manifest` lists every file this repository
+  owns.
 - **The review runner, as it stands**: `scripts/review`, which runs one
   named review lane and records which model ran it, with the review policy and
   records modules beside it in `scripts/`. The receipt modules it uses, such as

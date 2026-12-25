@@ -17,7 +17,7 @@ usage() {
   cat <<'EOF'
 usage: roll-dispatch.sh --scratch DIR --row ID --round N --repo-path CLONE --branch NAME
                         --wt PATH (--row-lines FILE | --item ITEM)
-                        [--fix]
+                        [--fix] [--round-kind code|evidence-only] [--diff-main SHA]
                         [--unattended|--attended] [--row-history TEXT] [--size S|M|L]
                         [--from-receipts STORE --pr N --receipts-round N]
                         [--seat NAME] [--unclaimed REASON]
@@ -162,6 +162,12 @@ must agree with the renderer's kind. Near misses do not elect.
 It is a full lowercase commit id, never derived from tracking refs, a merge
 parent or prose. Both options occur at most once and are forwarded as trusted
 launch inputs, including in the Claude launch contract. No verifier override.
+For either kind of fix at numeric round >=2, shared history with local
+origin/main after the recorded base requires --diff-main
+(roll_dispatch_diff_main_required). Without a pin, missing, incomplete or
+ambiguous history refuses roll_dispatch_main_history_unreadable. Both stop
+before rendering, exit 2. The local ref can reveal overlap, not prove
+freshness or supply the pin. Observe main independently before retrying.
 
 --from-receipts STORE --pr N --receipts-round N go together or not at all,
 and need --fix (roll_dispatch_from_receipts_args otherwise, before anything
@@ -295,8 +301,8 @@ record DIR/dispatch/ID.base: one line holding a full 40-hex commit id, then a
 newline. It is resolved from a ref once per row and never again: the row's
 first dispatch (--round 1, no record yet) writes the merge base of the
 worktree's HEAD and refs/remotes/origin/main there, before any lane of the row
-runs. Every dispatch that finds the record reads it and reads no ref; the id
-must name a commit that is an ancestor of the worktree's HEAD.
+runs. Every dispatch that finds the record uses it, never a ref, for the base;
+the id must name a commit that is an ancestor of the worktree's HEAD.
 scripts/roll-verify.sh and scripts/lane-launch.sh read the same record as the
 builder return check's --base. The record sits outside the worktree, its git
 common dir and the hand-back dir, and the lane profiles keep DIR/dispatch
@@ -465,8 +471,12 @@ fi
 if [ -n "$diff_main" ] && ! [[ "$diff_main" =~ ^[0-9a-f]{40}$ ]]; then
   echo "roll-dispatch: --diff-main must be a full lowercase commit id" >&2; exit 2
 fi
+numeric_fix=0
+if [ "$fix" -eq 1 ] && [[ "${round#r}" =~ ^0*([2-9]|[1-9][0-9]+)$ ]]; then
+  numeric_fix=1
+fi
 if [ "$round_kind" = evidence-only ] || [ -n "$diff_main" ]; then
-  if [ "$fix" -ne 1 ] || ! [[ "${round#r}" =~ ^0*([2-9]|[1-9][0-9]+)$ ]]; then
+  if [ "$numeric_fix" -eq 0 ]; then
     echo "roll-dispatch: evidence-only and --diff-main require --fix and numeric round >=2" >&2; exit 2
   fi
 fi
@@ -1143,7 +1153,7 @@ brief="$hb_dir/brief-r${round}.md"
 # The gate's base: one record per row, resolved from a ref exactly once, at the
 # row's first dispatch and before any lane of the row runs. A lane can write
 # the git common dir and move origin/main, so every later dispatch of the row
-# reads the record and never a ref; roll-verify.sh and lane-launch.sh read it.
+# reads the base only from the record, as do roll-verify.sh and lane-launch.sh.
 base_record="$scratch_abs/dispatch/${row}.base"
 git_common="$(git -C "$wt_abs" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
 if [ -z "$git_common" ] || ! python3 -I -c '
@@ -1216,6 +1226,61 @@ finally:
 else
   echo "roll_dispatch_base_record_missing: round $round of $row has no dispatch record $base_record; only round 1 records the base" >&2
   exit 2
+fi
+
+# A tracking ref can signal overlap but cannot elect the trusted pin. Compare
+# both captured tips to the row base, not to the previous round (which may
+# already contain the import). Keep the row lock through this decision.
+if [ "$numeric_fix" -eq 1 ] && [ -z "$diff_main" ]; then
+  python3 -I -c '
+import os, re, subprocess, sys
+
+wt, base = sys.argv[1:]
+# Read parents as written, like builder_return_check._run_git. Never fetch
+# missing objects from a promisor remote during admission.
+absent = os.path.join(os.devnull, "absent")
+env = dict(os.environ, GIT_NO_REPLACE_OBJECTS="1", GIT_GRAFT_FILE=absent,
+           GIT_SHALLOW_FILE=absent, GIT_TEST_COMMIT_GRAPH="0", GIT_NO_LAZY_FETCH="1")
+
+def git(*args, output=subprocess.PIPE):
+    return subprocess.run(
+        ["git", "-C", wt, "-c", "core.commitGraph=false", *args],
+        env=env, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.DEVNULL,
+        check=True, timeout=5,
+    ).stdout
+
+def oid(data):
+    if not re.fullmatch(rb"[0-9a-f]{40}\n", data):
+        raise ValueError
+    return data[:-1].decode("ascii")
+
+def commit(ref):
+    tip = oid(git("rev-parse", "--verify", ref))
+    if git("cat-file", "-t", tip) != b"commit\n":
+        raise ValueError
+    return tip
+
+try:
+    head = commit("HEAD")
+    origin = commit("refs/remotes/origin/main")
+    git("merge-base", "--is-ancestor", base, head)
+    git("merge-base", "--is-ancestor", base, origin)
+    # An ancestry query can finish without walking a broken side history.
+    git("rev-list", "--parents", head, origin, "^" + base, output=subprocess.DEVNULL)
+    common = oid(git("merge-base", "--all", head, origin))
+except (OSError, subprocess.SubprocessError, ValueError):
+    sys.exit(2)
+
+if common != base:
+    sys.exit(3)
+' "$wt_abs" "$base_oid" || {
+    if [ "$?" -eq 3 ]; then
+      echo "roll_dispatch_diff_main_required: fix round $round incorporates upstream history after the recorded row base; pass --diff-main <full lowercase 40-hex independently observed upstream-main commit already integrated into HEAD>" >&2
+    else
+      echo "roll_dispatch_main_history_unreadable: cannot establish shared history with origin/main" >&2
+    fi
+    exit 2
+  }
 fi
 
 brief_args=(--row "$row" --round "$round" --repo "$repo_path" --wt "$wt_abs"

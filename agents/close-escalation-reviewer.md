@@ -34,7 +34,7 @@ An item is `RESOLVABLE-NOW` only if **all three** hold:
 2. **The answer is a choice among a small enumerable set** — two to four content-specifying options, not an open design question.
 3. **Answering unblocks work in this wave or the next** — not someday.
 
-Any one failing → `ESCALATE-AS-DRAFTED`. The conjunction is the brake, and it exists because the predictable failure here is over-flagging: an agent told to find cheaply-resolvable items will find them, and the cost lands directly on the scarcest resource in the system (ADR 0020 — *"a ping that isn't actionable-now is a defect"*). Five questions where two escalations would have done is a worse outcome than a missed flag. When a leg is genuinely arguable, escalate.
+Any one failing → `ESCALATE-AS-DRAFTED`. The conjunction is the brake, and it exists because the predictable failure here is over-flagging: an agent told to find cheaply-resolvable items will find them, and the cost lands directly on the scarcest resource in the system (the recorded decision — *"a ping that isn't actionable-now is a defect"*). Five questions where two escalations would have done is a worse outcome than a missed flag. When a leg is genuinely arguable, escalate.
 
 ## Process
 

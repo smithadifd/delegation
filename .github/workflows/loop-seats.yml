@@ -567,9 +567,10 @@ jobs:
           codex sandbox --help
       - name: Seat continuation, elicitation, records and election identity
         run: >-
-          bash scripts/ci/run-suite.sh --min-tests 369 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-01.xml"
+          bash scripts/ci/run-suite.sh --min-tests 378 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-01.xml"
           launchd-kit/test-continuation.py launchd-kit/test-elicitation.py
           launchd-kit/test-records.py launchd-kit/test_elect_identity.py
+          launchd-kit/test_question_socket_drift.py
       - name: Shell recorder
         # Runs one shell suite and writes its report from that suite's own exit code.
         if: ${{ !cancelled() }}
@@ -609,7 +610,7 @@ jobs:
       - name: Shared library
         if: ${{ !cancelled() }}
         run: >-
-          bash scripts/ci/run-suite.sh --min-tests 1653 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-02.xml"
+          bash scripts/ci/run-suite.sh --min-tests 1644 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/loop-seats-skills-02.xml"
           skills/_lib/tests/test_asks_body_held_elections.py
           skills/_lib/tests/test_contract_grammar.py
           skills/_lib/tests/test_import_loop_writer_identity.py

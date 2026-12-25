@@ -714,6 +714,7 @@ jobs:
           skills/launch-seat/tests/test_design_trigger_registration.py
           skills/launch-seat/tests/test_skill_size.py
           skills/launch-seat/tests/test_launch_rows.py
+          skills/launch-seat/tests/test_launch_rows_seats.py
       - name: Seat retro
         if: ${{ !cancelled() }}
         run: >-

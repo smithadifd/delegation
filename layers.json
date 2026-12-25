@@ -1367,7 +1367,7 @@
     "skills/chart-wave/triage_wave.py": "jobs",
     "skills/launch-seat": "seats",
     "skills/launch-seat/launch_rows.py": "loop",
-    "skills/launch-seat/tests/launch-rows-cases.sh": "loop",
+    "skills/launch-seat/tests/launch-rows-cases.sh": "seats",
     "skills/launch-seat/tests/test_launch_rows.py": "loop",
     "skills/launchd-kit": "jobs",
     "skills/orchestrate": "loop",

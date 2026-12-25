@@ -20,13 +20,17 @@ This repository ships these parts:
   come the scripts they call under `scripts/` (among them
   `scripts/launch-seat.sh`, the `scripts/roll-*.sh` dispatch and landing
   steps, and the merge entry `scripts/merge-pr.sh`) and the ask and notify
-  helpers in `launchd-kit/`. `.loop-seats-manifest` lists this part's test
-  files and fixtures, not its skills or scripts; `.lanes-owned-manifest`
-  lists every file this repository owns, the skills and scripts included.
+  helpers in `launchd-kit/`. `.loop-seats-manifest` lists this part's
+  files: the skills, scripts and helpers with their tests and fixtures. Its
+  guard data is on no member list: `guard-paths.json`,
+  `guard-path-examples.json`, and `seats.json` and `.keep` in
+  `guard-path-examples.d/`. `.lanes-owned-manifest` lists every file this
+  repository owns.
 - **The review runner, as it stands**: `scripts/review`, which runs one
-  named review lane and records which model ran it, with the review policy, records
-  and receipt modules beside it in `scripts/`. It ships whole, not yet split
-  into a part of its own. The merge entry and the review records load a
+  named review lane and records which model ran it, with the review policy and
+  records modules beside it in `scripts/`. The receipt modules it uses, such as
+  `scripts/review_receipts.py`, belong to the loop. It ships whole, not yet
+  split into a part of its own. The merge entry and the review records load a
   copy of review-gate, `skills/_lib/review_gate`, through
   `skills/_lib/review_gate_loader.py`; `review-gate-vendor.pin` pins that
   copy.

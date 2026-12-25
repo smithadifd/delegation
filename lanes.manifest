@@ -1,4 +1,4 @@
-sha 4545139aa88296b45266e5c9c9a5bf7ee582eb17
+sha 7ac1a0b69f726809e6e14c935b3fcf13e18ef5e0
 9c6a1074821af7e3231a3540aacf6c7b97c6b8e6 .github/scripts/check_agent_frontmatter.py
 5043a29b6ac8990fa4172830b85e63042e1b4d0e .github/scripts/check_effort_pins.py
 fa87ed2e93d07274e0b19957445f14b3b9f13f21 .github/scripts/check_skill_descriptions.py
@@ -28,7 +28,7 @@ e99e7c3ea12d92dab8cdc85daf3be3ee3de657b3 launchd-kit/records.py
 46e9f04742ee3cdbcd5888e713f3cd6f10907cc0 launchd-kit/test-elicitation.py
 023a1e484f101423d3a767aa174574655e8b151a launchd-kit/test-records.py
 a20949ebd0bf09593a98241a45c7a41c154b0ab1 launchd-kit/test_elect_identity.py
-39ea1fad3b643a31e6b68506db6b77f041b14536 layers.json
+2639e23f3d59a1e720d1aca43ffedb74ee6828cb layers.json
 5e3be5a05aee81883987917d6eedee62aaefc311 review-gate-vendor.pin
 d40a77fd34a5c0108cfbaa4b996edc1ca9eef1eb scripts/adapter_registry.py
 3de95b4bf724bd80f77f9b457c7c68144804a8e2 scripts/adapters/README.md
@@ -867,8 +867,7 @@ cbe25471462b2756b6d7b67eb94c6ac74b6ab930 skills/launch-seat/references/disk-floo
 3ac7b7e4cb3bcec5ff350430b23449fb2047f64d skills/launch-seat/tests/launch-rows-cases.sh
 5b8a171eeecb9841278e2dd4d2c33ef44f0ba126 skills/launch-seat/tests/test_burn_directive.py
 d452189d63ad66e1cfa8acbcf4c151ec2a4cb31c skills/launch-seat/tests/test_design_trigger_registration.py
-ee2957aee7c61ae5f10e7215bfd58e053f5666d2 skills/launch-seat/tests/test_launch_rows.py
-acd3e350e634ba6dee0caee7457c6a585a57c76b skills/launch-seat/tests/test_launch_rows_seats.py
+7b397b236c5a1adc2aea24c9be83a6e20649e915 skills/launch-seat/tests/test_launch_rows.py
 ba04bf437d299cb720c8fc757e0981f442997d5e skills/launch-seat/tests/test_skill_size.py
 4f63a59608d062dd4f8d7d5d15e5646383d5e3ad skills/orchestrate/SKILL.md
 4d4cf687841a1844b1035569c06332a7e776c886 skills/orchestrate/brief_invariants.py

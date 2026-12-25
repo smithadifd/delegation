@@ -47,6 +47,7 @@ launchd-kit/test-elicitation.py
 launchd-kit/test-records.py
 launchd-kit/test_elect_identity.py
 layers.json
+package-changes.txt
 review-gate-vendor.pin
 scripts/adapter_registry.py
 scripts/adapters/README.md

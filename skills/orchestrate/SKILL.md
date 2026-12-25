@@ -3198,7 +3198,7 @@ at a later handoff). A merge that skipped the gate bundle counts toward nothing.
 - **Second-harness builder seat — reference only, no standing dispatch lane
   yet.** When a wave elects to route a builder row through Grok Build CLI or
   OMP instead of Claude or Codex, use and cite the pinned invocation forms at
-  `~/claude-toolkit/skills/orchestrate/references/second-harness-seat-form.md`
+  `~/claude-toolkit/skills/orchestrate/references/second-harness-builder-form.md`
   — the same shape as the codex-exec-form.md forms above, covering the
   tool-allowlist + deny-overlay builder guard, the `.mcp.json` refusal rail,
   the per-row meter log line, and the provider-diversity invariant's

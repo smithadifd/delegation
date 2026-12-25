@@ -77,7 +77,7 @@ printf 'body\n' > "$SCRATCH/$EMPTY_JOB/pr-body.md"
 : > "$SCRATCH/$EMPTY_JOB/findings-r1.md"
 BEFORE=$(find "$SCRATCH" -print | sort)
 
-FORM_A="$ROOT/skills/orchestrate/references/second-harness-seat-form.md"
+FORM_A="$ROOT/skills/orchestrate/references/second-harness-builder-form.md"
 FORM_B="$ROOT/skills/orchestrate/references/codex-exec-form.md"
 GROK_FORM="$ROOT/skills/orchestrate/references/grok-review-form.md"
 
@@ -125,10 +125,9 @@ assert_eq "roll_post_fix_grok_high_no_tools" "$(cat "$TMP/high-thinking.err")" \
 assert_eq "" "$(cat "$SHIM_LOG")" \
   "Grok no-tools HIGH-thinking refusal runs before Git or OMP"
 
-# The engine under this suite is the shipped adapter's. A checkout without that
-# folder gets a made-up engine instead, and the run says so. The cases here hold
-# only what roll-post-fix does with an engine's answer; the shipped adapter's own
-# answers are held in test_roll_post_fix_adapter_toolkit.py.
+# The engine under this suite is made up. The cases here hold only what
+# roll-post-fix does with an engine's answer; what a shipped adapter answers is
+# held by that adapter's own tests.
 write_stand_in_engine() {
   mkdir -p "$1" || return 1
   cat > "$1/engine.py" <<'PYEOF' || return 1
@@ -180,14 +179,8 @@ JSONEOF
   # this one cannot be made up. It is the lanes part's own test copy.
   cp "$ROOT/scripts/tests/fixtures/lanes-engine/model-policy.json" "$1/" || return 1
 }
-ENGINE_SOURCE="$ROOT/integrations/second-family"
-if [ ! -e "$ENGINE_SOURCE/adapter.json" ] && [ ! -e "$ENGINE_SOURCE/engine.py" ] && [ ! -e "$ENGINE_SOURCE/model-policy.json" ]; then
-  ENGINE_SOURCE="$TMP/stand-in-engine"
-  write_stand_in_engine "$ENGINE_SOURCE" || { echo "FAIL: stand-in engine could not be written"; exit 1; }
-  echo "STAND-IN ENGINE: integrations/second-family is not in this checkout; this run used a made-up engine"
-else
-  echo "SHIPPED ENGINE: this run used integrations/second-family"
-fi
+ENGINE_SOURCE="$TMP/stand-in-engine"
+write_stand_in_engine "$ENGINE_SOURCE" || { echo "FAIL: stand-in engine could not be written"; exit 1; }
 
 make_engine_fixture() {
   local base repo xdg revision source_dir name
@@ -263,7 +256,18 @@ assert_has "$out" "--model" "dry-run pins --model"
 assert_has "$out" "--model $ANSWERED_MODEL " "dry-run default model is the engine's answer"
 assert_has "$out" "--thinking=$ANSWERED_THINKING " "dry-run default thinking is the engine's answer"
 assert_has "$out" " $ANSWERED_POOL --cap $ANSWERED_CAP " "dry-run pool and cap are the engine's answer"
-assert_has "$out" "$FORM_A" "dry-run brief points at second-harness-seat-form.md"
+assert_has "$out" "$FORM_A" "dry-run brief points at second-harness-builder-form.md"
+# The path alone does not prove the brief is useful: read the file the output names.
+named_form=${out#*DRY-RUN recheck brief * points at }
+named_form=${named_form%% and *}
+for form_line in 'grok -p "<brief>" --output-format json' 'codex sandbox -C "$worktree" --permission-profile lane' \
+  '- **Refuse if `<worktree>/.mcp.json` exists.**'; do
+  if grep -qF -- "$form_line" "$named_form"; then
+    pass "the form the brief names holds [$form_line]"
+  else
+    fail "the form the brief names holds [$form_line] (not in [$named_form])"
+  fi
+done
 assert_has "$out" "$FORM_B" "dry-run brief points at codex-exec-form.md"
 assert_has "$out" "recheck-r${ROUND}.md" "dry-run names the recheck brief path"
 delta_prompt=${out#*DRY-RUN grok-delta prompt follows$'\n'}

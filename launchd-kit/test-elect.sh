@@ -378,14 +378,17 @@ CARDS=(
   "$ROOT/skills/orchestrate/references/director-seat.md"
   "$ROOT/skills/orchestrate/references/second-harness-seat-form.md"
 )
+# Builder forms pose no election, so only the wording that must be absent applies to them.
+BUILDER_FORM="$ROOT/skills/orchestrate/references/second-harness-builder-form.md"
 HIT=0
-for CARD in "${CARDS[@]}"; do
+for CARD in "${CARDS[@]}" "$BUILDER_FORM"; do
   [[ -f "$CARD" ]] || { fail "missing card $CARD"; continue; }
   if grep -nE 'same breath|alongside the `AskUserQuestion`|alongside the Ask|parallel tool submission|in the same breath as every election' "$CARD" \
       | grep -vE 'elect\.sh|serialized|notify call completes'; then
     fail "parallel wording remains in $CARD"
     HIT=1
   fi
+  [[ "$CARD" != "$BUILDER_FORM" ]] || continue
   if grep -q "elect.sh" "$CARD" || grep -q "notify 204" "$CARD" || grep -q "then the Ask" "$CARD" || grep -q "THEN open" "$CARD" || grep -q "then open" "$CARD"; then
     pass "$(basename "$CARD"): serialized order present"
   else

@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import shlex
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -233,3 +234,60 @@ def test_retry_and_conflict(options, tmp_path, monkeypatch):
         assert result.stderr.endswith(f"session_launch_not_recorded {item}\n")
         assert len(result.stdout.splitlines()) == 1 and "close-done:" in result.stdout
     assert rig.events() == after
+
+
+def refuses(observed, capsys, args, line):
+    main, calls = observed
+    assert main(args) == 2
+    output = capsys.readouterr()
+    assert output.err == line + "\n"
+    assert output.out == "" and calls == []
+
+
+def test_unknown_key_beside_a_usable_launcher(options, stub, tmp_path, observed, capsys):
+    declare(json.dumps({"launcher": str(tmp_path / "launch stub"), "extra": 1}))
+    refuses(observed, capsys, ["close", EMPTY, *options], "session_launch_declaration_invalid unknown key")
+
+
+def test_relative_launcher_that_exists(options, stub, tmp_path, observed, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    declare(json.dumps({"launcher": "launch stub"}))
+    refuses(observed, capsys, ["close", EMPTY, *options],
+            "session_launch_declaration_invalid launcher must be an absolute path")
+
+
+@pytest.mark.parametrize("verb, item", [("open", "R1"), ("close", ""), ("close", "-x"), ("close", "R\n1")],
+                         ids=["other-verb", "empty-item", "hyphen-item", "newline-item"])
+def test_verb_and_item_shape(verb, item, options, stub, observed, capsys):
+    # The usable launcher would start if either check let the words through.
+    refuses(observed, capsys, [verb, item, *options], "session_launch_usage")
+
+
+@pytest.mark.parametrize("flag, value", [("--name", ""), ("--model", "--name")], ids=["empty", "flag-as-value"])
+def test_option_without_a_value(flag, value, options, observed, capsys):
+    options[options.index(flag) + 1] = value
+    refuses(observed, capsys, ["close", EMPTY, *options], f"session_launch_usage {flag}")
+
+
+@pytest.mark.parametrize("folder, name", [("", "ledger"), ("{}/", "ledger\n1")], ids=["relative", "control-character"])
+def test_unsafe_ledger_path_that_exists(folder, name, options, tmp_path, observed, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / name).touch()
+    monkeypatch.setenv("LEDGER_DB", folder.format(tmp_path) + name)
+    refuses(observed, capsys, ["close", "R1", *options], "session_launch_no_ledger")
+
+
+def test_helper_cannot_start(options, tmp_path, monkeypatch):
+    # A checkout without the ledger helper, so the start itself fails.
+    checkout = tmp_path / "checkout"
+    for name in ("scripts/session-launch.sh", "scripts/session_launch.py", "skills/_lib/overrides.py"):
+        (checkout / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / name, checkout / name)
+    monkeypatch.setenv("LEDGER_DB", options[7])
+    result = subprocess.run([checkout / "scripts/session-launch.sh", "close", "R1", *options],
+                            text=True, capture_output=True, timeout=30)
+    assert result.returncode == 3, result.stderr
+    cause, line = result.stderr.splitlines()
+    assert str(checkout / "scripts/row-item.sh") in cause
+    assert line == "session_launch_not_recorded R1"
+    assert len(result.stdout.splitlines()) == 1 and "close-done:" in result.stdout

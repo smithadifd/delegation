@@ -59,6 +59,7 @@ def launcher_fixture(tmp_path: Path):
     _write_executable(
         cmux,
         f"""#!{sys.executable}
+import json
 import os
 from pathlib import Path
 import sys
@@ -96,6 +97,17 @@ if args[:1] == ["new-workspace"]:
         print("created " + ("unknown" if os.environ.get("FAKE_CMUX_UNPARSED") == "1" else "{WORKSPACE}"))
 elif args[:1] == ["send"]:
     text = args[-1]
+    # FAKE_CMUX_SEND_ERRORS: what each send in turn answers on stderr before it
+    # exits 1, as a JSON list; a send past the end of the list, or whose entry
+    # is null, succeeds. Only a successful send is typed (<log>.typed).
+    send_errors = json.loads(os.environ.get("FAKE_CMUX_SEND_ERRORS", "[]"))
+    send_number = sum(1 for line in log.read_text(encoding="utf-8").splitlines()
+                      if line.startswith("send\\t"))
+    if send_number <= len(send_errors) and send_errors[send_number - 1] is not None:
+        print(send_errors[send_number - 1], file=sys.stderr)
+        raise SystemExit(1)
+    with Path(str(log) + ".typed").open("a", encoding="utf-8") as handle:
+        handle.write(text + "\\n")
     if text.startswith("claude ") and " --session-id " in text:
         # The seat takes the session id the launcher put on its start line and
         # writes its transcript under that id (here: the fixture transcript,
@@ -137,6 +149,8 @@ elif args[:1] == ["close-workspace"]:
     else:
         state.unlink(missing_ok=True)
 if os.environ.get("FAKE_CMUX_FAIL_CALL") == str(len(log.read_text(encoding="utf-8").splitlines())):
+    if os.environ.get("FAKE_CMUX_FAIL_MESSAGE"):
+        print(os.environ["FAKE_CMUX_FAIL_MESSAGE"], file=sys.stderr)
     raise SystemExit(1)
 """,
     )
@@ -540,6 +554,139 @@ def test_other_create_failure_is_not_retried(launcher_fixture, tmp_path):
     statuses = [row[9] for row in _lines(launcher_fixture["scratch"] / "launch-ledger.tsv")]
     assert statuses == ["new_workspace_failed"]
     assert not sleep_log.exists(), "no wait without a retry"
+
+
+NOT_FOUND = f"Error: Workspace ref not found: {WORKSPACE}"
+
+
+def _start_send_env(tmp_path: Path, errors):
+    """The create-retry stubs, a fixed load and a fixed process table."""
+    sleep_log, env_update = _retry_env(tmp_path, "ok")
+    _write_executable(
+        tmp_path / "sleep-bin" / "uptime",
+        "#!/bin/sh\necho '10:00  up 3 days, 2 users, load averages: 9.50 8.25 7.00'\n",
+    )
+    table_ps = tmp_path / "table-ps"
+    _write_executable(
+        table_ps,
+        "#!/bin/sh\n"
+        "[ \"$1\" != -A ] || { printf '1\\n22\\n333\\n'; exit 0; }\n"
+        f"exec '{tmp_path / 'bin' / 'ps'}' \"$@\"\n",
+    )
+    env_update.update(FAKE_CMUX_SEND_ERRORS=json.dumps(errors), LAUNCH_SEAT_PS=str(table_ps))
+    return sleep_log, env_update
+
+
+def _calls(launcher_fixture, verb: str):
+    return [line.split("\t") for line in launcher_fixture["log"].read_text(encoding="utf-8").splitlines()
+            if line.split("\t")[0] == verb]
+
+
+def _typed(launcher_fixture):
+    typed = Path(str(launcher_fixture["log"]) + ".typed")
+    return typed.read_text(encoding="utf-8").splitlines() if typed.exists() else []
+
+
+def _statuses(launcher_fixture):
+    return [row[9] for row in _lines(launcher_fixture["scratch"] / "launch-ledger.tsv")]
+
+
+def test_start_send_not_found_once_is_sent_again_to_the_same_workspace(launcher_fixture, tmp_path):
+    sleep_log, env_update = _start_send_env(tmp_path, [NOT_FOUND])
+    result = launcher_fixture["run"]("--no-watch", env_update=env_update)
+
+    assert result.returncode == 0, f"one not-found answer must not end the launch: {result.stderr}"
+    assert len(_new_workspace_calls(launcher_fixture)) == 1, "a retried send never creates a second workspace"
+    start_line = result.stdout.splitlines()[0]
+    typed = _typed(launcher_fixture)
+    assert typed.count(start_line) == 1, "the start line is typed exactly once"
+    assert len(typed) == 2, "only the start line and the pointer are typed"
+    assert [call[1:3] for call in _calls(launcher_fixture, "send")] == [["--workspace", WORKSPACE]] * 3
+    assert len(_calls(launcher_fixture, "send-key")) == 2, "one Enter each for the start line and the pointer"
+    assert _statuses(launcher_fixture) == ["start_send_not_found", "launched"], "the failed attempt is in the ledger"
+    assert sleep_log.read_text(encoding="utf-8").splitlines()[0] == "1", "the retry waits one second"
+    assert _close_calls(launcher_fixture) == []
+
+
+def test_start_send_not_found_on_the_fifth_send_is_refused_by_name(launcher_fixture, tmp_path):
+    sleep_log, env_update = _start_send_env(tmp_path, [NOT_FOUND] * 9)
+    result = launcher_fixture["run"]("--no-watch", env_update=env_update)
+
+    sends = _calls(launcher_fixture, "send")
+    assert len(sends) == 5, "the start line is sent at most five times"
+    assert all(call == sends[0] for call in sends), "every send is the start line to the same workspace"
+    assert result.returncode == 2
+    assert "launch_seat_start_send_not_found" in result.stderr.splitlines()
+    assert "DENIED" not in result.stderr, "no guard refused this launch"
+    assert (
+        f"START-SEND-NOT-FOUND workspace={WORKSPACE} sends=5 load=9.50 8.25 7.00 processes=3"
+        in result.stderr.splitlines()
+    ), result.stderr
+    assert _typed(launcher_fixture) == [] and _calls(launcher_fixture, "send-key") == [], "nothing is typed"
+    assert sleep_log.read_text(encoding="utf-8").splitlines() == ["1"] * 4, "one second between two sends"
+    assert len(_new_workspace_calls(launcher_fixture)) == 1
+    assert _statuses(launcher_fixture) == ["start_send_not_found"] * 5 + ["launch_refused"]
+    assert _close_calls(launcher_fixture) == [f"close-workspace\t--workspace\t{WORKSPACE}"], "the workspace is closed"
+
+
+def test_start_send_refusal_says_when_the_load_cannot_be_read(launcher_fixture, tmp_path):
+    _, env_update = _start_send_env(tmp_path, [NOT_FOUND] * 5)
+    _write_executable(tmp_path / "sleep-bin" / "uptime", "#!/bin/sh\nexit 1\n")
+    # The plain fake ps has no process table to list.
+    env_update["LAUNCH_SEAT_PS"] = launcher_fixture["env"]["LAUNCH_SEAT_PS"]
+    result = launcher_fixture["run"]("--no-watch", env_update=env_update)
+
+    assert result.returncode == 2
+    assert "sends=5 load=unknown processes=unknown" in result.stderr, result.stderr
+    assert "launch_seat_start_send_not_found" in result.stderr.splitlines()
+
+
+@pytest.mark.parametrize("error", [
+    pytest.param("Error: Socket closed before reply", id="may-have-typed"),
+    pytest.param("Error: Workspace ref not found: workspace:421", id="another-ref"),
+    pytest.param(f"{NOT_FOUND}\nError: Socket closed before reply", id="second-error-line"),
+    pytest.param(f"error: workspace ref not found: {WORKSPACE}", id="other-case"),
+    pytest.param("", id="no-message"),
+])
+def test_other_start_send_errors_are_not_retried(launcher_fixture, tmp_path, error):
+    sleep_log, env_update = _start_send_env(tmp_path, [error])
+    result = launcher_fixture["run"]("--no-watch", env_update=env_update)
+
+    assert len(_calls(launcher_fixture, "send")) == 1, "only the exact not-found answer is retried"
+    assert result.returncode == 3
+    assert "DENIED at send-start." in result.stderr
+    assert "launch_seat_start_send_not_found" not in result.stderr
+    assert not sleep_log.exists(), "no wait without a retry"
+    assert _statuses(launcher_fixture) == ["launch_refused"]
+    assert len(_close_calls(launcher_fixture)) == 1
+
+
+@pytest.mark.parametrize("call,step,sends,enters", [("3", "enter-start", 1, 1), ("5", "send-pointer", 2, 1)])
+def test_not_found_is_retried_for_the_start_text_only(launcher_fixture, tmp_path, call, step, sends, enters):
+    sleep_log, env_update = _start_send_env(tmp_path, [])
+    env_update.update(FAKE_CMUX_FAIL_CALL=call, FAKE_CMUX_FAIL_MESSAGE=NOT_FOUND)
+    result = launcher_fixture["run"]("--no-watch", env_update=env_update)
+
+    assert len(_calls(launcher_fixture, "send")) == sends, f"{step} must not send any text again"
+    assert len(_calls(launcher_fixture, "send-key")) == enters, f"{step} must not press Enter again"
+    assert result.returncode == 3
+    assert f"DENIED at {step}." in result.stderr
+    assert not sleep_log.exists()
+
+
+def test_not_found_is_not_retried_for_a_relay(launcher_fixture, tmp_path):
+    sleep_log, env_update = _start_send_env(tmp_path, [NOT_FOUND])
+    result = subprocess.run(
+        [str(LAUNCH), "relay", "--workspace", WORKSPACE, "--line", "fixture line",
+         "--cmux", str(launcher_fixture["cmux"])],
+        text=True, capture_output=True, env={**launcher_fixture["env"], **env_update},
+        timeout=20, check=False,
+    )
+
+    assert len(_calls(launcher_fixture, "send")) == 1, "a relay send is never repeated"
+    assert result.returncode == 3
+    assert "DENIED at send-relay." in result.stderr
+    assert not sleep_log.exists()
 
 
 def test_failed_start_send_keeps_process_started_before_error(launcher_fixture):

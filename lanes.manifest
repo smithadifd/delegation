@@ -1,4 +1,4 @@
-sha 7ac1a0b69f726809e6e14c935b3fcf13e18ef5e0
+sha 2b86e367e7b4acf4d309ebc45d0ec59336321ad8
 9c6a1074821af7e3231a3540aacf6c7b97c6b8e6 .github/scripts/check_agent_frontmatter.py
 5043a29b6ac8990fa4172830b85e63042e1b4d0e .github/scripts/check_effort_pins.py
 fa87ed2e93d07274e0b19957445f14b3b9f13f21 .github/scripts/check_skill_descriptions.py
@@ -94,7 +94,7 @@ db7c49b91f86abfc063f56b19fa06478568c8eb6 scripts/lanes/tests/test_meter_board_gu
 9703225e6080499c9e30b8c135857166593cb4cb scripts/lanes/tests/test_spawn_ledger.py
 3f03d08b93569894cc9523e6b379da101d098788 scripts/lanes/tests/test_spawn_ledger_loop.py
 92b950bbabda6d1cb4773bae7d4d1f3fdf69d4bc scripts/lanes/tests/usage_engine_setup.py
-60a3b88f289eb4998e0193ce2f73d61798c4622e scripts/launch-seat.sh
+42fd04057bde12a808e1f188f0cae5d4b9833007 scripts/launch-seat.sh
 f99e2801556f82fc972b4222501bbea4346fd88e scripts/ledger
 7e4d658c7baf31d36535e59af0a14de3bcfc506f scripts/ledger-drift.py
 6449ddc2d1d50b7656036e5db0387393ba5c28a8 scripts/ledger-triage.py
@@ -272,7 +272,7 @@ d0c5511cd7017a94b00037fc3e8e7c254b7dd234 scripts/tests/fixtures/waste-audit/roun
 5449bf59d68b6d4631e16b9f51c531d760cb2076 scripts/tests/fixtures/work_kind_identity/lane-launch.json
 19c8bebcf81794d1ec3f35cef86c96e0ebdb2651 scripts/tests/fixtures/work_kind_identity/launch-seat.json
 10269f27512776d966cd0539130c5fa6df653894 scripts/tests/fixtures/work_kind_parity/base-table.json
-8e326f26aff730396050d82899f918421b5e58c2 scripts/tests/launch-seat-refusal-allowlist.txt
+f338e9f2eb42ecbf788a6c0a74d1c2426eaeb23f scripts/tests/launch-seat-refusal-allowlist.txt
 8d7676377576a067f2ddb4e5cc1e32655d74cbe7 scripts/tests/merge_pr_gate_stub.py
 b7181c21b9de98f7854e9ac78bec70b8df2d98af scripts/tests/parity_record_base.py
 00bac5de52c4f810ac6c9a421723855c4cbd2294 scripts/tests/receipt_rig.py
@@ -326,7 +326,7 @@ cbabb00f9cbb6aec4cc13d37da9ded3594337cce scripts/tests/test_launch_seat_lifecycl
 145271fa1f931714705482be0f9a858ffeeef1ba scripts/tests/test_launch_seat_session_discovery.py
 468e7091101f4e33276a53e899feed653e4b677c scripts/tests/test_launch_seat_session_name.py
 d06ad8fd8ad3e85515b76ae762aaf6e1000fbbdd scripts/tests/test_launch_seat_watch_by_session_id.py
-57c06a750b88479b307398e87b38fa0048562d74 scripts/tests/test_launch_seat_watch_refusal.py
+c2088c127696a77bdfd1dd0681dc3b6c2f61a0dd scripts/tests/test_launch_seat_watch_refusal.py
 011fa4f6c742eb42d3f2d664cc37366344971cfc scripts/tests/test_launch_seat_work_kind.py
 5cc8c1fccfbad892ddee13b8fa784c394e956412 scripts/tests/test_launch_seat_worktree.py
 312f24ebe92f8555c018a5cf471ea74b3804cfbc scripts/tests/test_ledger_drift.py
@@ -855,7 +855,7 @@ e70e5e88654e8a206c28f9b589d44bac3b189290 skills/launch-seat/SKILL.md
 926fd4cf3ff97fa00e7f2c2ee821391771bdd7b3 skills/launch-seat/config.json
 b93ae39d4e4cca479999cedc0502ded80cc14c87 skills/launch-seat/launch_rows.py
 91bdb08ff7421b29843520f2238a5189d9750f40 skills/launch-seat/references/01-sandbox-and-confinement.md
-2d2fcc548863b11326ecd6e3ff624ce4d7841f1d skills/launch-seat/references/02-watchers-and-receipts.md
+ebd6eabeed4b4a7958b28071f3689cb901a3d7ae skills/launch-seat/references/02-watchers-and-receipts.md
 1e3471e78fa5e7ea25b49329cb4c537fc831d04f skills/launch-seat/references/03-acknowledge-and-retire.md
 4ceff6a6cc7719b5b8bea152dbaacf2002ff1350 skills/launch-seat/references/04-start-line-models-and-worktree.md
 b6e3e31a7eacc9c0507abdabb931935ee8a2ffb2 skills/launch-seat/references/05-census-and-manual-watch.md

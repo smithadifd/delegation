@@ -2799,6 +2799,42 @@ denied() {
   exit 3
 }
 
+# The start line's text send. cmux can answer not-found for a workspace it has
+# just created. That one error, for exactly the ref this launch created, means
+# nothing was typed, so sending again cannot double the command: wait a second
+# and send to the same ref, at most start_send_max sends in all. Each such
+# answer is recorded in the ledger. Any other failure returns at once. Only the
+# start line's text comes here: no Enter, pointer or relay send is repeated.
+readonly start_send_max=5
+send_start_text() {
+  local ws="$1" line="$2" sends=1 send_rc
+  while :; do
+    send_rc=0
+    pointer_step send --workspace "$ws" -- "$line" || send_rc=$?
+    [ "$send_rc" -ne 0 ] || return 0
+    [ "$pointer_step_err" = "Error: Workspace ref not found: $ws" ] || return "$send_rc"
+    ledger "$ws" - start_send_not_found
+    # An attempt is not the launch's outcome: launch_exit_guard must still
+    # record a refusal and close the workspace.
+    launch_exit_recorded=0
+    [ "$sends" -lt "$start_send_max" ] || refuse_start_send "$ws" "$sends"
+    sends=$((sends + 1))
+    sleep 1
+  done
+}
+
+# Every start send was answered not-found. No guard refused anything, so this
+# has its own name and prints how loaded the machine is. launch_exit_guard then
+# closes the workspace.
+refuse_start_send() {
+  local ws="$1" sends="$2" load processes
+  load=$(LC_ALL=C uptime 2>/dev/null | sed -nE 's/^.*load averages?: *//p') || load=""
+  processes=$("${LAUNCH_SEAT_PS:-ps}" -A -o pid= 2>/dev/null | wc -l | tr -d ' ') || processes=""
+  printf 'START-SEND-NOT-FOUND workspace=%s sends=%s load=%s processes=%s\n' \
+    "$ws" "$sends" "${load:-unknown}" "${processes:-unknown}" >&2
+  refuse "launch_seat_start_send_not_found"
+}
+
 send_line_pair() {
   local ws="$1" line="$2" stage="$3" send_cmd enter_cmd
   shift 3
@@ -2809,7 +2845,11 @@ send_line_pair() {
   fi
   send_cmd=$(shell_line "$cmux_bin" send --workspace "$ws" -- "$line")
   enter_cmd=$(shell_line "$cmux_bin" send-key --workspace "$ws" enter)
-  "$cmux_bin" send --workspace "$ws" -- "$line" || denied "send-$stage" "$send_cmd" "$enter_cmd" "$@"
+  if [ "$stage" = start ]; then
+    send_start_text "$ws" "$line" || denied "send-$stage" "$send_cmd" "$enter_cmd" "$@"
+  else
+    "$cmux_bin" send --workspace "$ws" -- "$line" || denied "send-$stage" "$send_cmd" "$enter_cmd" "$@"
+  fi
   "$cmux_bin" send-key --workspace "$ws" enter || denied "enter-$stage" "$enter_cmd" "$@"
 }
 

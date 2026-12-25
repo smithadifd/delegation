@@ -51,6 +51,15 @@ pointer failure is closed by its recorded workspace UUID even when earlier
 launches used its short ref. These paths do not print
 `LAUNCHED` or write `workspace.txt`.
 
+cmux can answer `Error: Workspace ref not found: <ref>` for a workspace it has
+just created. When the send of the start line gets exactly that answer for the
+new ref, nothing was typed, so the launcher waits one second and sends again to
+the same ref, at most five sends in all. Each such answer is a
+`start_send_not_found` row in `launch-ledger.tsv`. After the fifth, the launch
+prints `START-SEND-NOT-FOUND workspace=<ref> sends=5 load=<load averages>
+processes=<count>`, refuses `launch_seat_start_send_not_found` and closes the
+workspace. Any other error, and any other send or Enter, is not retried.
+
 A launch is complete only when cmux acknowledged the launcher's own send of
 the pointer text and its Enter, each on the first try. The launcher never
 retries the pointer: cmux can answer `Socket closed before reply` after it has

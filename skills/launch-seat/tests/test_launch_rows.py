@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -435,6 +436,36 @@ def test_a_group_still_present_after_the_bound_is_unreaped(tmp_path, monkeypatch
     monkeypatch.setattr(launch_rows, "TERM_GRACE", 0.2)
     monkeypatch.setattr(launch_rows, "REAP_BOUND", 0.5)
     assert launch_rows.run(1, str(helper), ["claim", "AA1"]) == (False, "-", "timeout_unreaped")
+
+
+@pytest.mark.parametrize("ends_gone, expected", [(True, "timeout"), (False, "timeout_unreaped")])
+@pytest.mark.parametrize("refused", [signal.SIGTERM, signal.SIGKILL])
+def test_a_permission_error_from_either_signal_is_passed_over(monkeypatch, refused, ends_gone, expected):
+    # macOS answers EPERM for a group whose only members have ended and are not
+    # yet reaped. The calls and the clock are stand-ins, so no signal is sent
+    # and no time passes.
+    pgid = 4242
+    now = [0.0]
+    sent = []
+
+    def killpg(group, signum):
+        assert group == pgid
+        if signum == 0:
+            if ends_gone and refused in sent:
+                raise ProcessLookupError
+            raise PermissionError
+        sent.append(signum)
+        if signum == refused:
+            raise PermissionError
+
+    def sleep(seconds):
+        now[0] += seconds
+
+    monkeypatch.setattr(launch_rows, "os", SimpleNamespace(killpg=killpg))
+    monkeypatch.setattr(launch_rows, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=sleep))
+    proc = SimpleNamespace(poll=lambda: -15, wait=lambda timeout: -15)
+    assert launch_rows.stop_group(proc, pgid) == expected
+    assert sent == [signal.SIGTERM, signal.SIGKILL]
 
 
 @pytest.mark.parametrize("value", ["0", "-1", "abc", "3601", "1.5", ""])

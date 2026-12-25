@@ -6,12 +6,18 @@ Every date is injected (`as_of`, `--as-of`); no test reads the wall clock.
 from __future__ import annotations
 
 import datetime as dt
+import fcntl
 import importlib.util
+import json
 import os
+import re
+import shlex
+import signal
 import stat
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -925,3 +931,761 @@ def test_week_report_does_not_flag_a_young_small_debt(tmp_path):
     done = week(tmp_path, directory, "2026-11-02")
     assert "H-debt: open 2, oldest 6 days, by file a-2026-10-27.md=2" in done.stdout.splitlines()
     assert "ALARM" not in done.stdout
+
+
+# --- the dispatch config lock ----------------------------------------------------
+#
+# roll-dispatch.sh calls started together on one clone take turns at .git/config.
+#
+# `git worktree add -b` writes the new branch's tracking keys to the clone's
+# shared config, and a public repository's dispatch writes the committer identity
+# there. Git makes one attempt at its own config lock, so two dispatches at once
+# can fail. Every test runs a scratch copy of the script on a throwaway clone with
+# a local origin and a stub `gh`; none reaches a real clone, ledger or network.
+#
+# The overlap tests put a `git` shim first on PATH. It stays one second inside each
+# guarded write and fails as git does when another call is already inside, so an
+# overlap is seen every time instead of once in a while.
+
+CONFIG_LOCK_NAME = "roll-dispatch-config.lock"
+CONFIG_LOCK_WAIT_LINE = "\nconfig_lock_wait=60\n"
+CONFIG_LOCK_ROWS = ("L1", "L2", "L3")
+CONFIG_LOCK_TIMEOUT = 50  # below the script's own 60 second wait
+
+CONFIG_LOCK_TREE_FILES = (
+    "scripts/roll-dispatch.sh", "scripts/seat_holder.py", "scripts/lane_result.py",
+    "scripts/lane_roots.py", "scripts/worktree-sweep.py", "scripts/hardening_debt.py",
+    "scripts/review_receipts.py", "scripts/row_base.py", "guard-paths.json",
+    "skills/orchestrate/design_tier.py", "skills/orchestrate/design_block.py",
+    "skills/orchestrate/row_paths.py", "skills/orchestrate/config.json",
+    "skills/_lib/sot_rows.py", "skills/_lib/contract_grammar.py", "skills/_lib/harness_root.py",
+)
+
+CONFIG_LOCK_STUB_BRIEF = """import sys
+open(sys.argv[sys.argv.index("--out") + 1], "w").write("BRIEF\\n")
+"""
+
+# Answers the row claim as the runner does for an open item; opens no ledger.
+CONFIG_LOCK_STUB_CLAIM = """import sys
+args = sys.argv[1:]
+print("ok 0 %s" % args[args.index("--") + 2])
+"""
+
+CONFIG_LOCK_REGISTRATION = ('{"version":1,"parser":["skills/orchestrate/packet_writer.py"],'
+                            '"launch":["scripts/launch-seat.sh"]}')
+
+# FIXTURE_AT_API is a command run when the account is read, which is after the
+# worktree is added and before the identity is written.
+CONFIG_LOCK_STUB_GH = """#!/bin/bash
+case "$1" in
+  repo) echo "$FIXTURE_VISIBILITY" ;;
+  api)
+    [ -z "${FIXTURE_AT_API:-}" ] || eval "$FIXTURE_AT_API"
+    echo '%s' ;;
+  *) exit 1 ;;
+esac
+""" % json.dumps({"id": 123, "login": "octocat", "name": "Octo Cat"})
+
+CONFIG_LOCK_EMAIL = "123+octocat@users.noreply.github.com"
+
+CONFIG_LOCK_SHIM = """#!/bin/bash
+step=""
+case " $* " in
+  *" worktree add "*) step=worktree ;;
+  *" config --local --replace-all user."*) step=identity ;;
+esac
+[ -n "$step" ] || exec "$SHIM_GIT" "$@"
+if ! mkdir "$SHIM_DIR/inside" 2>/dev/null; then
+  echo "overlap $step" >> "$SHIM_DIR/log"
+  echo "error: could not lock config file .git/config: File exists" >&2
+  exit 255
+fi
+trap 'sleep 1; echo "cleaned $step" >> "$SHIM_DIR/log"; exit 130' INT
+echo "enter $step" >> "$SHIM_DIR/log"
+sleep 1
+rc=0
+"$SHIM_GIT" "$@" || rc=$?
+rmdir "$SHIM_DIR/inside"
+exit "$rc"
+"""
+
+# Holds the branch check open long enough to interrupt it.
+CONFIG_LOCK_SLOW_CHECK_SHIM = """#!/bin/bash
+case " $* " in
+  *" show-ref --verify "*) : > "$SHIM_CHECKING"; sleep 5 ;;
+esac
+exec "$SHIM_GIT" "$@"
+"""
+
+
+class ConfigLockRig:
+    """One scratch toolkit copy and one throwaway clone."""
+
+    def __init__(self, base: Path):
+        self.base = base
+        self.toolkit = base / "toolkit"
+        for name in CONFIG_LOCK_TREE_FILES:
+            (self.toolkit / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / name, self.toolkit / name)
+        self.script = self.toolkit / "scripts" / "roll-dispatch.sh"
+        self.write("toolkit/scripts/mk-builder-brief.py", CONFIG_LOCK_STUB_BRIEF)
+        self.write("toolkit/scripts/row-item.sh", "#!/bin/bash\nexit 97\n")
+        self.write("toolkit/skills/launch-seat/launch_rows.py", CONFIG_LOCK_STUB_CLAIM)
+        self.write("toolkit/skills/orchestrate/design-triggers.d/fixture.json", CONFIG_LOCK_REGISTRATION)
+        self.write("bin/gh", CONFIG_LOCK_STUB_GH)
+        self.rows = self.write("rows.txt", "Collision group: scripts/a.py\n")
+        self.env = {name: value for name, value in os.environ.items()
+                    if not name.startswith(("GIT_", "LEDGER_", "CLEANUP_", "HARNESS_"))}
+        self.env.update(
+            GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, HOME=str(base),
+            LEDGER_DB="/dev/null/no-ledger.db", FIXTURE_VISIBILITY="PRIVATE",
+            PATH=str(base / "bin") + os.pathsep + os.environ["PATH"])
+        origin = base / "origin.git"
+        self.clone = base / "clone"
+        self.git("init", "-q", "-b", "main", str(self.clone), at=base)
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                 "commit", "-q", "--allow-empty", "-m", "init")
+        self.git("clone", "-q", "--bare", str(self.clone), str(origin), at=base)
+        self.git("remote", "add", "origin", str(origin))
+        self.git("fetch", "-q", "origin")
+        # The visibility check reads a GitHub address; nothing fetches after this.
+        self.git("remote", "set-url", "origin", "git@github.com:Acme/App.git")
+        self.lock = self.clone / ".git" / CONFIG_LOCK_NAME
+
+    def write(self, name: str, text: str) -> Path:
+        path = self.base / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        path.chmod(0o755)
+        return path
+
+    def git(self, *args: str, at: Path | None = None) -> str:
+        return subprocess.run(["git", "-C", str(at or self.clone), *args], check=True, env=self.env,
+                              capture_output=True, text=True).stdout
+
+    def add_shim(self) -> None:
+        self.env.update(SHIM_GIT=shutil.which("git", path=self.env["PATH"]), SHIM_DIR=str(self.base / "shim"))
+        (self.base / "shim").mkdir()
+        self.write("bin/git", CONFIG_LOCK_SHIM)
+
+    def shim_log(self) -> list[str]:
+        log = self.base / "shim" / "log"
+        return log.read_text().splitlines() if log.exists() else []
+
+    def shorten_wait(self) -> None:
+        text = self.script.read_text()
+        assert text.count(CONFIG_LOCK_WAIT_LINE) == 1, "the script's wait is not the one line this test shortens"
+        self.script.write_text(text.replace(CONFIG_LOCK_WAIT_LINE, "\nconfig_lock_wait=1\n"))
+
+    def start(self, row: str) -> subprocess.Popen:
+        return subprocess.Popen(
+            ["bash", str(self.script), "--scratch", str(self.base / ("scratch-" + row)), "--row", row,
+             "--round", "1", "--repo-path", str(self.clone), "--branch", "roll/" + row,
+             "--wt", str(self.base / "wt" / row), "--row-lines", str(self.rows), "--seat", "tester", "--claude"],
+            env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+
+    def dispatch(self, row: str) -> tuple[int, str]:
+        return config_lock_finish(self.start(row))
+
+    def together(self) -> dict[str, tuple[int, str]]:
+        started = {row: self.start(row) for row in CONFIG_LOCK_ROWS}
+        return {row: config_lock_finish(proc) for row, proc in started.items()}
+
+    def branches(self) -> list[str]:
+        return self.git("for-each-ref", "--format=%(refname:short)", "refs/heads/roll").split()
+
+    def worktrees(self) -> list[str]:
+        listed = self.git("worktree", "list", "--porcelain").splitlines()
+        return sorted(Path(line.split(" ", 1)[1]).name for line in listed if line.startswith("worktree "))
+
+    def assert_three(self, results: dict[str, tuple[int, str]]) -> None:
+        assert {row: rc for row, (rc, _) in results.items()} == dict.fromkeys(CONFIG_LOCK_ROWS, 0), results
+        assert self.branches() == ["roll/" + row for row in CONFIG_LOCK_ROWS]
+        assert self.worktrees() == [*CONFIG_LOCK_ROWS, "clone"]
+
+    def lock_is_free(self) -> bool:
+        with open(self.lock) as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+        return True
+
+
+def config_lock_finish(proc: subprocess.Popen) -> tuple[int, str]:
+    try:
+        _, err = proc.communicate(timeout=CONFIG_LOCK_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.communicate()
+        raise
+    return proc.returncode, err
+
+
+def config_lock_until(what: str, check, seconds: float = 20) -> None:
+    deadline = time.monotonic() + seconds
+    while not check():
+        assert time.monotonic() < deadline, "timed out waiting for: " + what
+        time.sleep(0.05)
+
+
+@pytest.fixture
+def config_lock_rig(tmp_path: Path) -> ConfigLockRig:
+    return ConfigLockRig(tmp_path.resolve())
+
+
+def config_lock_busy_line(config_lock_rig: ConfigLockRig, row: str = "L1") -> str:
+    return "roll_dispatch_config_busy: %s %s" % (row, config_lock_rig.lock)
+
+
+# --- dispatches started together ------------------------------------------------
+
+
+def test_three_dispatches_never_overlap_in_worktree_add(config_lock_rig):
+    config_lock_rig.add_shim()
+    config_lock_rig.assert_three(config_lock_rig.together())
+    assert config_lock_rig.shim_log() == ["enter worktree"] * 3
+
+
+def test_three_dispatches_of_a_public_repository_never_overlap_in_any_config_write(config_lock_rig):
+    config_lock_rig.env["FIXTURE_VISIBILITY"] = "PUBLIC"
+    config_lock_rig.add_shim()
+    config_lock_rig.assert_three(config_lock_rig.together())
+    assert sorted(config_lock_rig.shim_log()) == ["enter identity"] * 6 + ["enter worktree"] * 3
+    assert config_lock_rig.git("config", "--local", "--get-all", "user.email").split() == [CONFIG_LOCK_EMAIL]
+
+
+def test_three_dispatches_succeed_with_the_real_git(config_lock_rig):
+    config_lock_rig.env["FIXTURE_VISIBILITY"] = "PUBLIC"
+    config_lock_rig.assert_three(config_lock_rig.together())
+    for row in CONFIG_LOCK_ROWS:
+        # The shared write the lock is for: each branch's tracking keys.
+        assert config_lock_rig.git("config", "--local", "branch.roll/%s.remote" % row) == "origin\n"
+        assert config_lock_rig.git("config", "--local", "branch.roll/%s.merge" % row) == "refs/heads/main\n"
+
+
+# --- the refusal ------------------------------------------------------------------
+
+
+def test_a_held_lock_refuses_by_name_and_creates_nothing(config_lock_rig):
+    config_lock_rig.shorten_wait()
+    with open(config_lock_rig.lock, "w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        rc, err = config_lock_rig.dispatch("L1")
+    assert rc == 2, err
+    assert err.splitlines().count(config_lock_busy_line(config_lock_rig)) == 1, err
+    assert config_lock_rig.branches() == []
+    assert config_lock_rig.worktrees() == ["clone"]
+
+
+def test_a_lock_lost_before_the_identity_writes_refuses_and_takes_the_worktree_back(config_lock_rig):
+    config_lock_rig.env["FIXTURE_VISIBILITY"] = "PUBLIC"
+    config_lock_rig.env["FIXTURE_AT_API"] = "mv '%s' '%s.old'; mkdir '%s'" % ((config_lock_rig.lock,) * 3)
+    rc, err = config_lock_rig.dispatch("L1")
+    assert rc == 2, err
+    assert err.splitlines().count(config_lock_busy_line(config_lock_rig)) == 1, err
+    assert "user." not in config_lock_rig.git("config", "--local", "--list")
+    assert config_lock_rig.worktrees() == ["clone"]
+
+
+@pytest.mark.parametrize("kind", ["symlink", "dangling-symlink", "fifo"])
+def test_a_lock_path_that_is_not_a_regular_file_refuses(config_lock_rig, kind):
+    target = config_lock_rig.base / "elsewhere"
+    if kind == "symlink":
+        target.write_text("")
+    if kind != "fifo":
+        config_lock_rig.lock.symlink_to(target)
+    else:
+        os.mkfifo(config_lock_rig.lock)
+    rc, err = config_lock_rig.dispatch("L1")
+    assert rc == 2, err
+    assert err.splitlines().count(config_lock_busy_line(config_lock_rig)) == 1, err
+    assert config_lock_rig.branches() == []
+    assert target.exists() == (kind == "symlink"), "the lock's link was followed and its target created"
+
+
+def config_lock_code() -> dict:
+    """The script's own lock function, loaded from its text."""
+    text = (ROOT / "scripts/roll-dispatch.sh").read_text()
+    found = re.findall(r"^config_lock_py='\n(.*?)^'$", text, re.M | re.S)
+    assert len(found) == 1
+    names: dict = {}
+    exec(found[0], names)
+    return names
+
+
+def test_a_lock_file_replaced_while_it_was_taken_refuses(tmp_path, monkeypatch, capsys):
+    lock = tmp_path / CONFIG_LOCK_NAME
+    real_flock = fcntl.flock
+
+    def replace_then_lock(fd, flags):
+        lock.rename(tmp_path / "old")
+        lock.write_text("")
+        real_flock(fd, flags)
+
+    monkeypatch.setattr(fcntl, "flock", replace_then_lock)
+    with pytest.raises(SystemExit) as stop:
+        config_lock_code()["take_config_lock"]("L1", str(tmp_path), 1)
+    assert stop.value.code == 2
+    assert capsys.readouterr().err == "roll_dispatch_config_busy: L1 %s\n" % lock
+
+
+def test_a_fifo_refuses_even_where_the_system_can_lock_one(tmp_path, monkeypatch, capsys):
+    # macOS refuses to flock a FIFO and Linux does not; the script must not rely on it.
+    os.mkfifo(tmp_path / CONFIG_LOCK_NAME)
+    monkeypatch.setattr(fcntl, "flock", lambda fd, flags: None)
+    with pytest.raises(SystemExit) as stop:
+        config_lock_code()["take_config_lock"]("L1", str(tmp_path), 1)
+    assert stop.value.code == 2
+    assert capsys.readouterr().err == "roll_dispatch_config_busy: L1 %s\n" % (tmp_path / CONFIG_LOCK_NAME)
+
+
+def test_no_common_dir_refuses_and_writes_no_lock_file(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as stop:
+        config_lock_code()["take_config_lock"]("L1", "", 1)
+    assert stop.value.code == 2
+    assert capsys.readouterr().err == "roll_dispatch_config_busy: L1 -\n"
+    assert list(tmp_path.iterdir()) == []
+
+
+# --- the release --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("hook_rc", [0, 1], ids=["added", "add-failed"])
+def test_a_hook_left_running_does_not_keep_the_lock(config_lock_rig, hook_rc):
+    pid_file = config_lock_rig.base / "sleeper"
+    hook = config_lock_rig.clone / ".git" / "hooks" / "post-checkout"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/bash\nsleep 60 </dev/null >/dev/null 2>&1 &\necho $! > '%s'\nexit %d\n"
+                    % (pid_file, hook_rc))
+    hook.chmod(0o755)
+    rc, err = config_lock_rig.dispatch("L1")
+    try:
+        assert rc == hook_rc, err
+        os.kill(int(pid_file.read_text()), 0)  # the hook's process is still running
+        assert config_lock_rig.lock_is_free()
+    finally:
+        os.kill(int(pid_file.read_text()), signal.SIGKILL)
+
+
+def test_a_killed_dispatch_keeps_the_lock_only_until_its_git_has_finished(config_lock_rig):
+    config_lock_rig.add_shim()
+    proc = config_lock_rig.start("L1")
+    config_lock_until("the worktree add", lambda: "enter worktree" in config_lock_rig.shim_log())
+    proc.kill()
+    proc.wait()
+    assert not config_lock_rig.lock_is_free(), "the lock was free while git was still writing"
+    config_lock_until("the lock to be freed", config_lock_rig.lock_is_free)
+    proc.communicate()
+
+
+def test_an_interrupt_during_the_branch_check_stops_the_dispatch(config_lock_rig):
+    checking = config_lock_rig.base / "checking"
+    config_lock_rig.env.update(SHIM_GIT=shutil.which("git", path=config_lock_rig.env["PATH"]),
+                               SHIM_CHECKING=str(checking))
+    config_lock_rig.write("bin/git", CONFIG_LOCK_SLOW_CHECK_SHIM)
+    proc = config_lock_rig.start("L1")
+    config_lock_until("the branch check", checking.exists)
+    os.killpg(proc.pid, signal.SIGINT)
+    rc, err = config_lock_finish(proc)
+    assert rc == -signal.SIGINT, err
+    assert config_lock_rig.branches() == []
+    assert config_lock_rig.worktrees() == ["clone"]
+    assert config_lock_rig.lock_is_free()
+
+
+def test_an_interrupt_lets_git_clean_up_before_the_lock_is_freed(config_lock_rig):
+    config_lock_rig.add_shim()
+    proc = config_lock_rig.start("L1")
+    config_lock_until("the worktree add", lambda: "enter worktree" in config_lock_rig.shim_log())
+    os.killpg(proc.pid, signal.SIGINT)
+    rc, err = config_lock_finish(proc)
+    assert rc != 0, err
+    assert config_lock_rig.shim_log() == ["enter worktree", "cleaned worktree"]
+    assert config_lock_rig.lock_is_free()
+
+
+# --- the main pin of a fix round --------------------------------------------------
+#
+# A numeric fix round whose history overlaps origin/main after the row's recorded
+# base needs --diff-main. Without it the dispatch stops at the base record, before
+# either launch path publishes anything. Every history here is built from empty
+# commits in a throwaway clone; the queue, the lane and `gh` are stubs.
+
+MAIN_PIN_ORIGIN = "refs/remotes/origin/main"
+MAIN_PIN_REQUIRED = "roll_dispatch_diff_main_required"
+MAIN_PIN_UNREADABLE = "roll_dispatch_main_history_unreadable"
+MAIN_PIN_MARKER = "ROUND KIND: evidence-only"
+MAIN_PIN_RECEIPT_ARGS = ("--from-receipts", "/stores/receipts", "--pr", "7", "--receipts-round", "1")
+
+# The real renderer and what it loads beside the files dispatch_fixture copies.
+MAIN_PIN_RENDERER_FILES = (
+    "scripts/mk-builder-brief.py", "scripts/mk-fix-brief.py", "scripts/mut-copy.sh", "scripts/mut_copy.py",
+    "skills/orchestrate/brief_invariants.py", "skills/orchestrate/references/brief-invariants.md",
+    "skills/orchestrate/references/builder-brief-template.md", "skills/_lib/overrides.py",
+)
+
+# A harness other than claude takes its brief wording from this override.
+MAIN_PIN_BRIEF_METHODS = json.dumps({"version": 1, "methods": {"omp": {
+    "FILE_EDIT_RULE": "FILE-EDIT RULE: use the native edit tool.",
+    "CLASSIFIER_REFUSAL_RULE": "If a tool call is refused, stop and report it.",
+}}})
+
+# Records its arguments beside the brief, its last one, then answers as a live queue does.
+MAIN_PIN_STUB_QUEUE = """#!/bin/bash
+brief="${@: -1}"
+printf '%s\\n' "$@" > "$brief.queue.argv"
+echo "QUEUED ${@: -3:1} r${@: -2:1}"
+"""
+
+# A dispatch queues a lane and never launches one itself.
+MAIN_PIN_STUB_LANE_LAUNCH = """#!/bin/bash
+echo "lane-launch.sh was called: $*" >> "$(dirname "$0")/LANE_LAUNCH_CALLED"
+exit 97
+"""
+
+
+def main_pin_env(root: Path) -> dict:
+    env = {name: value for name, value in os.environ.items()
+           if not name.startswith(("GIT_", "LEDGER_", "CLEANUP_", "HARNESS_"))}
+    return dict(env, **GIT_ENV, HOME=str(root / "home"), XDG_CONFIG_HOME=str(root / "xdg"),
+                LEDGER_DB="/dev/null/roll-dispatch-stub-ledger.db",
+                PATH=str(root / "bin") + os.pathsep + env["PATH"])
+
+
+class MainPinRow:
+    """One row with a recorded base, a worktree at that base and a scratch script copy."""
+
+    def __init__(self, root: Path, *, detached: bool = False, renderer: bool = False):
+        self.root = root
+        self.env = main_pin_env(root)
+        self.setup_env = dict(self.env)  # a test may change self.env, for the dispatch alone
+        self.tree = dispatch_fixture(root)
+        self.stub(self.tree / "roll-queue.sh", MAIN_PIN_STUB_QUEUE)
+        self.stub(self.tree / "lane-launch.sh", MAIN_PIN_STUB_LANE_LAUNCH)
+        self.stub(root / "bin" / "gh", "#!/bin/sh\necho PRIVATE\n")
+        if renderer:
+            for name in MAIN_PIN_RENDERER_FILES:
+                (root / "toolkit" / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(ROOT / name, root / "toolkit" / name)
+            self.stub(root / "xdg" / "harness-core" / "builder-brief-methods.json", MAIN_PIN_BRIEF_METHODS)
+        self.clone = make_clone(root)
+        self.base = self.git("rev-parse", "HEAD")
+        self.record = root / "scr/dispatch/L5.base"
+        self.record.parent.mkdir(parents=True)
+        self.record.write_text(self.base + "\n")
+        self.launch = ("--detached", "some-model", "high") if detached else ("--claude",)
+        # A queued lane runs in <scratch>/<row>/worktree and nowhere else.
+        self.wt = root / ("scr/L5/worktree" if detached else "wt/L5")
+        self.git("worktree", "add", "-q", "-b", "roll/l5", str(self.wt))
+
+    @staticmethod
+    def stub(path: Path, text: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        path.chmod(0o755)
+
+    def git(self, *args: str, at: Path | None = None) -> str:
+        return subprocess.run(["git", "-C", str(at or self.clone), *args], check=True, env=self.setup_env,
+                              capture_output=True, text=True).stdout.strip()
+
+    def commit(self, name: str, *parents: str) -> str:
+        args = [arg for parent in parents for arg in ("-p", parent)]
+        return self.git("commit-tree", "HEAD^{tree}", "-m", name, *args)
+
+    def tips(self, head: str, origin: str) -> None:
+        self.git("update-ref", "HEAD", head, at=self.wt)
+        self.git("update-ref", MAIN_PIN_ORIGIN, origin)
+
+    def update(self) -> str:
+        """The branch merges main; returns main's tip."""
+        main = self.commit("main", self.base)
+        branch = self.commit("branch", self.base)
+        self.tips(self.commit("update", branch, main), main)
+        return main
+
+    def run(self, *args: str, number: str = "2", fix: bool = True, text: str | None = None,
+            refusal: str | None = None) -> subprocess.CompletedProcess:
+        hb = self.root / f"scr/handback/L5-r{number}"
+        rows = self.root / "rows.txt"
+        rows.write_text("row text\n" if text is None else text)
+        before = self.record.read_bytes()
+        result = subprocess.run(
+            ["bash", str(self.tree / "roll-dispatch.sh"), "--scratch", str(self.root / "scr"), "--row", "L5",
+             "--round", number, "--repo-path", str(self.clone), "--branch", "roll/l5", "--wt", str(self.wt),
+             "--row-lines", str(rows), "--seat", "tester", *self.launch, *(("--fix",) if fix else ()), *args],
+            capture_output=True, text=True, env=self.env, check=False)
+        assert self.record.read_bytes() == before
+        called = self.tree / "LANE_LAUNCH_CALLED"
+        assert not called.exists(), called.read_text()
+        if refusal:
+            assert result.returncode == 2, f"expected {refusal} before launch"
+            assert refusal in result.stderr, f"expected {refusal} on stderr"
+            if refusal in (MAIN_PIN_REQUIRED, MAIN_PIN_UNREADABLE):
+                other = MAIN_PIN_UNREADABLE if refusal == MAIN_PIN_REQUIRED else MAIN_PIN_REQUIRED
+                assert other not in result.stderr
+            for token in ("DISPATCH", "AGENT_BRIEF", "QUEUED", "LANE_RESULT_PATH"):
+                assert token not in result.stdout
+            assert not (hb / "mk-builder-brief.out").exists()
+            assert not (hb / "roll-queue.out").exists()
+            assert not list(hb.glob("brief-*"))
+            assert not list(self.record.parent.glob(f"L5-r{number}.*"))
+        else:
+            assert result.returncode == 0, "expected admission"
+            assert "AGENT_BRIEF=" in result.stdout or "LANE_RESULT_PATH=" in result.stdout
+        return result
+
+
+@pytest.mark.parametrize("detached", [False, True], ids=["claude", "detached"])
+def test_main_pin_update_merge(tmp_path, detached):
+    row = MainPinRow(tmp_path, detached=detached)
+    main = row.update()
+    result = row.run(refusal=MAIN_PIN_REQUIRED)
+    assert "pass --diff-main" in result.stderr and main not in result.stderr
+
+
+def test_main_pin_below_head(tmp_path):
+    row = MainPinRow(tmp_path)
+    main = row.update()
+    merge = row.git("rev-parse", "HEAD", at=row.wt)
+    (row.record.parent / "L5-r2.head").write_text(merge + "\n")
+    row.tips(row.commit("later fix", merge), main)
+    row.run(number="3", refusal=MAIN_PIN_REQUIRED)
+
+
+def test_main_pin_older_main(tmp_path):
+    row = MainPinRow(tmp_path)
+    main = row.update()
+    row.git("update-ref", MAIN_PIN_ORIGIN, row.commit("newer", main))
+    row.run(refusal=MAIN_PIN_REQUIRED)
+
+
+def test_main_pin_reverse_integration(tmp_path):
+    row = MainPinRow(tmp_path)
+    branch = row.commit("branch", row.base)
+    row.tips(branch, row.commit("main took branch", row.commit("other", row.base), branch))
+    row.run(refusal=MAIN_PIN_REQUIRED)
+
+
+@pytest.mark.parametrize("imported", [True, False], ids=["imported", "branch"])
+@pytest.mark.parametrize("operation", ["ff", "rebase"])
+def test_main_pin_linear(tmp_path, operation, imported):
+    row = MainPinRow(tmp_path)
+    main = row.commit("main", row.base)
+    if operation == "ff":
+        row.tips(row.base, main)
+        row.git("merge", "--ff-only", main if imported else row.commit("branch", row.base), at=row.wt)
+    else:
+        row.tips(row.commit("branch", row.base), main if imported else row.base)
+        row.git("rebase", "--force-rebase", MAIN_PIN_ORIGIN, at=row.wt)
+    row.run(refusal=MAIN_PIN_REQUIRED if imported else None)
+
+
+def test_main_pin_rewritten_base(tmp_path):
+    row = MainPinRow(tmp_path)
+    row.tips(row.commit("branch", row.base), row.commit("other root"))
+    row.git("rebase", "--onto", MAIN_PIN_ORIGIN, row.base, at=row.wt)
+    row.run(refusal="roll_dispatch_base_record_not_ancestor")
+
+
+@pytest.mark.parametrize("position", [0, 1, 2])
+def test_main_pin_octopus(tmp_path, position):
+    row = MainPinRow(tmp_path)
+    parents = [row.commit(str(i), row.base) for i in range(3)]
+    row.tips(row.commit("octopus", *parents), parents[position])
+    row.run(refusal=MAIN_PIN_REQUIRED)
+
+
+@pytest.mark.parametrize("count", [2, 3])
+def test_main_pin_other_merge(tmp_path, count):
+    row = MainPinRow(tmp_path)
+    sides = [row.commit(str(i), row.base) for i in range(count)]
+    row.tips(row.commit("other merge", *sides), row.commit("unintegrated", row.base))
+    row.run()
+
+
+def test_main_pin_merge_in_base(tmp_path):
+    row = MainPinRow(tmp_path)
+    row.update()
+    base = row.git("rev-parse", "HEAD", at=row.wt)
+    row.record.write_text(base + "\n")
+    row.tips(row.commit("branch", base), row.commit("main", base))
+    row.run()
+
+
+@pytest.mark.parametrize("bad", ["missing", "tree", "unrelated"])
+def test_main_pin_bad_origin(tmp_path, bad):
+    row = MainPinRow(tmp_path)
+    if bad == "missing":
+        row.git("update-ref", "-d", MAIN_PIN_ORIGIN)
+    else:
+        origin = row.commit("new root") if bad == "unrelated" else row.git("rev-parse", "HEAD^{tree}")
+        row.tips(row.base, origin)
+    row.run(refusal=MAIN_PIN_UNREADABLE)
+
+
+def test_main_pin_missing_object(tmp_path):
+    row = MainPinRow(tmp_path)
+    missing = row.commit("missing", row.base)
+    boundary = row.commit("boundary", missing)
+    row.tips(row.commit("branch", row.base), row.commit("main", row.base, boundary))
+    common = row.clone / ".git"
+    (common / "shallow").write_text(boundary + "\n")
+    (common / "objects" / missing[:2] / missing[2:]).rename(tmp_path / "withheld")
+    row.run(refusal=MAIN_PIN_UNREADABLE)
+
+
+def test_main_pin_origin_behind_base(tmp_path):
+    # The two tips share history, but not at the base: this is no sign of an import.
+    row = MainPinRow(tmp_path)
+    base = row.commit("base", row.base)
+    row.record.write_text(base + "\n")
+    row.tips(row.commit("branch", base), row.base)
+    row.run(refusal=MAIN_PIN_UNREADABLE)
+
+
+def test_main_pin_missing_tip_is_not_fetched(tmp_path):
+    row = MainPinRow(tmp_path)
+    missing = row.commit("main", row.base)
+    row.tips(row.commit("branch", row.base), missing)
+    supplier = tmp_path / "supplier.git"
+    shutil.copytree(row.clone / ".git", supplier)
+    row.git("config", "uploadpack.allowAnySHA1InWant", "true", at=supplier)
+    row.git("config", "uploadpack.allowFilter", "true", at=supplier)
+    withheld = row.clone / ".git/objects" / missing[:2] / missing[2:]
+    withheld.rename(tmp_path / "withheld")
+    for name, value in (("core.repositoryFormatVersion", "1"), ("extensions.partialClone", "supplier"),
+                        ("remote.supplier.url", str(supplier)), ("remote.supplier.promisor", "true"),
+                        ("remote.supplier.partialCloneFilter", "tree:0")):
+        row.git("config", name, value)
+    row.run(refusal=MAIN_PIN_UNREADABLE)
+    # The supplier could have answered: the same read succeeds when git may fetch.
+    assert row.git("cat-file", "-t", missing) == "commit"
+
+
+def test_main_pin_criss_cross(tmp_path):
+    row = MainPinRow(tmp_path)
+    a, b = row.commit("a", row.base), row.commit("b", row.base)
+    row.tips(row.commit("ab", a, b), row.commit("ba", b, a))
+    row.run(refusal=MAIN_PIN_UNREADABLE)
+
+
+@pytest.mark.parametrize("fault", ["walk", "query", "empty", "malformed", "extra", "moving"])
+def test_main_pin_git_query(tmp_path, fault):
+    row = MainPinRow(tmp_path)
+    main = row.update() if fault == "moving" else row.base
+    real = shlex.quote(shutil.which("git"))
+    query = "rev-list --parents" if fault == "walk" else "merge-base --all"
+    # Successful-looking partial output must not override a failed process.
+    response = {
+        "walk": f"echo {row.base}; exit 1",
+        "query": f"echo {row.base}; exit 1",
+        "empty": "exit 0",
+        "malformed": f"echo '{row.base} '; exit 0",
+        "extra": f"echo {row.base}; echo {row.base}; exit 0",
+        "moving": f'{real} -C "$2" update-ref {MAIN_PIN_ORIGIN} {row.base}',
+    }[fault]
+    row.stub(tmp_path / "probe" / "git", f'''#!/bin/sh
+case "$*" in
+  *" {query} "*) {response} ;;
+esac
+exec {real} "$@"
+''')
+    row.env["PATH"] = str(tmp_path / "probe") + os.pathsep + row.env["PATH"]
+    row.run(refusal=MAIN_PIN_REQUIRED if fault == "moving" else MAIN_PIN_UNREADABLE)
+    if fault == "moving":
+        assert row.git("rev-parse", MAIN_PIN_ORIGIN) != main
+
+
+def main_pin_hide_merge_in_cache(row: MainPinRow, merge: str) -> None:
+    """Change only the cached second parent of a non-tip merge (SHA-1 CDAT)."""
+    row.git("commit-graph", "write", "--reachable")
+    path = row.clone / ".git/objects/info/commit-graph"
+    graph = bytearray(path.read_bytes())
+    chunks = {bytes(graph[i:i + 4]): int.from_bytes(graph[i + 4:i + 12], "big")
+              for i in range(8, 8 + graph[6] * 12, 12)}
+    index = (graph.index(bytes.fromhex(merge), chunks[b"OIDL"]) - chunks[b"OIDL"]) // 20
+    second = chunks[b"CDAT"] + index * 36 + 24
+    graph[second:second + 4] = (0x70000000).to_bytes(4, "big")
+    path.chmod(0o644)
+    path.write_bytes(graph)
+
+
+@pytest.mark.parametrize("metadata", ["replace", "graft", "shallow", "cache", "forced-cache"])
+def test_main_pin_as_written(tmp_path, metadata):
+    row = MainPinRow(tmp_path)
+    main = row.update()
+    merge = row.git("rev-parse", "HEAD", at=row.wt)
+    # Even a cut at the merge leaves a separate path from HEAD to the base.
+    row.tips(row.commit("later", row.commit("other", row.base), merge), main)
+    if metadata == "replace":
+        row.git("replace", merge, row.commit("replacement", row.base))
+    elif metadata == "graft":
+        (row.clone / ".git/info").mkdir(exist_ok=True)
+        (row.clone / ".git/info/grafts").write_text(f"{merge} {row.base}\n")
+    elif metadata == "shallow":
+        (row.clone / ".git/shallow").write_text(merge + "\n")
+    else:
+        main_pin_hide_merge_in_cache(row, merge)
+        row.env["GIT_CONFIG_PARAMETERS"] = "'core.commitGraph=true'"
+        if metadata == "forced-cache":
+            row.env["GIT_TEST_COMMIT_GRAPH"] = "1"
+    row.run(refusal=MAIN_PIN_REQUIRED)
+
+
+@pytest.mark.parametrize("detached", [False, True], ids=["claude", "detached"])
+@pytest.mark.parametrize("kind", ["code", "evidence-only"])
+def test_main_pin_transport(tmp_path, detached, kind):
+    row = MainPinRow(tmp_path, detached=detached, renderer=True)
+    main = row.update()
+    row.run("--round-kind", kind, refusal=MAIN_PIN_REQUIRED)
+    row.git("update-ref", "-d", MAIN_PIN_ORIGIN)
+    done = row.run("--round-kind", kind, "--diff-main", main)
+    brief = tmp_path / "scr/handback/L5-r2/brief-r2.md"
+    assert "pins independently observed main " + main in brief.read_text()
+    if detached:
+        argv = Path(str(brief) + ".queue.argv").read_text().splitlines()
+        assert argv[argv.index("--diff-main") + 1] == main
+        assert argv[argv.index("--round-kind") + 1] == kind
+    else:
+        assert f"ROUND_KIND={kind} DIFF_MAIN={main}" in done.stdout
+
+
+@pytest.mark.parametrize("marker", [None, MAIN_PIN_MARKER, f'"{MAIN_PIN_MARKER}"', MAIN_PIN_MARKER + " "],
+                         ids=["explicit", "raw", "quoted", "space"])
+def test_main_pin_election(tmp_path, marker):
+    row = MainPinRow(tmp_path, renderer=True)
+    args = ("--round-kind", "evidence-only") if marker is None else ()
+    text = (marker or "row text") + "\n"
+    row.update()
+    row.run(*args, text=text, refusal=MAIN_PIN_REQUIRED)
+    row.tips(row.commit("branch", row.base), row.commit("main", row.base))
+    done = row.run(*args, text=text)
+    assert ("ROUND_KIND=evidence-only DIFF_MAIN=-" in done.stdout) == (marker in (None, MAIN_PIN_MARKER))
+
+
+def test_main_pin_receipts_before_render(tmp_path):
+    row = MainPinRow(tmp_path)
+    row.update()
+    row.run(*MAIN_PIN_RECEIPT_ARGS, refusal=MAIN_PIN_REQUIRED)
+
+
+@pytest.mark.parametrize("pin", ["A" * 40, "a" * 39, "a" * 40 + " ", ""])
+def test_main_pin_invalid_pin(tmp_path, pin):
+    row = MainPinRow(tmp_path)
+    row.run("--diff-main", pin, refusal="--diff-main must be" if pin else "--diff-main needs")
+
+
+def test_main_pin_repeated_pin(tmp_path):
+    row = MainPinRow(tmp_path)
+    row.run("--diff-main", row.base, "--diff-main", row.base, refusal="repeated --diff-main")
+
+
+@pytest.mark.parametrize("number,fix", [("1", True), ("2", False), ("legacy", True)])
+def test_main_pin_applicability(tmp_path, number, fix):
+    row = MainPinRow(tmp_path)
+    row.update()
+    # The design gate rejects nonnumeric rounds before base admission.
+    row.run(number=number, fix=fix, refusal="design_tier_input_unreadable" if number == "legacy" else None)

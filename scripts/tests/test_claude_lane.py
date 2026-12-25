@@ -186,6 +186,16 @@ class Lane:
         )
 
 
+# The lane scratch folders a build lane may not write, in rendered order.
+BUILD_DENIED = ("dispatch", "results", "lane-settings", "locks")
+
+
+def _build_deny_rules(lane: Lane) -> list[str]:
+    """What follows the protected paths in a build lane's deny rules."""
+    return [*["Edit(/%s/**)" % (lane.scratch / name) for name in BUILD_DENIED],
+            "Agent", "Bash(git push:*)", "Bash(gh:*)"]
+
+
 def _settings_block(stdout: str) -> dict:
     marker = "DRY-RUN settings\n"
     assert marker in stdout, stdout
@@ -225,7 +235,6 @@ def test_writable_roots_are_exactly_the_worktree_git_dir_and_handback(tmp_path: 
     assert result.returncode == 0, result.stderr
     settings = _settings_block(result.stdout)
     roots = {str(lane.wt), str(lane.git_common), str(lane.handback)}
-    dispatch = str(lane.handback.parent.parent / "dispatch")
     assert settings["sandbox"] == {
         "enabled": True,
         "failIfUnavailable": True,
@@ -234,7 +243,7 @@ def test_writable_roots_are_exactly_the_worktree_git_dir_and_handback(tmp_path: 
         "filesystem": {
             "denyRead": ["~/"],
             "allowRead": [str(lane.wt), str(lane.git_common), str(lane.handback), *GIT_CONFIG_READS],
-            "denyWrite": [dispatch],
+            "denyWrite": [str(lane.scratch / name) for name in BUILD_DENIED],
         },
         "network": {
             "allowedDomains": [],
@@ -252,7 +261,7 @@ def test_writable_roots_are_exactly_the_worktree_git_dir_and_handback(tmp_path: 
     assert perms["deny"] == [
         "Edit(~" + "/.claude/**)", "Edit(~" + "/.omp/**)",
         *["Edit(/%s/**)" % (lane.config / name) for name in ("harness-core", "claude-toolkit")],
-        "Edit(/%s/**)" % dispatch, "Bash(git push:*)", "Bash(gh:*)"
+        *_build_deny_rules(lane),
     ]
     assert set(perms) == {"defaultMode", "blockReadsOutsideWorkingDirectories", "additionalDirectories", "allow", "deny"}
     written = {line.split("=", 1)[1] for line in result.stdout.splitlines() if line.startswith("CLAUDE_LANE_WRITABLE_ROOT=")}
@@ -260,17 +269,32 @@ def test_writable_roots_are_exactly_the_worktree_git_dir_and_handback(tmp_path: 
 
 
 def test_a_build_lane_cannot_write_the_dispatch_records(tmp_path: Path) -> None:
-    # <lane-scratch>/dispatch holds each row's gate base; the per-user temp dir
-    # Claude Code always allows can contain the scratch, so it is write-denied.
+    # <lane-scratch>/dispatch holds each row's gate base, and the other folders
+    # hold every lane's results, settings and locks; the per-user temp dir Claude
+    # Code always allows can contain the scratch, so all four are write-denied.
     lane = Lane(tmp_path)
     result = lane.run(["--dry-run", *lane.args()])
     assert result.returncode == 0, result.stderr
     settings = _settings_block(result.stdout)
-    dispatch = str(lane.handback.parent.parent / "dispatch")
-    assert settings["sandbox"]["filesystem"]["denyWrite"] == [dispatch]
-    assert "Edit(/%s/**)" % dispatch in settings["permissions"]["deny"]
+    denied = [str(lane.scratch / name) for name in BUILD_DENIED]
+    assert settings["sandbox"]["filesystem"]["denyWrite"] == denied
     written = {line.split("=", 1)[1] for line in result.stdout.splitlines() if line.startswith("CLAUDE_LANE_WRITABLE_ROOT=")}
-    assert not any(dispatch == root or dispatch.startswith(root + "/") for root in written)
+    for folder in denied:
+        assert "Edit(/%s/**)" % folder in settings["permissions"]["deny"]
+        assert not any(folder == root or folder.startswith(root + "/") for root in written)
+
+
+def test_a_build_lane_cannot_start_agents_and_a_review_lane_is_unchanged(tmp_path: Path) -> None:
+    lane = Lane(tmp_path)
+    build = lane.run(["--dry-run", *lane.args()])
+    review = lane.run(["--dry-run", *_review_args(lane)])
+    assert (build.returncode, review.returncode) == (0, 0), build.stderr + review.stderr
+    assert "Agent" in _settings_block(build.stdout)["permissions"]["deny"]
+    assert _settings_block(review.stdout)["permissions"]["deny"] == [
+        "Edit(~" + "/.claude/**)", "Edit(~" + "/.omp/**)",
+        *["Edit(/%s/**)" % (lane.config / name) for name in ("harness-core", "claude-toolkit")],
+        "Edit(/%s/**)" % (lane.scratch / "dispatch"), "Bash(git push:*)", "Bash(gh:*)", "Edit", "Write", "NotebookEdit",
+    ]
 
 
 def test_reads_outside_the_roots_are_denied(tmp_path: Path) -> None:
@@ -654,6 +678,72 @@ def test_refuses_unknown_flag(tmp_path: Path) -> None:
     _assert_refused(lane, lane.run(["--allow-write", "/", *lane.args()]), "claude_lane_usage")
 
 
+# --- the model check and the caller's lock descriptor ------------------------
+
+
+def test_check_model_judges_the_id_and_writes_nothing(tmp_path: Path) -> None:
+    lane = Lane(tmp_path)
+    before = sorted(str(path) for path in tmp_path.rglob("*"))
+    good = lane.run(["--check-model", MODEL])
+    assert (good.returncode, good.stdout, good.stderr) == (0, "", "")
+    for bad in ("sonnet", "", MODEL + "[1m]", MODEL + "\n"):
+        _assert_refused(lane, lane.run(["--check-model", bad]), "claude_lane_model_unpinned")
+    for args in (["--check-model"], ["--check-model", MODEL, "x"]):
+        _assert_refused(lane, lane.run(args), "claude_lane_usage")
+    assert sorted(str(path) for path in tmp_path.rglob("*")) == before
+
+
+def _run_with_fd(lane: Lane, args: list[str], fd: int) -> subprocess.CompletedProcess:
+    env = {**os.environ, "XDG_CONFIG_HOME": str(lane.config),
+           "PATH": "%s%s%s" % (lane.bin, os.pathsep, os.environ["PATH"])}
+    return subprocess.run([BASH, str(LAUNCHER), *args], cwd=lane.tmp, env=env, text=True, capture_output=True,
+                          timeout=60, pass_fds=(fd,))
+
+
+@pytest.mark.parametrize("given", [True, False])
+def test_lock_fd_reaches_claude_only_when_it_is_given(tmp_path: Path, given: bool) -> None:
+    lane = Lane(tmp_path)
+    lane._write_stub(["#!%s" % sys.executable, "import os, sys", "try:",
+                      "    state = '%d:%d' % (os.fstat(int(os.environ['LANE_TEST_FD'])).st_dev,"
+                      " os.fstat(int(os.environ['LANE_TEST_FD'])).st_ino)", "except OSError:",
+                      "    state = 'closed'", "open(%r, 'w').write(state)" % str(lane.record)])
+    with open(tmp_path / "lock", "w") as lock:
+        os.environ["LANE_TEST_FD"] = str(lock.fileno())
+        try:
+            result = _run_with_fd(lane, [*(["--lock-fd", str(lock.fileno())] if given else []), *lane.args()],
+                                  lock.fileno())
+        finally:
+            del os.environ["LANE_TEST_FD"]
+        assert result.returncode == 0, result.stderr
+        held = os.fstat(lock.fileno())
+    assert lane.record.read_text() == ("%d:%d" % (held.st_dev, held.st_ino) if given else "closed")
+
+
+@pytest.mark.parametrize("dry", [False, True])
+@pytest.mark.parametrize("kind", ["word", "closed", "standard", "huge", "pipe", "directory"])
+def test_refuses_a_lock_fd_that_is_no_open_regular_file(tmp_path: Path, kind: str, dry: bool) -> None:
+    lane = Lane(tmp_path)
+    read, write = os.pipe()
+    folder = os.open(tmp_path, os.O_RDONLY)
+    try:
+        fd = folder if kind == "directory" else read
+        value = {"word": "eight", "closed": "199", "standard": "1", "huge": "9" * 30}.get(kind, str(fd))
+        result = _run_with_fd(lane, [*(["--dry-run"] if dry else []), "--lock-fd", value, *lane.args()], fd)
+    finally:
+        for opened in (read, write, folder):
+            os.close(opened)
+    _assert_refused(lane, result, "claude_lane_lock_fd_invalid")
+    assert not lane.settings.exists()
+
+
+def test_refuses_a_lock_fd_with_no_value_or_given_twice(tmp_path: Path) -> None:
+    lane = Lane(tmp_path)
+    _assert_refused(lane, lane.run([*lane.args(), "--lock-fd"]), "claude_lane_usage")
+    with open(tmp_path / "lock", "w") as lock:
+        twice = ["--lock-fd", str(lock.fileno())] * 2
+        _assert_refused(lane, _run_with_fd(lane, [*twice, *lane.args()], lock.fileno()), "claude_lane_usage")
+
+
 # --- the row's gate base record (build) and the read-only review lane --------
 
 
@@ -779,7 +869,6 @@ def test_a_build_lanes_settings_are_unchanged(tmp_path: Path) -> None:
     result = lane.run(["--dry-run", "--kind", "build", *lane.args()])
     assert result.returncode == 0, result.stderr
     roots = [str(lane.wt), str(lane.git_common), str(lane.handback)]
-    dispatch = str(lane.handback.parent.parent / "dispatch")
     expected = {
         "sandbox": {
             "enabled": True,
@@ -789,7 +878,7 @@ def test_a_build_lanes_settings_are_unchanged(tmp_path: Path) -> None:
             "filesystem": {
                 "denyRead": ["~/"],
                 "allowRead": [*roots, *GIT_CONFIG_READS],
-                "denyWrite": [dispatch],
+                "denyWrite": [str(lane.scratch / name) for name in BUILD_DENIED],
             },
             "network": {
                 "allowedDomains": [],
@@ -804,7 +893,7 @@ def test_a_build_lanes_settings_are_unchanged(tmp_path: Path) -> None:
             "allow": ["Edit(/%s/**)" % root for root in roots],
             "deny": ["Edit(~" + "/.claude/**)", "Edit(~" + "/.omp/**)",
                      *["Edit(/%s/**)" % (lane.config / name) for name in ("harness-core", "claude-toolkit")],
-                     "Edit(/%s/**)" % dispatch, "Bash(git push:*)", "Bash(gh:*)"],
+                     *_build_deny_rules(lane)],
         },
     }
     assert result.stdout.split("DRY-RUN settings\n", 1)[1] == json.dumps(expected, indent=2) + "\n"
@@ -920,7 +1009,7 @@ def test_protected_order_and_explicit_empty(tmp_path, previous):
             "Edit(~" + "/.claude/**)",
             *["Edit(%s/**)" % (p if p.startswith("~/") else "/" + p) for p in paths],
             *["Edit(/%s/**)" % (lane.config / name) for name in ("harness-core", "claude-toolkit")],
-            "Edit(/%s/**)" % (lane.scratch / "dispatch"), "Bash(git push:*)", "Bash(gh:*)",
+            *_build_deny_rules(lane),
         ]
 
 
@@ -961,7 +1050,7 @@ def test_protected_engine_union(tmp_path, monkeypatch):
     assert _settings_block(result.stdout)["permissions"]["deny"] == [
         "Edit(~" + "/.claude/**)", "Edit(//machine/**)", "Edit(//engine/state/**)", "Edit(//engine/sessions/**)",
         *["Edit(/%s/**)" % (lane.config / name) for name in ("harness-core", "claude-toolkit")],
-        "Edit(/%s/**)" % (lane.scratch / "dispatch"), "Bash(git push:*)", "Bash(gh:*)",
+        *_build_deny_rules(lane),
     ]
 
 

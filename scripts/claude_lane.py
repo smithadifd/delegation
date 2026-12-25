@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Launch one sandboxed Claude Code lane from its arguments alone.
 
-usage: claude-lane.sh [--dry-run] [--kind build|review] <worktree> <handback-dir> <brief> <model> <result>
+usage: claude-lane.sh [--dry-run] [--kind build|review] [--lock-fd N] <worktree> <handback-dir> <brief> <model> <result>
+       claude-lane.sh --check-model <model>
   The brief must live inside <handback-dir> and the result must be a new file in
   <lane-scratch>/results/. The lane cannot read outside its three roots, so copy any
   read-only material it needs into <handback-dir> or quote it in the brief.
@@ -16,6 +17,11 @@ worktree, its git common dir and the hand-back dir. A review lane's only
 writable root is the hand-back dir: the worktree and the git common dir are
 write-denied and the file-writing tools are denied, so a reviewer can never
 move a ref or the HEAD a row's gate base is read from.
+
+A build lane may not start sub-agents: its settings deny the Agent tool, as the
+builder agent type does for a builder started with that tool. It is also
+write-denied the lane scratch's dispatch, results, lane-settings and locks
+folders, which hold other lanes' records and results.
 
 A build lane needs its row's gate base, <lane-scratch>/dispatch/<ID>.base (one
 line: a full 40-hex commit id, then a newline), which scripts/roll-dispatch.sh
@@ -53,7 +59,8 @@ What the rendered sandbox enforces on shell commands and their children:
   writes   the three roots for a build lane, the hand-back dir alone for a review
            lane, plus the per-user temp dir Claude Code always allows;
            <lane-scratch>/dispatch, which holds each row's gate base, is denied
-           even when the scratch sits under that temp dir
+           even when the scratch sits under that temp dir, and for a build lane
+           so are its results, lane-settings and locks folders
   reads    the home directory is denied except the three roots, the global git
            config (the home folder's .gitconfig, and config, ignore and attributes
            in its .config/git folder) and the files that config includes (see
@@ -114,6 +121,16 @@ point writes no done file.
 --dry-run prints the rendered settings, the writable roots, the git identity
 environment and the exact claude argv, and writes nothing.
 
+--check-model <model> only judges the id: it prints nothing and exits 0 for a
+full model id, refuses claude_lane_model_unpinned for anything else, and
+writes nothing.
+
+--lock-fd N passes the caller's open descriptor N (3 or more, a regular file) on
+to claude, so a lock the caller took on it lasts while the launcher or claude
+lives, even when the launcher is killed. Without it claude inherits only the
+three standard descriptors. scripts/roll-dispatch.sh --claude-lane holds the
+worktree's lock this way.
+
 Exit codes:
   0     the lane exited 0
   2     usage or a named refusal (printed on stderr); nothing was launched
@@ -123,6 +140,8 @@ Exit codes:
 Refusals:
   claude_lane_usage                     wrong argument count or an unknown flag
   claude_lane_model_unpinned            empty model, an alias, or not a full id
+  claude_lane_lock_fd_invalid           --lock-fd names no open regular file, or a
+                                        standard descriptor
   claude_lane_worktree_relative         worktree is not an absolute path
   claude_lane_worktree_missing          worktree is not an existing directory
   claude_lane_worktree_not_linked       not the toplevel of a linked worktree
@@ -340,7 +359,11 @@ def render_settings(worktree: str, git_common: str, handback: str, kind: str, in
     roots = (worktree, git_common, handback)
     # <lane-scratch>/dispatch holds each row's gate base (scripts/roll-dispatch.sh);
     # the per-user temp dir is always writable and a scratch can sit under it.
-    dispatch = os.path.join(os.path.dirname(os.path.dirname(handback)), "dispatch")
+    scratch = os.path.dirname(os.path.dirname(handback))
+    dispatch = os.path.join(scratch, "dispatch")
+    # A build lane is denied these too: with the scratch under the temp dir it
+    # could otherwise plant another lane's result, settings or lock.
+    others = [os.path.join(scratch, name) for name in ("results", "lane-settings", "locks")]
     protected = protected_edit_paths()
     settings = {
         "sandbox": {
@@ -379,6 +402,12 @@ def render_settings(worktree: str, git_common: str, handback: str, kind: str, in
         settings["sandbox"]["filesystem"]["denyWrite"] = [dispatch, worktree, git_common]
         settings["permissions"]["allow"] = ["Edit(/%s/**)" % handback]
         settings["permissions"]["deny"] += ["Edit", "Write", "NotebookEdit"]
+    else:
+        # A builder never starts sub-agents, so the Agent tool is denied by name.
+        settings["sandbox"]["filesystem"]["denyWrite"] += others
+        deny = settings["permissions"]["deny"]
+        after_dispatch = deny.index("Edit(/%s/**)" % dispatch) + 1
+        deny[after_dispatch:after_dispatch] = [*("Edit(/%s/**)" % folder for folder in others), "Agent"]
     return json.dumps(settings, indent=2) + "\n"
 
 
@@ -439,9 +468,26 @@ def claude_argv(model: str, settings_path: str, brief: str) -> list[str]:
     ]
 
 
-def _parse(argv: list[str]) -> tuple[bool, str, list[str]]:
+def _lock_fd(value: str) -> int:
+    """The caller's lock descriptor, only while it is an open regular file.
+
+    A standard descriptor is refused: claude's own stdin, stdout and stderr
+    replace those, so a lock on one would never reach it.
+    """
+    try:
+        if not re.fullmatch(r"[0-9]+", value) or int(value) < 3:
+            raise ValueError("not a descriptor number of 3 or more")
+        if not stat.S_ISREG(os.fstat(int(value)).st_mode):
+            raise ValueError("not a regular file")
+    except (OSError, OverflowError, ValueError) as exc:
+        raise Refused("claude_lane_lock_fd_invalid", "%r: %s" % (value, exc)) from None
+    return int(value)
+
+
+def _parse(argv: list[str]) -> tuple[bool, str, int | None, list[str]]:
     dry_run = False
     kind = "build"
+    lock_fd: int | None = None
     pos: list[str] = []
     i = 0
     while i < len(argv):
@@ -454,6 +500,11 @@ def _parse(argv: list[str]) -> tuple[bool, str, list[str]]:
                 raise Refused("claude_lane_usage")
             kind = argv[i + 1]
             i += 2
+        elif arg == "--lock-fd":
+            if i + 1 >= len(argv) or lock_fd is not None:
+                raise Refused("claude_lane_usage")
+            lock_fd = _lock_fd(argv[i + 1])
+            i += 2
         elif arg == "--":
             pos.extend(argv[i + 1 :])
             break
@@ -464,15 +515,19 @@ def _parse(argv: list[str]) -> tuple[bool, str, list[str]]:
             i += 1
     if len(pos) != 5:
         raise Refused("claude_lane_usage")
-    return dry_run, kind, pos
+    return dry_run, kind, lock_fd, pos
+
+
+def _check_model(model: str) -> None:
+    if not MODEL_RE.match(model):
+        raise Refused("claude_lane_model_unpinned")
 
 
 def plan(argv: list[str]) -> dict:
     """Validate the arguments and compute everything the launch needs."""
-    dry_run, kind, (worktree, handback, brief, model, result) = _parse(argv)
+    dry_run, kind, lock_fd, (worktree, handback, brief, model, result) = _parse(argv)
 
-    if not MODEL_RE.match(model):
-        raise Refused("claude_lane_model_unpinned")
+    _check_model(model)
 
     if not os.path.isabs(worktree):
         raise Refused("claude_lane_worktree_relative")
@@ -577,6 +632,7 @@ def plan(argv: list[str]) -> dict:
     return {
         "dry_run": dry_run,
         "kind": kind,
+        "lock_fd": lock_fd,
         "worktree": worktree,
         "git_common": git_common,
         "handback": handback,
@@ -639,6 +695,11 @@ def _print_receipt(p: dict) -> None:
 
 
 def run(argv: list[str]) -> int:
+    if argv and argv[0] == "--check-model":
+        if len(argv) != 2:
+            raise Refused("claude_lane_usage")
+        _check_model(argv[1])
+        return 0
     p = plan(argv)
     if p["dry_run"]:
         _print_receipt(p)
@@ -704,6 +765,7 @@ def run(argv: list[str]) -> int:
                 stdin=subprocess.DEVNULL,
                 stdout=out,
                 stderr=err,
+                pass_fds=() if p["lock_fd"] is None else (p["lock_fd"],),
             )
             rc = proc.wait()
     except SystemExit as exc:

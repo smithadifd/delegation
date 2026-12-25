@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
@@ -17,6 +18,7 @@ import stat
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -1689,3 +1691,578 @@ def test_main_pin_applicability(tmp_path, number, fix):
     row.update()
     # The design gate rejects nonnumeric rounds before base admission.
     row.run(number=number, fix=fix, refusal="design_tier_input_unreadable" if number == "legacy" else None)
+
+
+# --- the sandboxed Claude lane launch ---------------------------------------------
+#
+# roll-dispatch.sh --claude-lane starts the builder itself. Every test runs a copy
+# of the scripts with no seats file but the two a dispatch needs, on a throwaway
+# clone, with the real renderer and launcher unless it says otherwise. `gh`,
+# `claude`, the ledger helper and the managed hook check are stubs.
+
+LANE_MODEL = "claude-sonnet-5-5"
+# Every dispatch claims through the first; design_block.py asks for the second
+# while the folder of the first exists.
+LANE_KEPT_SEATS_FILES = ("skills/launch-seat/launch_rows.py", "skills/orchestrate/design-triggers.d/seats.json")
+LANE_TREE_FOLDERS = ("scripts", "skills/_lib", "skills/orchestrate", "skills/launch-seat")
+
+LANE_STUB_CLAUDE = """#!/bin/bash
+{ printf 'cwd=%s\\n' "$PWD"; printf 'arg=%s\\n' "$@"; } >> "$LANE_LOGS/claude"
+echo "$$" > "$LANE_LOGS/claude.pid"
+[ -z "${LANE_CLAUDE_SLEEPS:-}" ] || exec sleep 120
+echo '{"result":"ok"}'
+exit "${LANE_CLAUDE_EXIT:-0}"
+"""
+
+LANE_STUB_ROW_ITEM = """#!/bin/bash
+echo "$*" >> "$LANE_LOGS/ledger"
+printf 'row-item %s %s: written=1 revision=1\\nfooter\\n' "$1" "$2"
+"""
+
+# LANE_AT_CHECK is a shell command run inside the hook check.
+LANE_STUB_CHECK = """import json, os, subprocess, sys
+with open(os.environ["LANE_LOGS"] + "/check", "a") as log:
+    log.write(json.dumps(sys.argv[1:]) + "\\n")
+print("hook check ran")
+if os.environ.get("LANE_AT_CHECK"):
+    subprocess.run(["/bin/sh", "-c", os.environ["LANE_AT_CHECK"]], check=True)
+sys.exit(int(os.environ.get("LANE_CHECK_EXIT", "0")))
+"""
+
+# Runs the real renderer after an optional shell command, and records the call.
+LANE_RENDERER_WRAPPER = """import os, subprocess, sys
+with open(os.environ["LANE_LOGS"] + "/renderer", "a") as log:
+    log.write("called\\n")
+if os.environ.get("LANE_AT_RENDER"):
+    subprocess.run(["/bin/sh", "-c", os.environ["LANE_AT_RENDER"]], check=True)
+real = os.path.join(os.path.dirname(os.path.abspath(__file__)), "real-renderer.py")
+os.execv(sys.executable, [sys.executable, real, *sys.argv[1:]])
+"""
+
+# Writes a round 1 design record and reports it as design_tier.py does.
+LANE_STUB_GATE = """import os, sys
+scratch = sys.argv[sys.argv.index("--scratch") + 1]
+fd = os.open(os.path.join(scratch, "dispatch", "L5.design"), os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+print("design record L5: created %d:%d" % (os.fstat(fd).st_dev, os.fstat(fd).st_ino))
+"""
+
+
+def lane_tree(dest: Path) -> None:
+    parts = json.loads((ROOT / "layers.json").read_text())["parts"]
+
+    def part(name: str) -> str | None:
+        while name and name not in parts:
+            name = name.rpartition("/")[0]
+        return parts.get(name)
+
+    for top in LANE_TREE_FOLDERS:
+        for folder, subfolders, names in os.walk(ROOT / top):
+            subfolders[:] = [name for name in subfolders if name not in ("tests", "dev", "ci", "__pycache__")]
+            for name in names:
+                path = (Path(folder) / name).relative_to(ROOT)
+                if part(path.as_posix()) == "seats" and path.as_posix() not in LANE_KEPT_SEATS_FILES:
+                    continue
+                (dest / path.parent).mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / path, dest / path, follow_symlinks=False)
+    shutil.copy2(ROOT / "guard-paths.json", dest / "guard-paths.json")
+
+
+class LaneRig:
+    """One row, L5, dispatched with --claude-lane from a tree without seats."""
+
+    def __init__(self, root: Path):
+        self.root = root = root.resolve()
+        self.tree = root / "toolkit"
+        lane_tree(self.tree)
+        self.logs = root / "logs"
+        self.logs.mkdir()
+        self.stub("toolkit/scripts/row-item.sh", LANE_STUB_ROW_ITEM)
+        self.stub("toolkit/skills/orchestrate/managed_hook_prereq.py", LANE_STUB_CHECK)
+        self.stub("bin/claude", LANE_STUB_CLAUDE)
+        self.stub("bin/gh", "#!/bin/sh\necho PRIVATE\n")
+        self.protected = self.stub("xdg/harness-core/lane-protected-paths.json",
+                                   '{"schema": "lane-protected-paths/v1", "deny_edit": []}')
+        self.rows = self.stub("rows.txt", "Collision group: scripts/a.py\n")
+        self.env = dict(main_pin_env(root), LANE_LOGS=str(self.logs))
+        (root / "home").mkdir()
+        self.clone = make_clone(root)
+        self.git("config", "user.name", "t")
+        self.git("config", "user.email", "t@example.invalid")
+        self.scratch = root / "scr"
+        self.dispatch = self.scratch / "dispatch"
+        self.wt = root / "wt" / "L5"
+        self.extra: tuple[str, ...] = ()
+
+    def stub(self, name: str, text: str) -> Path:
+        MainPinRow.stub(self.root / name, text)
+        return self.root / name
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(["git", "-C", str(self.clone), *args], check=True, env=main_pin_env(self.root),
+                              capture_output=True, text=True).stdout.strip()
+
+    def wrap_renderer(self) -> None:
+        scripts = self.tree / "scripts"
+        (scripts / "mk-builder-brief.py").rename(scripts / "real-renderer.py")
+        self.stub("toolkit/scripts/mk-builder-brief.py", LANE_RENDERER_WRAPPER)
+
+    def argv(self, number: str, mode: tuple[str, ...] = ("--claude-lane", LANE_MODEL)) -> list[str]:
+        fix = ("--fix",) if number not in ("1", "01") else ()
+        return ["bash", str(self.tree / "scripts/roll-dispatch.sh"), "--scratch", str(self.scratch), "--row", "L5",
+                "--round", number, "--repo-path", str(self.clone), "--branch", "roll/l5", "--wt", str(self.wt),
+                "--row-lines", str(self.rows), "--seat", "tester", *fix, *self.extra, *mode]
+
+    def run(self, number: str = "1", *, mode: tuple[str, ...] = ("--claude-lane", LANE_MODEL),
+            **env: str) -> subprocess.CompletedProcess:
+        return subprocess.run(self.argv(number, mode), capture_output=True, text=True,
+                              env={**self.env, **env}, check=False, timeout=60)
+
+    def brief(self, number: str = "1") -> Path:
+        return self.scratch / ("handback/L5-r%s/brief-r%s.md" % (number, number))
+
+    def result(self, number: str = "1") -> Path:
+        return self.scratch / ("results/L5-build-r%s.json" % number)
+
+    def lock(self) -> Path:
+        tag = hashlib.sha256(os.fsencode(self.wt)).hexdigest()[:24]
+        return self.scratch / "locks" / ("worktree-%s.lock" % tag)
+
+    def lock_is_free(self) -> bool:
+        with open(self.lock(), "a") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+        return True
+
+    def log(self, name: str) -> list[str]:
+        path = self.logs / name
+        return path.read_text().splitlines() if path.exists() else []
+
+    def launches(self) -> int:
+        return sum(line.startswith("cwd=") for line in self.log("claude"))
+
+    def assert_launched(self, done: subprocess.CompletedProcess, launches: int = 1) -> None:
+        assert done.returncode == 0, done.stderr
+        assert self.launches() == launches
+        assert "LANE_WAIT_COMMAND=" in done.stdout and "AGENT_BRIEF=" not in done.stdout
+
+    def assert_refused(self, done: subprocess.CompletedProcess, *reasons: str, launches: int = 0) -> None:
+        for reason in reasons:
+            assert reason in done.stderr, "expected %s, got: %s" % (reason, done.stderr)
+        assert done.returncode == 2, (done.returncode, done.stderr)
+        assert self.launches() == launches, "the builder was started"
+        assert done.stdout == "", done.stdout
+        assert not list(self.dispatch.glob(".L5-*")), "a private brief folder was left"
+
+    def assert_nothing_made(self) -> None:
+        assert self.log("ledger") == [], "the row was claimed"
+        assert not self.dispatch.exists() and not self.wt.exists()
+        assert self.git("branch", "--list", "roll/l5") == ""
+
+
+@pytest.fixture
+def lane_rig(tmp_path: Path) -> LaneRig:
+    return LaneRig(tmp_path)
+
+
+def lane_replace(path: Path) -> str:
+    """A shell command that puts another file at `path` and keeps the first one's inode in use."""
+    return "mv '%s' '%s.first'; echo other > '%s'" % (path, path, path)
+
+
+def test_lane_starts_the_builder_with_no_seats(lane_rig):
+    left = [path for path in LANE_KEPT_SEATS_FILES if (lane_rig.tree / path).is_file()]
+    assert left == list(LANE_KEPT_SEATS_FILES)
+    assert not (lane_rig.tree / "scripts/launch-seat.sh").exists()
+    done = lane_rig.run()
+    lane_rig.assert_launched(done)
+    assert "DISPATCH L5 r1 wt=%s brief=%s" % (lane_rig.wt, lane_rig.brief()) in done.stdout.splitlines()
+    args = [line[4:] for line in lane_rig.log("claude") if line.startswith("arg=")]
+    assert lane_rig.log("claude")[0] == "cwd=%s" % lane_rig.wt
+    assert args[args.index("--model") + 1] == LANE_MODEL
+    assert str(lane_rig.brief()) in args[-1]
+    assert "## Builder envelope" in lane_rig.brief().read_text()
+    assert json.loads(lane_rig.result().read_text()) == {"result": "ok"}
+    assert (lane_rig.scratch / "results/L5-build-r1.done").read_text() == "0\n"
+    assert not list(lane_rig.dispatch.glob(".L5-*"))
+    assert lane_rig.lock_is_free()
+
+
+def test_lane_hook_check_refusal_starts_nothing(lane_rig):
+    lane_rig.stub("toolkit/skills/orchestrate/design_tier.py", LANE_STUB_GATE)
+    done = lane_rig.run(LANE_CHECK_EXIT="2")
+    lane_rig.assert_refused(done, "roll_dispatch_claude_lane_prereq_refused: L5", "hook check ran")
+    assert [json.loads(line) for line in lane_rig.log("check")] == [
+        ["--harness", "claude", "--project-dir", str(lane_rig.wt)]]
+    assert not lane_rig.result().exists()
+    assert not lane_rig.brief().exists() and not lane_rig.wt.exists()
+    assert not (lane_rig.dispatch / "L5.design").exists()
+    assert (lane_rig.dispatch / "L5.base").is_file()
+    assert lane_rig.lock_is_free()
+
+
+# --- a dispatch that did not finish ---
+
+
+def test_lane_row_lock_lost_before_the_launch(lane_rig):
+    lock = lane_rig.dispatch / "L5.lock"
+    done = lane_rig.run(LANE_AT_CHECK=lane_replace(lock))
+    lane_rig.assert_refused(done, "roll_dispatch_lock_lost: L5 %s" % lock)
+    assert lane_rig.brief().is_file() and lane_rig.wt.is_dir()
+
+
+def test_lane_row_lock_lost_during_a_refusal_removes_nothing(lane_rig):
+    lock = lane_rig.dispatch / "L5.lock"
+    done = lane_rig.run(LANE_AT_CHECK=lane_replace(lock), LANE_CHECK_EXIT="2")
+    lane_rig.assert_refused(done, "roll_dispatch_claude_lane_prereq_refused: L5",
+                            "roll_dispatch_lock_lost: L5 %s" % lock)
+    assert lane_rig.brief().is_file() and lane_rig.wt.is_dir()
+
+
+def test_lane_round_kind_conflict(lane_rig):
+    lane_rig.assert_launched(lane_rig.run())
+    lane_rig.stub("toolkit/scripts/mk-builder-brief.py", CONFIG_LOCK_STUB_BRIEF)
+    lane_rig.extra = ("--round-kind", "evidence-only")
+    lane_rig.assert_refused(lane_rig.run("2"), "roll_dispatch_round_kind_conflict", launches=1)
+    assert not lane_rig.brief("2").exists()
+
+
+def test_lane_brief_kind_changed_by_the_report(lane_rig):
+    ending = "    sys.exit(main())\n"
+    text = HELPER.read_text()
+    assert text.count(ending) == 1
+    lane_rig.stub("toolkit/scripts/hardening_debt.py", text.replace(ending, (
+        '    open(sys.argv[sys.argv.index("--out") + 1], "w").write("- X-H1\\n%s\\n")\n' % MAIN_PIN_MARKER)))
+    lane_rig.assert_refused(lane_rig.run(), "round_kind_invalid: round_kind_conflict")
+    assert not lane_rig.brief().exists()
+
+
+def test_lane_head_record_refused(lane_rig):
+    lane_rig.assert_launched(lane_rig.run())
+    (lane_rig.dispatch / "L5-r2.head.lock").mkdir()
+    lane_rig.assert_refused(lane_rig.run("2"), "roll_dispatch_round_head_unwritable: ", launches=1)
+    assert not lane_rig.brief("2").exists() and lane_rig.wt.is_dir()
+
+
+# --- a call made again ---
+
+
+@pytest.mark.parametrize("kind", ["file", "dangling"])
+def test_lane_result_there_refuses_before_the_claim(lane_rig, kind):
+    lane_rig.result().parent.mkdir(parents=True)
+    if kind == "file":
+        lane_rig.result().write_text("{}")
+    else:
+        lane_rig.result().symlink_to(lane_rig.root / "absent")
+    lane_rig.assert_refused(lane_rig.run(), "roll_dispatch_lane_result_exists: %s" % lane_rig.result())
+    lane_rig.assert_nothing_made()
+
+
+def lane_receipts(rig: LaneRig) -> tuple[str, ...]:
+    """A store with one open finding, and the arguments that render it into a fix brief."""
+    import receipt_rig
+    # The reader refuses a store under a temp root, as pytest's own folder is.
+    receipt_rig.write_temp_roots(rig.tree / "scripts", [rig.root / receipt_rig.LANE_TMP])
+    rig.env["TMPDIR"] = str(receipt_rig.mkdir_private(rig.root / receipt_rig.LANE_TMP))
+    store = receipt_rig.Boundary.new_store(rig.root / "rv" / "receipts")
+    finding = {"file": "scripts/a.py", "line": 3, "description": "it breaks", "reach": "user", "breaks": "gate",
+               "evidence": "probed", "cell": "block", "cell_reason": None}
+    data = json.dumps({
+        "lane": "claude-empirical", "served_model": "claude-opus-5-5", "pr": 7, "pr_repo": "acme/app",
+        "reviewed_head": "a" * 40, "round": 1, "verdict": "changes_requested", "open_bugs": 1,
+        "severity_rubric": "v2", "findings": [finding], "cells": {"block": 1, "harden": 0, "nit": 0},
+        "hardened_carried": [], "resolved_carried": [], "result_path": "/dev/null"}).encode()
+    receipt = store / "pr-7-claude-empirical-r1" / "review-run.json"
+    receipt.parent.mkdir()
+    receipt.write_bytes(data)
+    (store / "review-run.index").write_text(receipt_rig.index_line(store, receipt, data))
+    return ("--from-receipts", str(store), "--pr", "7", "--receipts-round", "1")
+
+
+@pytest.mark.parametrize("number", ["1", "2"])
+@pytest.mark.parametrize("refusal", ["hook-check", "protected-paths"])
+def test_lane_refused_call_can_be_run_again(lane_rig, number, refusal):
+    findings = lane_rig.dispatch / "L5-r2.findings"
+    before = 0
+    if number == "2":
+        lane_rig.assert_launched(lane_rig.run())
+        before = 1
+        lane_rig.extra = lane_receipts(lane_rig)
+    if refusal == "hook-check":
+        done = lane_rig.run(number, LANE_CHECK_EXIT="2")
+        reason = "roll_dispatch_claude_lane_prereq_refused: L5"
+    else:
+        good = lane_rig.protected.read_text()
+        lane_rig.protected.write_text("{}")
+        done = lane_rig.run(number)
+        lane_rig.protected.write_text(good)
+        reason = "roll_dispatch_claude_lane_refused: L5"
+        assert "claude_lane_protected_paths_invalid" in done.stderr
+    lane_rig.assert_refused(done, reason, launches=before)
+    assert not lane_rig.brief(number).exists() and not findings.exists()
+    assert lane_rig.wt.exists() == (number == "2"), "only a worktree this call added is taken back"
+    lane_rig.assert_launched(lane_rig.run(number), before + 1)
+    assert findings.exists() == (number == "2")
+
+
+def test_lane_refused_evidence_round_leaves_no_head_record(lane_rig):
+    lane_rig.assert_launched(lane_rig.run())
+    lane_rig.extra = ("--round-kind", "evidence-only")
+    head, snapshot = lane_rig.dispatch / "L5-r2.head", lane_rig.dispatch / "L5-r2.snapshot.json"
+    done = lane_rig.run("2", LANE_CHECK_EXIT="2")
+    lane_rig.assert_refused(done, "roll_dispatch_claude_lane_prereq_refused: L5", launches=1)
+    assert not head.exists() and not snapshot.exists()
+    lane_rig.assert_launched(lane_rig.run("2"), 2)
+    assert head.read_text().splitlines()[1:] == [MAIN_PIN_MARKER]
+    now = lane_rig.brief("2").stat()
+    assert json.loads(snapshot.read_text())["brief-r2.md"] == [now.st_mtime_ns, now.st_size]
+
+
+@pytest.mark.parametrize("name", ["L5-r2.head", "L5-r2.snapshot.json"])
+def test_lane_recorded_round_is_not_dispatched_again(lane_rig, name):
+    lane_rig.assert_launched(lane_rig.run())
+    lane_rig.wrap_renderer()
+    (lane_rig.dispatch / name).write_text("x\n")
+    done = lane_rig.run("2")
+    lane_rig.assert_refused(done, "roll_dispatch_lane_round_recorded: %s" % (lane_rig.dispatch / name), launches=1)
+    assert lane_rig.log("renderer") == []
+
+
+@pytest.mark.parametrize("when", ["before", "during"])
+def test_lane_never_replaces_a_brief_it_did_not_make(lane_rig, when):
+    lane_rig.wrap_renderer()
+    brief = lane_rig.brief()
+    env = {}
+    if when == "before":
+        brief.parent.mkdir(parents=True)
+        brief.write_text("theirs\n")
+    else:
+        env["LANE_AT_RENDER"] = "echo theirs > '%s'" % brief
+    lane_rig.assert_refused(lane_rig.run(**env), "roll_dispatch_lane_brief_exists: %s" % brief)
+    assert brief.read_text() == "theirs\n"
+    assert lane_rig.log("renderer") == ([] if when == "before" else ["called"])
+
+
+def test_lane_brief_that_cannot_be_published(lane_rig):
+    lane_rig.wrap_renderer()
+    folder = lane_rig.brief().parent
+    # The hand-back folder goes away while the brief is rendered.
+    done = lane_rig.run(LANE_AT_RENDER="mv '%s' '%s.gone'" % (folder, folder))
+    lane_rig.assert_refused(done, "roll_dispatch_lane_brief_unpublished: %s" % lane_rig.brief())
+    assert not lane_rig.wt.exists()
+
+
+@pytest.mark.parametrize("which", ["brief", "findings"])
+def test_lane_rollback_leaves_another_file(lane_rig, which):
+    lane_rig.assert_launched(lane_rig.run())
+    lane_rig.extra = lane_receipts(lane_rig)
+    paths = {"brief": lane_rig.brief("2"), "findings": lane_rig.dispatch / "L5-r2.findings"}
+    done = lane_rig.run("2", LANE_AT_CHECK=lane_replace(paths[which]), LANE_CHECK_EXIT="2")
+    lane_rig.assert_refused(done, "roll_dispatch_claude_lane_prereq_refused: L5",
+                            "warning: roll-dispatch left a file in place", launches=1)
+    assert {name: path.exists() for name, path in paths.items()} == {name: name == which for name in paths}
+    assert paths[which].read_text() == "other\n"
+
+
+# --- arguments and status ---
+
+
+@pytest.mark.parametrize("mode,number,reason", [
+    (("--claude-lane",), "1", "--claude-lane needs a model id"),
+    (("--claude-lane", ""), "1", "--claude-lane needs a model id"),
+    (("--claude-lane", "--fix"), "1", "--claude-lane needs a model id"),
+    (("--claude-lane", LANE_MODEL, "--claude-lane", LANE_MODEL), "1", "repeated --claude-lane"),
+    (("--claude-lane", LANE_MODEL, "--claude"), "1", "--claude-lane excludes --claude and --detached"),
+    (("--claude-lane", LANE_MODEL, "--detached", "some-model", "high"), "1",
+     "--claude-lane excludes --claude and --detached"),
+    (("--claude-lane", LANE_MODEL, "--detached", "", "high"), "1", "--claude-lane excludes --claude and --detached"),
+    (("--claude-lane", "sonnet"), "1", "claude_lane_model_unpinned"),
+    (("--claude-lane", LANE_MODEL), "r2", "--claude-lane needs --round as a whole number"),
+    (("--claude-lane", LANE_MODEL), "02", "--claude-lane needs --round as a whole number"),
+], ids=["absent", "empty", "flag", "twice", "claude", "detached", "detached-empty", "alias", "r2", "02"])
+def test_lane_arguments_refuse_before_the_claim(lane_rig, mode, number, reason):
+    done = lane_rig.run(number, mode=mode)
+    assert "usage: " not in done.stderr, "the usage text names the refusals too"
+    lane_rig.assert_refused(done, reason)
+    lane_rig.assert_nothing_made()
+
+
+def test_lane_needs_claude_on_the_path(lane_rig):
+    only = lane_rig.root / "only"
+    only.mkdir()
+    for name, target in (("python3", sys.executable), ("git", shutil.which("git")), ("bash", shutil.which("bash"))):
+        (only / name).symlink_to(os.path.realpath(target))
+    (only / "gh").symlink_to(lane_rig.root / "bin/gh")
+    path = os.pathsep.join((str(only), "/usr/bin", "/bin"))
+    assert shutil.which("claude", path=path) is None
+    lane_rig.assert_refused(lane_rig.run(PATH=path), "roll_dispatch_claude_missing")
+    lane_rig.assert_nothing_made()
+
+
+def test_lane_exit_status_is_the_lanes_own(lane_rig):
+    done = lane_rig.run(LANE_CLAUDE_EXIT="7")
+    assert done.returncode == 7, done.stderr
+    assert lane_rig.launches() == 1
+
+
+def test_claude_mode_still_only_prints(lane_rig):
+    done = lane_rig.run(mode=("--claude",))
+    assert done.returncode == 0, done.stderr
+    assert "AGENT_BRIEF=%s " % lane_rig.brief() in done.stdout
+    assert lane_rig.launches() == 0 and lane_rig.log("check") == []
+    assert not (lane_rig.scratch / "locks").exists()
+
+
+# --- one builder in a worktree ---
+
+
+@pytest.fixture
+def lane_rig_outside_tmp():
+    # roll-queue.sh refuses a worktree under /tmp before it reaches the lock.
+    root = Path(tempfile.mkdtemp(prefix="lane-dispatch-", dir="/var/tmp"))
+    try:
+        yield LaneRig(root)
+    finally:
+        shutil.rmtree(root)
+
+
+def lane_queue(rig: LaneRig) -> subprocess.CompletedProcess:
+    """roll-queue.sh on the rig's worktree, from the same scratch folder."""
+    from test_lane_engine_identity import declare_scratch_engine
+    xdg = rig.root / "queue-xdg"
+    link = rig.scratch / "L5" / "worktree"
+    if not xdg.exists():
+        declare_scratch_engine(rig.root / "engine", xdg)
+        rig.stub("bin/codex", "#!/bin/sh\nexit 97\n")
+        link.parent.mkdir()
+        link.symlink_to(rig.wt)
+    return subprocess.run(
+        ["bash", str(rig.tree / "scripts/roll-queue.sh"), "--attended", "--scratch", str(rig.scratch), "L5", "2",
+         str(rig.brief())], capture_output=True, text=True, timeout=60, check=False,
+        env={**rig.env, "XDG_CONFIG_HOME": str(xdg), "ROLL_MODEL": "xai-oauth/grok-4.7"})
+
+
+def test_lane_keeps_the_worktree_while_claude_runs(lane_rig_outside_tmp):
+    rig = lane_rig_outside_tmp
+    pid_file = rig.logs / "claude.pid"
+    # bash, the launcher's shell and the launcher are one process, by exec.
+    launcher = subprocess.Popen(rig.argv("1"), stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, env={**rig.env, "LANE_CLAUDE_SLEEPS": "1"})
+    claude = None
+
+    def assert_busy() -> None:
+        done = rig.run("2")
+        rig.assert_refused(done, "roll_dispatch_worktree_locked: %s (lock %s; " % (rig.wt, rig.lock()), launches=1)
+        queued = lane_queue(rig)
+        assert queued.returncode == 2 and "roll_queue_worktree_locked: " in queued.stderr, queued.stderr
+        assert "holder: unrecorded" in queued.stderr
+
+    try:
+        config_lock_until("the lane", lambda: pid_file.exists() and pid_file.read_text().strip())
+        claude = int(pid_file.read_text())
+        assert claude != launcher.pid
+        assert_busy()
+        launcher.kill()
+        launcher.wait()
+        os.kill(claude, 0)
+        assert_busy()
+    finally:
+        launcher.kill()
+        launcher.wait()
+        if claude is not None:
+            os.kill(claude, signal.SIGKILL)
+    config_lock_until("the lock to be freed", rig.lock_is_free)
+    rig.assert_launched(rig.run("2"), 2)
+
+
+def lane_dead_pid() -> int:
+    process = subprocess.Popen(["true"])
+    process.wait()
+    return process.pid
+
+
+@pytest.mark.parametrize("live", ["waiter", "gate", "pgid", None, "malformed", "unreadable"])
+def test_lane_holder_record(lane_rig, live):
+    lane_rig.lock().parent.mkdir(parents=True)
+    holder = lane_rig.lock().with_suffix(".holder")
+    dead = lane_dead_pid()
+    pids = {"waiter": dead, "gate": dead, "pgid": dead}
+    if live in pids:
+        pids[live] = os.getpgrp() if live == "pgid" else os.getpid()
+    holder.write_text("roll-queue-holder/v1\nwaiter=%(waiter)d\ngate=%(gate)d\npgid=%(pgid)d\n" % pids
+                      + "row=L5\nround=1\nresult=/r\n" + ("extra\n" if live == "malformed" else ""))
+    if live == "unreadable":
+        holder.unlink()
+        holder.mkdir()
+    done = lane_rig.run()
+    if live is None:
+        lane_rig.assert_launched(done)
+        assert holder.is_file()
+    else:
+        lane_rig.assert_refused(done, "roll_dispatch_worktree_locked: %s " % lane_rig.wt)
+        assert not lane_rig.wt.exists() and lane_rig.lock_is_free()
+
+
+@pytest.mark.parametrize("kind", ["directory", "symlink", "fifo"])
+def test_lane_lock_path_that_is_not_a_file(lane_rig, kind):
+    lane_rig.lock().parent.mkdir(parents=True)
+    if kind == "directory":
+        lane_rig.lock().mkdir()
+    elif kind == "symlink":
+        lane_rig.lock().symlink_to(lane_rig.root / "elsewhere")
+    else:
+        os.mkfifo(lane_rig.lock())
+    lane_rig.assert_refused(lane_rig.run(), "roll_dispatch_worktree_lock_unavailable: %s" % lane_rig.lock())
+    assert not lane_rig.wt.exists() and not (lane_rig.root / "elsewhere").exists()
+
+
+def test_lane_lock_held_elsewhere_makes_nothing(lane_rig):
+    lane_rig.stub("toolkit/skills/orchestrate/design_tier.py", LANE_STUB_GATE)
+    lane_rig.lock().parent.mkdir(parents=True)
+    with open(lane_rig.lock(), "w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        done = lane_rig.run()
+    lane_rig.assert_refused(done, "roll_dispatch_worktree_locked: %s (lock %s; " % (lane_rig.wt, lane_rig.lock()))
+    assert not lane_rig.wt.exists() and not (lane_rig.dispatch / "L5.design").exists()
+    assert lane_rig.git("branch", "--list", "roll/l5") == "", "the worktree was added before the lock was taken"
+
+
+def test_lane_lock_is_held_while_the_worktree_is_added(lane_rig):
+    seen = lane_rig.logs / "hook"
+    hook = lane_rig.stub("clone/.git/hooks/post-checkout", "#!%s\n" % sys.executable + """import fcntl, sys
+try:
+    with open(%r, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    state = "free"
+except BlockingIOError:
+    state = "held"
+except OSError as error:
+    state = repr(error)
+open(%r, "a").write(state + "\\n")
+""" % (str(lane_rig.lock()), str(seen)))
+    assert hook.is_file()
+    lane_rig.assert_launched(lane_rig.run())
+    assert seen.read_text() == "held\n"
+
+
+@pytest.mark.parametrize("check_exit", ["0", "2"], ids=["check-passes", "check-refuses"])
+def test_lane_worktree_lock_lost(lane_rig, check_exit):
+    done = lane_rig.run(LANE_AT_CHECK=lane_replace(lane_rig.lock()), LANE_CHECK_EXIT=check_exit)
+    lane_rig.assert_refused(done, "roll_dispatch_worktree_lock_lost: %s %s" % (lane_rig.wt, lane_rig.lock()))
+    assert lane_rig.wt.is_dir() and lane_rig.brief().is_file()
+
+
+def test_lane_worktree_path_that_changes_once_it_exists(lane_rig):
+    # The clone's hook, which runs inside the add, moves the parent folder and
+    # leaves a link in its place.
+    parent = lane_rig.wt.parent
+    real = parent.with_name("moved")
+    lane_rig.stub("clone/.git/hooks/post-checkout", "#!/bin/sh\nmv '%s' '%s'\nln -s '%s' '%s'\n"
+                  % (parent, real, real, parent))
+    done = lane_rig.run()
+    lane_rig.assert_refused(done, "roll_dispatch_worktree_path_changed: %s is now %s" % (lane_rig.wt, real / "L5"))
+    assert (real / "L5").is_dir() and not lane_rig.brief().exists()
+    assert lane_rig.lock_is_free()
+    lane_rig.assert_launched(lane_rig.run())
+    assert lane_rig.log("claude")[0] == "cwd=%s" % (real / "L5")

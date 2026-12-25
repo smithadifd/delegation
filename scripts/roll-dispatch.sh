@@ -5,6 +5,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MK_BRIEF="$SCRIPT_DIR/mk-builder-brief.py"
 ROLL_QUEUE="$SCRIPT_DIR/roll-queue.sh"
+CLAUDE_LANE="$SCRIPT_DIR/claude-lane.sh"
+LANE_PREREQ="$SCRIPT_DIR/../skills/orchestrate/managed_hook_prereq.py"
 ROOTS_HELPER="$SCRIPT_DIR/lane_roots.py"
 CLEANUP_HELPER="$SCRIPT_DIR/worktree-sweep.py"
 HARDENING_HELPER="$SCRIPT_DIR/hardening_debt.py"
@@ -21,7 +23,7 @@ usage: roll-dispatch.sh --scratch DIR --row ID --round N --repo-path CLONE --bra
                         [--unattended|--attended] [--row-history TEXT] [--size S|M|L]
                         [--from-receipts STORE --pr N --receipts-round N]
                         [--seat NAME] [--unclaimed REASON]
-                        (--detached MODEL THINKING | --claude)
+                        (--detached MODEL THINKING | --claude | --claude-lane MODEL)
 
 ID must match [A-Za-z0-9][A-Za-z0-9._-]* (roll_dispatch_bad_row otherwise).
 Creates the worktree from origin/main when PATH is absent (never forced), makes
@@ -29,7 +31,8 @@ DIR/handback/ID-rN/, renders the builder brief with scripts/mk-builder-brief.py
 (given --scratch DIR, and the --harness value of the lane chosen, --claude or
 --detached, which picks the brief's file-edit method; the brief's DESIGN: check
 reads only the row lines, never the SoT cell), then either queues the build lane or prints
-AGENT_BRIEF=<brief> WT=<wt> HANDBACK=<path> for the seat's Agent call (--claude).
+AGENT_BRIEF=<brief> WT=<wt> HANDBACK=<path> for the seat's Agent call (--claude),
+or starts the builder itself as one sandboxed Claude lane (--claude-lane).
 
 Before either launch, including reuse, check origin on GitHub. PUBLIC sets
 the clone-local user.name and user.email to the signed-in account's display
@@ -149,6 +152,61 @@ LANE_RESULT_PATH=DIR/ID/run-rN.json (the lane-result/v1 envelope roll-queue.sh
 writes when the lane ends); on a refusal it prints roll-queue's exit code and
 exits with it. Full roll-queue output goes to DIR/handback/ID-rN/roll-queue.out.
 
+--claude-lane MODEL renders the brief as --claude does and then starts the
+builder itself, one sandboxed lane through scripts/claude-lane.sh, with no seat
+and no AGENT_BRIEF line. It stays in the FOREGROUND until the lane ends and exits
+with the lane's own status: run it in the background, one call per row, and wait
+with the LANE_WAIT_COMMAND= line it prints. LANE_RESULT_PATH= on stdout means the
+launcher got past its refusals. MODEL is one full Claude model id, given once, as
+claude-lane.sh judges it (claude_lane_model_unpinned otherwise). It excludes
+--claude and --detached, and --round is a plain whole number (no r, no leading
+zero). It never falls back to another mode, model or an unsandboxed claude.
+Refused before the row is claimed or anything is created, exit 2:
+  roll_dispatch_claude_missing           no claude on PATH
+  roll_dispatch_lane_result_exists: PATH DIR/results/ID-build-rN.json exists; the
+                                         round was run (checked again below)
+Right after the row lock, before the worktree is made or checked, it takes the
+worktree lock roll-queue.sh takes, DIR/locks/worktree-<24 hex>.lock, without
+waiting, and holds it until the lane has ended or the rollback is done. Refused,
+exit 2, with nothing created but the lock files:
+  roll_dispatch_worktree_locked: WT      another lane or dispatch holds the lock,
+                                         or the holder record beside it names a
+                                         live process or does not read
+  roll_dispatch_worktree_lock_unavailable: LOCK
+                                         the lock file cannot be opened or locked,
+                                         or was replaced meanwhile
+Then, exit 2 and rolled back:
+  roll_dispatch_worktree_path_changed: LOCKED is now WT
+                                         the worktree made is not at the locked
+                                         path; the worktree stays, and the same
+                                         command then locks its real path
+  roll_dispatch_lane_round_recorded: PATH
+                                         the round has a head record or a
+                                         snapshot: start a new round
+  roll_dispatch_lane_brief_exists: PATH  a brief this call did not make is there;
+                                         it is left alone
+  roll_dispatch_lane_brief_unpublished: PATH
+                                         the rendered brief could not be linked
+                                         to its place
+Once the brief is final, in this order: claude-lane.sh --dry-run, the managed hook
+check (managed_hook_prereq.py --harness claude, with no attended override), the
+head record of round 2 or more, the check of both locks, the launch. Exit 2:
+  roll_dispatch_claude_lane_refused: ID  the dry run refused (its reason is above)
+  roll_dispatch_claude_lane_prereq_refused: ID
+                                         the hook check refused
+  roll_dispatch_worktree_lock_lost: WT LOCK
+                                         the file at LOCK is not this run's:
+                                         nothing is started and nothing removed
+Recovery. A call refused before the launch takes back the brief, the --from-receipts
+findings record, the worktree and the round-1 design record it made, so the same
+command can be run again; the claim, the branch, the base record and the hand-back
+dir stay. When a later stop leaves the brief but no result: with a head record or a
+snapshot, start a new round; with neither, check that no builder was started from
+that brief, then move it (and the findings record) aside by hand. A lane that
+started and died keeps its result: start a new round, and do not relaunch it with
+claude-lane.sh, which runs no hook check and takes no worktree lock. The lock does
+not cover a builder started another way, or a dispatch from another DIR.
+
 --row-history TEXT is the row's own history instruction. It needs --fix and
 cannot be used with --attended; it is passed to mk-builder-brief.py and, for
 --detached, to roll-queue.sh.
@@ -182,7 +240,7 @@ markers around Size) supplies it, taking the larger letter of a trailing
 range separated by -, /, or an en dash (Size: S-M → M). With neither,
 roll-queue.sh gets no --size (gate default).
 A value other than S, M, or L is refused by name before anything is created.
---claude ignores --size and the Size: line.
+--claude and --claude-lane ignore --size and the Size: line.
 
 Before anything is created but the row lock file below,
 skills/orchestrate/design_tier.py gate checks the row's DESIGN-TIER: line in
@@ -343,14 +401,15 @@ line) and leaves the brief, the worktree and the records. Refused, exit 2:
                                          snapshot_invalid, unwritable); a
                                          failure it does not name is invalid
 
-Prints at most six lines, seven with --item.
+--claude and --detached print at most six lines, seven with --item. --claude-lane
+prints its DISPATCH lines and then what claude-lane.sh prints.
 EOF
 }
 
 scratch="" row="" round="" repo_path="" branch="" wt="" row_lines="" item=""
 fix=0 mode="" omp_model="" omp_thinking="" claude=0 row_history="" size=""
 from_receipts="" pr="" receipts_round="" seat_flag="" unclaimed_reason="" unclaimed_set=0
-round_kind="" diff_main=""
+round_kind="" diff_main="" lane_model="" detached_given=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
@@ -413,8 +472,14 @@ while [ $# -gt 0 ]; do
     --unattended|--attended) mode="$1"; shift ;;
     --detached)
       if [ $# -lt 3 ]; then echo "roll-dispatch: --detached needs MODEL THINKING" >&2; exit 2; fi
-      omp_model="$2"; omp_thinking="$3"; shift 3 ;;
+      omp_model="$2"; omp_thinking="$3"; detached_given=1; shift 3 ;;
     --claude) claude=1; shift ;;
+    --claude-lane)
+      if [ -n "$lane_model" ]; then echo "roll-dispatch: repeated --claude-lane" >&2; exit 2; fi
+      if [ $# -lt 2 ] || [ -z "$2" ] || [[ "$2" == -* ]]; then
+        echo "roll-dispatch: --claude-lane needs a model id" >&2; exit 2
+      fi
+      lane_model="$2"; shift 2 ;;
     *) echo "roll-dispatch: unrecognized argument: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
@@ -446,12 +511,24 @@ if ! python3 -I -c 'import re, sys; sys.exit(0 if re.fullmatch(r"[A-Za-z0-9][A-Z
   echo "roll_dispatch_bad_row: --row must match [A-Za-z0-9][A-Za-z0-9._-]* (got $row)" >&2
   exit 2
 fi
+# --claude-lane is --claude's brief and head record with its own launch step.
+if [ -n "$lane_model" ]; then
+  if [ "$claude" -eq 1 ] || [ "$detached_given" -eq 1 ]; then
+    echo "roll-dispatch: --claude-lane excludes --claude and --detached" >&2
+    exit 2
+  fi
+  if ! [[ "$round" =~ ^[1-9][0-9]*$ ]]; then
+    echo "roll-dispatch: --claude-lane needs --round as a whole number with no prefix or leading zero (got $round)" >&2
+    exit 2
+  fi
+  claude=1
+fi
 if [ -n "$omp_model" ] && [ "$claude" -eq 1 ]; then
   echo "roll-dispatch: --detached and --claude are exclusive" >&2
   exit 2
 fi
 if [ -z "$omp_model" ] && [ "$claude" -eq 0 ]; then
-  echo "roll-dispatch: one of --detached MODEL THINKING or --claude is required" >&2
+  echo "roll-dispatch: one of --detached MODEL THINKING, --claude or --claude-lane MODEL is required" >&2
   exit 2
 fi
 # mk-builder-brief.py refuses --row-history without --fix, and roll-queue.sh
@@ -515,6 +592,23 @@ else
     echo "roll_dispatch_wt_row_mismatch" >&2
     exit 2
   fi
+fi
+
+# --claude-lane: what can be known before the claim. claude_lane.py is the one
+# judge of a model id, and it finds claude the way this check does.
+refuse_lane_result() {
+  if [ -e "$1" ] || [ -L "$1" ]; then
+    echo "roll_dispatch_lane_result_exists: $1" >&2
+    exit 2
+  fi
+}
+if [ -n "$lane_model" ]; then
+  "$CLAUDE_LANE" --check-model "$lane_model" || exit 2
+  if ! python3 -I -c 'import shutil, sys; sys.exit(0 if shutil.which("claude") else 1)'; then
+    echo "roll_dispatch_claude_missing" >&2
+    exit 2
+  fi
+  refuse_lane_result "$scratch/results/${row}-build-r${round}.json"
 fi
 
 # The design tier, before anything is created. The round record it writes
@@ -847,6 +941,94 @@ release_row_lock() {
   return 0
 }
 
+# The worktree lock, --claude-lane only: the file roll-queue.sh locks for a
+# detached lane, held here on fd 8. `take LOCK HOLDER` is the non-blocking flock,
+# the check that LOCK still names the file on fd 8, and a read of the holder
+# record a detached lane leaves, since its gate can outlive its waiter. Exit 0:
+# held. Exit 3: the worktree is busy. Exit 4: busy by the holder record. Exit 1:
+# no lock. `owned LOCK` is the check alone, exit 0 or 4.
+wt_lock_py='
+import fcntl, os, re, stat, sys
+def owned(lock):
+    try:
+        held, at = os.fstat(8), os.lstat(lock)
+    except OSError:
+        return False
+    return stat.S_ISREG(at.st_mode) and (held.st_dev, held.st_ino) == (at.st_dev, at.st_ino)
+def busy(path):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return True
+        data = os.read(fd, 65537)
+    except OSError:
+        return True
+    finally:
+        os.close(fd)
+    pid = rb"([1-9][0-9]{0,9})"
+    m = re.fullmatch(rb"roll-queue-holder/v1\nwaiter=" + pid + rb"\n(?:gate=-\npgid=-|gate=" + pid + rb"\npgid=" + pid
+                     + rb")\nrow=[^\r\n]*\nround=[^\r\n]*\nresult=[^\r\n]*\n", data)
+    if m is None or len(data) > 65536:
+        return True
+    for probe, number in ((os.kill, m[1]), (os.kill, m[2]), (os.killpg, m[3])):
+        if number is None:
+            continue
+        try:
+            probe(int(number), 0)
+        except ProcessLookupError:
+            continue
+        except (OSError, OverflowError):
+            pass
+        return True
+    return False
+verb, lock = sys.argv[1], sys.argv[2]
+if verb == "take":
+    try:
+        fcntl.flock(8, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit(3)
+    except OSError:
+        raise SystemExit(1)
+    if not owned(lock):
+        raise SystemExit(1)
+    raise SystemExit(4 if busy(sys.argv[3]) else 0)
+raise SystemExit(0 if verb == "owned" and owned(lock) else 4)
+'
+wt_locked="" wt_lock="" wt_lock_held=0
+# Returns 1 after one line when the file at the lock path is not the one on fd 8.
+worktree_lock_owned() {
+  python3 -I -c "$wt_lock_py" owned "$wt_lock" && return 0
+  printf 'roll_dispatch_worktree_lock_lost: %s %s\n' "$wt_locked" "$wt_lock" >&2
+  return 1
+}
+
+# What --claude-lane's rollback also takes back: the brief and the findings
+# record, each while its path still holds the file this call made there
+# (device:inode, as record_made below), and the private folder of the render.
+brief="" brief_made="" findings_record="" findings_made="" private_dir=""
+drop_private() {
+  [ -n "$private_dir" ] || return 0
+  rm -f "$private_dir/brief.md" 2>/dev/null || :
+  rmdir "$private_dir" 2>/dev/null || :
+  private_dir=""
+}
+drop_made() {
+  local path="$1" made="$2" rc=0
+  [ -n "$made" ] && [ "$lock_held" -eq 1 ] || return 0
+  python3 -I -c "$row_lock_py" drop-record "$row_lock" "$path" "$made" || rc=$?
+  if [ "$rc" -eq 4 ]; then
+    printf 'roll_dispatch_lock_lost: %s %s\n' "$row" "$row_lock" >&2
+    lock_held=0
+  elif [ "$rc" -ne 0 ]; then
+    printf 'warning: roll-dispatch left a file in place (not the one it made, or not removable): %s\n' "$path" >&2
+  fi
+}
+
 # All or nothing until the brief is written. The round record is this
 # dispatch's only when its own gate call reports creating it: the gate prints
 # `design record <ROW>: created <dev>:<ino>` on stdout, the identity of the
@@ -866,6 +1048,10 @@ release_row_lock() {
 # `roll_dispatch_lock_lost: <ROW> <lock path>`, says so, once per run. A
 # worktree is removed only when this dispatch added it, never forced. No
 # later round's record is ever removed.
+# With --claude-lane the rollback stays in force until the lane starts, needs
+# the worktree lock as well as the row lock, and holds both until its last
+# removal; `git worktree remove` inherits fd 8, so the lock outlives a killed
+# dispatch until git has finished.
 record_made=""
 record_report_bad=0
 worktree_created=0
@@ -881,12 +1067,24 @@ undo_dispatch() {
     lock_held=0
     exit "$rc"
   fi
-  if [ "$worktree_created" -eq 1 ]; then
+  if [ "$wt_lock_held" -eq 1 ] && ! worktree_lock_owned; then
+    release_row_lock || :
+    exit "$rc"
+  fi
+  if [ "$worktree_created" -eq 1 ] && [ "$wt_lock_held" -eq 1 ] \
+    && [ "$(cd "$wt" 2>/dev/null && pwd -P)" != "$wt_locked" ]; then
+    printf 'warning: roll-dispatch left the worktree in place (it is not at the locked path %s): %s\n' "$wt_locked" "$wt" >&2
+  elif [ "$worktree_created" -eq 1 ]; then
     git -C "$repo_path" worktree remove "${wt_abs:-$wt_planned}" >/dev/null 2>&1 \
       || printf 'warning: roll-dispatch could not remove the worktree it created: %s\n' "${wt_abs:-$wt_planned}" >&2
   fi
+  drop_private
+  drop_made "$brief" "$brief_made"
+  drop_made "$findings_record" "$findings_made"
   local record_kept=0 record_rc=0
-  if [ -n "$record_made" ]; then
+  if [ "$lock_held" -eq 0 ]; then
+    :
+  elif [ -n "$record_made" ]; then
     python3 -I -c "$row_lock_py" drop-record "$row_lock" "$design_record" "$record_made" \
       || record_rc=$?
     if [ "$record_rc" -eq 4 ]; then
@@ -900,10 +1098,44 @@ undo_dispatch() {
   fi
   [ "$record_kept" -eq 0 ] \
     || printf 'warning: roll-dispatch left the design record in place (not the file its gate created, or not removable): %s\n' "$design_record" >&2
+  [ "$wt_lock_held" -eq 0 ] || exec 8>&-
   release_row_lock || :
   exit "$rc"
 }
 trap undo_dispatch EXIT
+
+# --claude-lane: the worktree lock, before the worktree exists. roll-queue.sh
+# takes no row lock, so a lock taken after the add could find a queued lane
+# already in the new worktree, which the rollback would then remove. A lane
+# reads the path as roll-queue.sh does (cd, pwd -P); a worktree that is not
+# there yet is locked at the path it is planned for, and checked once made.
+if [ -n "$lane_model" ]; then
+  wt_locked="$wt_planned"
+  [ ! -d "$wt" ] || wt_locked="$(cd "$wt" && pwd -P)" || wt_locked="$wt_planned"
+  wt_tag="$(python3 -I -c 'import hashlib, os, sys; print(hashlib.sha256(os.fsencode(sys.argv[1])).hexdigest()[:24])' "$wt_locked")"
+  wt_lock="$scratch_real/locks/worktree-$wt_tag.lock"
+  wt_holder="$scratch_real/locks/worktree-$wt_tag.holder"
+  wt_lock_rc=0
+  # Checked before the open: a FIFO would block it and a link would be followed.
+  if ! mkdir -p "$scratch_real/locks" 2>/dev/null || [ -L "$wt_lock" ] \
+    || { [ -e "$wt_lock" ] && [ ! -f "$wt_lock" ]; }; then
+    wt_lock_rc=1
+  else
+    { exec 8>>"$wt_lock"; } 2>/dev/null || wt_lock_rc=1
+  fi
+  [ "$wt_lock_rc" -ne 0 ] || python3 -I -c "$wt_lock_py" take "$wt_lock" "$wt_holder" || wt_lock_rc=$?
+  if [ "$wt_lock_rc" -ne 0 ]; then
+    exec 8>&-
+    case "$wt_lock_rc" in
+      3|4)
+        echo "roll_dispatch_worktree_locked: $wt_locked (lock $wt_lock; find the holder with lsof $wt_lock)" >&2
+        [ "$wt_lock_rc" -eq 3 ] || echo "  the lock is free, but the holder record $wt_holder names a process that is not gone, or does not read" >&2 ;;
+      *) echo "roll_dispatch_worktree_lock_unavailable: $wt_lock" >&2 ;;
+    esac
+    exit 2
+  fi
+  wt_lock_held=1
+fi
 
 gate_rc=0
 gate_out="$(python3 -I "$DESIGN_TIER" "${gate_args[@]}")" || gate_rc=$?
@@ -998,6 +1230,10 @@ sys.exit(rc if rc >= 0 else 128 - rc)
   worktree_created=1
 fi
 wt_abs="$(cd "$wt" && pwd -P)"
+if [ "$wt_lock_held" -eq 1 ] && [ "$wt_abs" != "$wt_locked" ]; then
+  echo "roll_dispatch_worktree_path_changed: $wt_locked is now $wt_abs" >&2
+  exit 2
+fi
 repo_abs="$(cd "$repo_path" && pwd -P)"
 scratch_abs="$(mkdir -p "$scratch" && cd "$scratch" && pwd -P)"
 if [ -n "$omp_model" ]; then
@@ -1149,6 +1385,22 @@ row_item.write_out(dst, text, db)
 fi
 handback="$hb_dir/handback-${row}.md"
 brief="$hb_dir/brief-r${round}.md"
+# --claude-lane, under both locks and before the render: a round that was run,
+# recorded or briefed is not dispatched again.
+lane_result="$scratch_abs/results/${row}-build-r${round}.json"
+if [ -n "$lane_model" ]; then
+  refuse_lane_result "$lane_result"
+  for path in "$scratch_abs/dispatch/${row}-r${round}.head" "$scratch_abs/dispatch/${row}-r${round}.snapshot.json"; do
+    if [ -e "$path" ] || [ -L "$path" ]; then
+      echo "roll_dispatch_lane_round_recorded: $path" >&2
+      exit 2
+    fi
+  done
+  if [ -e "$brief" ] || [ -L "$brief" ]; then
+    echo "roll_dispatch_lane_brief_exists: $brief" >&2
+    exit 2
+  fi
+fi
 
 # The gate's base: one record per row, resolved from a ref exactly once, at the
 # row's first dispatch and before any lane of the row runs. A lane can write
@@ -1283,9 +1535,20 @@ if common != base:
   }
 fi
 
+# The renderer checks that its --out is absent and writes it later, over a file
+# that appeared meanwhile. So --claude-lane renders to a private name and links
+# the result to the brief path, which never replaces anything.
+brief_out="$brief"
+if [ -n "$lane_model" ]; then
+  private_dir="$(mktemp -d "$scratch_abs/dispatch/.${row}-r${round}.brief.XXXXXX")" || {
+    echo "roll_dispatch_lane_brief_unpublished: $brief" >&2
+    exit 2
+  }
+  brief_out="$private_dir/brief.md"
+fi
 brief_args=(--row "$row" --round "$round" --repo "$repo_path" --wt "$wt_abs"
   --branch "$branch" --handback "$handback" --scratch "$scratch_abs"
-  --row-lines "$row_lines" --out "$brief")
+  --row-lines "$row_lines" --out "$brief_out")
 [ "$fix" -eq 0 ] || brief_args+=(--fix)
 [ -z "$row_history" ] || brief_args+=(--row-history "$row_history")
 [ -z "$round_kind" ] || brief_args+=(--round-kind "$round_kind")
@@ -1305,6 +1568,42 @@ python3 "$MK_BRIEF" "${brief_args[@]}" > "$hb_dir/mk-builder-brief.out" 2>&1 || 
   echo "roll-dispatch: mk-builder-brief failed rc=$rc (see $hb_dir/mk-builder-brief.out)" >&2
   exit "$rc"
 }
+if [ -n "$lane_model" ]; then
+  file_id_py='
+import os, stat, sys
+st = os.lstat(sys.argv[1])
+if not stat.S_ISREG(st.st_mode):
+    raise SystemExit(1)
+print("%d:%d" % (st.st_dev, st.st_ino))
+'
+  # The renderer creates the findings record exclusively, so its exit 0 proves
+  # the record there now is this call's.
+  if [ -n "$from_receipts" ]; then
+    findings_record="$scratch_abs/dispatch/${row}-r${round}.findings"
+    findings_made="$(python3 -I -c "$file_id_py" "$findings_record" 2>/dev/null)" || findings_made=""
+  fi
+  link_rc=0
+  brief_made="$(python3 -I -c "$file_id_py" "$brief_out" 2>/dev/null)" || link_rc=1
+  [ "$link_rc" -ne 0 ] || python3 -I -c '
+import os, sys
+try:
+    os.link(sys.argv[1], sys.argv[2])
+except FileExistsError:
+    raise SystemExit(3)
+except OSError:
+    raise SystemExit(1)
+' "$brief_out" "$brief" || link_rc=$?
+  if [ "$link_rc" -ne 0 ]; then
+    brief_made=""
+    if [ "$link_rc" -eq 3 ]; then
+      echo "roll_dispatch_lane_brief_exists: $brief" >&2
+    else
+      echo "roll_dispatch_lane_brief_unpublished: $brief" >&2
+    fi
+    exit 2
+  fi
+  drop_private
+fi
 selected_kind=$(python3 -I "$SCRIPT_DIR/lane_result.py" --brief-kind "$brief") || exit 2
 if [ -n "$round_kind" ] && [ "$round_kind" != "$selected_kind" ]; then
   echo "roll_dispatch_round_kind_conflict" >&2; exit 2
@@ -1313,15 +1612,23 @@ fi
 # and the next dispatch of the row may run. fd 9 is closed here, before the
 # hardening report and the queue call, so no lane inherits the lock. A lock
 # lost meanwhile launches nothing: the brief, the worktree and the records
-# stay, and the dispatch exits 2.
-trap - EXIT
-if ! release_row_lock; then
-  exit 2
-fi
-# Round 1 only: the round record this dispatch's own gate reported creating.
-if [ -n "$record_made" ]; then
-  printf 'design record %s: recorded %s\n' "$row" "$design_record" >&2
-fi
+# stay, and the dispatch exits 2. --claude-lane keeps the lock and the rollback
+# until its launch step below.
+finish_dispatch() {
+  trap - EXIT
+  if [ "$wt_lock_held" -eq 1 ] && ! worktree_lock_owned; then
+    release_row_lock || :
+    exit 2
+  fi
+  if ! release_row_lock; then
+    exit 2
+  fi
+  # Round 1 only: the round record this dispatch's own gate reported creating.
+  if [ -n "$record_made" ]; then
+    printf 'design record %s: recorded %s\n' "$row" "$design_record" >&2
+  fi
+}
+[ -n "$lane_model" ] || finish_dispatch
 
 # Hardening in scope: a read-only report, never a reason to stop the dispatch.
 hardening="$hb_dir/hardening-in-scope.md"
@@ -1335,6 +1642,21 @@ fi
 [ ! -s "$hb_dir/hardening-in-scope.err" ] || cat "$hb_dir/hardening-in-scope.err" >&2
 # Informational appendices have no election authority.
 python3 -I "$SCRIPT_DIR/lane_result.py" --brief-kind "$brief" --round-kind "$selected_kind" >/dev/null || exit 2
+
+# --claude-lane, before the round is recorded and while a refusal can still be
+# taken back: the launcher's own checks, then the managed-hook check every
+# builder launch needs.
+lane_args=(--lock-fd 8 "$wt_abs" "$hb_dir" "$brief" "$lane_model" "$lane_result")
+if [ -n "$lane_model" ]; then
+  "$CLAUDE_LANE" --dry-run "${lane_args[@]}" > /dev/null || {
+    echo "roll_dispatch_claude_lane_refused: $row" >&2
+    exit 2
+  }
+  python3 -I "$LANE_PREREQ" --harness claude --project-dir "$wt_abs" >&2 || {
+    echo "roll_dispatch_claude_lane_prereq_refused: $row" >&2
+    exit 2
+  }
+fi
 
 # A Claude fix round (numeric round 2 or more) publishes its head record here,
 # before the seat starts the builder, as roll-queue.sh and lane-launch.sh do on
@@ -1362,9 +1684,16 @@ if [ "$claude" -eq 1 ] && [[ "$round" =~ ^0*([2-9]|[1-9][0-9]+)$ ]]; then
   fi
 fi
 
+# Both locks are still this run's, or nothing starts. The row lock ends here; the
+# lane inherits the worktree lock and holds it until it has ended.
+[ -z "$lane_model" ] || finish_dispatch
+
 printf 'DISPATCH %s r%s wt=%s brief=%s\n' "$row" "$round" "$wt_abs" "$brief"
 [ -z "$item" ] || printf 'ROW_SPEC_VERSION=%s\n' "$spec_version"
 [ ! -f "$hardening" ] || printf 'HARDENING_IN_SCOPE=%s\n' "$hardening"
+if [ -n "$lane_model" ]; then
+  exec "$CLAUDE_LANE" "${lane_args[@]}"
+fi
 if [ "$claude" -eq 1 ]; then
   launch_election=""
   if [ "$selected_kind" = evidence-only ] || [ -n "$round_kind" ] || [ -n "$diff_main" ]; then

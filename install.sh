@@ -278,13 +278,16 @@ def check_targets(source, part, settings_name, record_name, data):
 # Writes.
 
 def check_record_unchanged(path, previous):
-    """Don't overwrite an intervening writer that ignored the account lock."""
+    """Detect record changes since the last read, not changes after this check."""
     if (read_regular(path) != previous if previous else present(path)):
         raise FileExistsError('link record changed at ' + path)
 
 
 def publish(path, data, *, previous_record=None):
-    """Publish whole or not at all. Only the validated link record may be replaced."""
+    """Publish whole files. Recheck the link record before replacing it.
+
+    A writer that ignores the lock can still change it between check and rename.
+    """
     temporary = os.path.join(os.path.dirname(path), '.' + os.path.basename(path) + '.' + secrets.token_hex(8))
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
     try:
@@ -373,7 +376,7 @@ def remove_links(source, part, removed):
             removed.append(path)
             say('Removed: ' + path)
         elif present(path):
-            say('Kept, not a link this checkout made: ' + path)
+            say('Kept, ownership not verified: ' + path)
         if recorded == target and not present(path):
             del entries[path]
     # Commit the removals last. A retry also retires entries already unlinked.
@@ -450,7 +453,7 @@ def fetch_upstream(tree, pin):
     for name in UPSTREAM_NEEDS:
         if code != 0 or name not in regular:
             refuse('install_upstream_tree_unusable', pin['sha'] + ' needs regular file ' + name + ' ' + error)
-    code, _, error = git(tree, 'checkout', '-q', '--detach', pin['sha'])
+    code, _, error = git(tree, 'checkout', '-q', '--detach', '--no-overwrite-ignore', pin['sha'])
     if code != 0:
         refuse('install_upstream_tree_unusable', tree + ' cannot be checked out: ' + error)
 

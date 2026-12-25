@@ -430,9 +430,10 @@ link and no settings file. It then:
 - links four skills (`chart-wave`, `orchestrate`, `work` and `session-handoff`)
   and three agents (`contract-lint`, `reviewer` and `close-escalation-reviewer`)
   into the `.claude` folder of your account;
-- writes `lane-protected-paths.json` in the `harness-core` configuration folder,
-  unless that folder or the older `claude-toolkit` one beside it already has the
-  file. The file keeps lanes from editing the checkout.
+- writes `lane-protected-paths.json` in the `harness-core` configuration folder
+  to keep lanes from editing the checkout. If that folder or the older
+  `claude-toolkit` folder beside it already has the file, the installer keeps
+  it without checking it. Check that `deny_edit` includes the checkout path.
 
 The installer records only links it creates in `.claude/.loop-install-links.json`.
 That record is the only file it replaces in your account configuration.
@@ -449,8 +450,9 @@ Don't change these files with other tools during
 either command: a tool that ignores the lock can replace a link between the
 check and deletion, and removal would delete the replacement, even a regular file.
 
-The release must be tagged and unmodified, but a tag can also be made locally. So
-the check proves which files are installed, not who published them.
+The release check requires a tag at HEAD and checks only tracked files for
+changes. The skill links expose whole folders, including untracked files.
+Anyone can make a local tag, so the check does not verify the publisher.
 
 Two things follow from the settings file:
 
@@ -498,6 +500,11 @@ as installed, and only settings that match this checkout's separate record.
 It names entries it keeps. A missing or invalid link record leaves all links
 in place. If installation stopped between creating a link or settings file and
 recording it, a retry won't claim it and removal will keep it.
+
+If removal stops after deleting a link but before updating the record, and
+you recreate the same link by hand, running removal again deletes that link.
+Run `bash install.sh --loop` from the same checkout to restore it along with
+the rest of the loop.
 
 Empty folders stay. Removal needs no network or tag. Your ledger and other
 settings are not touched. Check any links it kept before deleting the checkout

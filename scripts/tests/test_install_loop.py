@@ -367,11 +367,12 @@ def test_remove_keeps_and_names_a_link_that_points_elsewhere(release: Path, acco
     installed(release, account)
     link = account.claude / "skills/work"
     link.unlink()
-    # The same folder by another text: only the exact text is this checkout's.
+    # The same folder by another text: the link no longer matches the record.
     link.symlink_to(f"{release}/skills/../skills/work")
     done = run_install(release, account, "--loop", "--remove")
     assert done.returncode == 0, done.stderr
-    assert link.is_symlink() and f"Kept, not a link this checkout made: {link}" in done.stdout
+    assert link.is_symlink(), "removed a link with different target text"
+    assert f"Kept, ownership not verified: {link}" in done.stdout, "missing ownership warning"
     assert os.listdir(account.claude / "skills") == ["work"]
 
 
@@ -955,17 +956,22 @@ def moved_pin(release: Path, account: Account, skills: tuple[Path, str]) -> str:
     return commit
 
 
+@pytest.mark.parametrize("ignored", [False, True])
 def test_a_skills_tree_that_cannot_be_checked_out_refuses(
-    release: Path, account: Account, skills: tuple[Path, str]
+    release: Path, account: Account, skills: tuple[Path, str], ignored: bool
 ) -> None:
     moved_pin(release, account, skills)
-    # An untracked file where the new commit has one: git does not overwrite it.
-    write(release / ".skills-upstream/added.md", "theirs\n")
+    tree = release / ".skills-upstream"
+    write(tree / "added.md", "theirs\n")
+    if ignored:
+        write(tree / ".git/info/exclude", "/added.md\n")
+        git(tree, "check-ignore", "added.md")
     before = account.listing()
     done = run_install(release, account, "--loop")
+    assert (tree / "added.md").read_bytes() == b"theirs\n", "checkout overwrote an untracked file"
+    assert git(tree, "rev-parse", "HEAD") == skills[1]
     assert_refused(done, "install_upstream_tree_unusable")
     assert "cannot be checked out" in done.stderr
-    assert (release / ".skills-upstream/added.md").read_text(encoding="utf-8") == "theirs\n"
     assert account.listing() == before
 
 
@@ -1077,8 +1083,7 @@ def test_the_loop_works_in_a_release_without_the_seats_files(
 ) -> None:
     tmp_path = Path(os.path.realpath(tmp_path))
     tree = tmp_path / "release"
-    shutil.copytree(ROOT, tree, symlinks=True, ignore=shutil.ignore_patterns(
-        ".git", ".mut", ".skills-upstream", "__pycache__", ".pytest_cache"))
+    git(ROOT, "checkout-index", "--all", f"--prefix={tree}/")
     parts = json.loads((tree / "layers.json").read_text(encoding="utf-8"))["parts"]
     removed = 0
     for path in sorted(tree.rglob("*")):
@@ -1090,8 +1095,6 @@ def test_the_loop_works_in_a_release_without_the_seats_files(
         removed += 1
     assert removed > 50 and not (tree / "scripts/launch-seat.sh").exists()
     write(tree / "skills-upstream.pin", pin_text(skills[1]))
-    if not (tree / CLOSE_REVIEWER).exists():
-        write(tree / CLOSE_REVIEWER, "---\nname: close-escalation-reviewer\n---\n")
     commit_all(tree, "v1.2.3")
     installed(tree, account)
 

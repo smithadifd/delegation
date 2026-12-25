@@ -408,7 +408,7 @@ checkout while you use the loop.
 You need Git, Python 3 and network access. Unset `CLAUDE_CONFIG_DIR` and
 `SKILLS_UPSTREAM_DIR`: the install refuses while either is set. Put the checkout
 at a path of letters, digits, `.`, `_`, `-` and `/` only, so without spaces, and
-check out a release tag that has this mode (v0.2.0 does not):
+check out a release tag that has this mode (neither v0.2.0 nor v0.3.0 does):
 
 ```sh
 git clone https://github.com/smithadifd/delegation.git
@@ -425,7 +425,8 @@ The install checks everything first, and a refusal names its reason and adds no
 link and no settings file. It then:
 
 - fetches the skills repository at the tag and commit `skills-upstream.pin`
-  names, into `.skills-upstream` in the checkout;
+  names, into `.skills-upstream` in the checkout. It checks that the commit
+  contains both reviewer files before switching to it;
 - links four skills (`chart-wave`, `orchestrate`, `work` and `session-handoff`)
   and three agents (`contract-lint`, `reviewer` and `close-escalation-reviewer`)
   into the `.claude` folder of your account;
@@ -433,9 +434,16 @@ link and no settings file. It then:
   unless that folder or the older `claude-toolkit` one beside it already has the
   file. The file keeps lanes from editing the checkout.
 
-It never replaces anything: when something else is already at one of those places,
-it refuses `install_target_occupied` and names all of them. A second run is safe.
-To update, check out the new tag and run the same command again.
+The installer records only links it creates in `.claude/.loop-install-links.json`.
+That record is the only file it replaces. It leaves matching links alone and
+refuses if a link path is occupied by something else or the record is invalid.
+To update, check out the new tag and run the same command again. If a write
+fails, inspect the listed changes and resolve the error before retrying.
+
+Install and removal lock the `.claude` folder. If another run holds the lock,
+the command stops immediately. Don't change these files with other tools during
+either command: a tool that ignores the lock can replace a link between the
+check and deletion, and removal would delete the replacement, even a regular file.
 
 The release must be tagged and unmodified, but a tag can also be made locally. So
 the check proves which files are installed, not who published them.
@@ -463,7 +471,10 @@ not provide:
   without it. The plugin's version must be one that `SUPPORTED_VERSIONS` in
   `skills/_lib/review_gate/ledger_runtime.py` lists; any other refuses
   `ledger_version_unsupported`.
-- **`LEDGER_DB`**, naming the ledger database that holds the review records.
+- **`LEDGER_DB`**, an absolute path to an existing ledger database file outside
+  git work trees and temporary folders. It must hold the review records.
+- **PyYAML** importable by `python3 -I`. Install it in the active virtual
+  environment, not with `pip --user`.
 
 Before you run the merge entry on a pull request, link the pull request to its
 ledger item, with your own names after `--harness` and `--agent`:
@@ -478,10 +489,15 @@ bash scripts/row-item.sh link-pr ITEM PULL_REQUEST_URL --harness NAME --agent NA
 bash install.sh --loop --remove
 ```
 
-This deletes the links and the settings file, each only when it is provably this
-checkout's, and names anything it keeps. Empty folders stay. It needs no network
-and no tag. Your ledger and other settings are not touched. After it, delete the
-`~/claude-toolkit` link and the checkout by hand.
+Removal deletes only recorded links that still point to this checkout exactly
+as installed, and only settings that match this checkout's separate record.
+It names entries it keeps. A missing or invalid link record leaves all links
+in place. If installation stopped between creating a link or settings file and
+recording it, a retry won't claim it and removal will keep it.
+
+Empty folders stay. Removal needs no network or tag. Your ledger and other
+settings are not touched. Check any links it kept before deleting the checkout
+and the `~/claude-toolkit` link you made by hand.
 
 ## Offline install and uninstall
 

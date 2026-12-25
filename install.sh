@@ -14,16 +14,16 @@ if [ "$MODE" = links ]; then
 python3 -I -B - "$SOURCE" "$@" <<'PY_LINKS'
 """Link one part of a tagged release into this account, or take it away.
 
-Install makes the links LINKS lists for the part, one settings file and its
-record, and nothing else. It never replaces anything that exists, and every
-check comes before the first write. Remove deletes a link only when its text is
-the one install writes, and the settings file only while this checkout's record
-of its bytes is beside it.
+Install checks the release and upstream before linking anything. Only the
+link record is replaced. Remove needs a recorded link whose text still
+matches this checkout, or settings whose bytes match this checkout's record.
 
-Exit 0: done. Exit 1: a write or a delete failed part-way; what was done is
-listed, and running the same command again finishes the work. Exit 2: refused
-by name, with nothing installed or removed.
+Exit 0: done. Exit 1: a write or a delete failed part-way; inspect the
+listed changes and resolve the error before retrying. A link or settings
+file left without a record is never adopted on retry. Exit 2: refused by
+name, with nothing installed or removed.
 """
+import fcntl
 import hashlib
 import json
 import os
@@ -147,6 +147,47 @@ def links(source, part):
     return [(os.path.join(home(), '.claude', link), source + '/' + target) for link, target in LINKS[part]]
 
 
+def link_record(part):
+    return os.path.join(home(), '.claude', '.' + part + '-install-links.json')
+
+
+def link_bytes(entries):
+    rows = [{'link': path, 'target': target} for path, target in entries.items()]
+    return (json.dumps(rows) + '\n').encode()
+
+
+def recorded_links(part):
+    """Missing: {}. Foreign: None. Otherwise a nonempty list in link_bytes form.
+
+    Each path occurs once, under this account. Its target must be the table
+    suffix under a valid checkout path, not necessarily the current checkout.
+    """
+    record = link_record(part)
+    if not present(record):
+        return {}
+    raw = read_regular(record)
+    try:
+        rows = json.loads(raw or b'')
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(rows, list) or not rows:
+        return None
+    suffixes = dict(links('', part))
+    entries = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            return None
+        path, target = row.get('link'), row.get('target')
+        if not isinstance(path, str) or path not in suffixes or not isinstance(target, str):
+            return None
+        suffix = suffixes[path]
+        if not target.endswith(suffix) or not path_is_safe(target[:-len(suffix)]):
+            return None
+        entries[path] = target
+    # Re-encoding also rejects duplicate paths, duplicate keys and extra fields.
+    return entries if raw == link_bytes(entries) else None
+
+
 def config_paths(name):
     """name in both settings folders, the one install writes first."""
     base = os.environ.get('XDG_CONFIG_HOME') or ''
@@ -216,6 +257,9 @@ def check_targets(source, part, settings_name, record_name, data):
     """Everything install would write is free, or already as install writes it."""
     occupied = []
     wanted = [path for path, target in links(source, part) if not is_link_to(path, target)]
+    entries = recorded_links(part)
+    if entries is None:
+        occupied.append(link_record(part))
     if existing_setting(settings_name) is None:
         record = config_paths(record_name)[0]
         wanted.append(config_paths(settings_name)[0])
@@ -227,12 +271,19 @@ def check_targets(source, part, settings_name, record_name, data):
             occupied.append(entry)
     if occupied:
         refuse('install_target_occupied', 'already there, and left as it is: ' + ', '.join(occupied))
+    return entries
 
 
 # Writes.
 
-def publish(path, data):
-    """Make path hold data, whole or not at all; False when an entry is already there."""
+def check_record_unchanged(path, previous):
+    """Don't overwrite an intervening writer that ignored the account lock."""
+    if (read_regular(path) != previous if previous else present(path)):
+        raise FileExistsError('link record changed at ' + path)
+
+
+def publish(path, data, *, previous_record=None):
+    """Publish whole or not at all. Only the validated link record may be replaced."""
     temporary = os.path.join(os.path.dirname(path), '.' + os.path.basename(path) + '.' + secrets.token_hex(8))
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
     try:
@@ -240,11 +291,18 @@ def publish(path, data):
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-        os.link(temporary, path)
-    except FileExistsError:
-        return False
+        if previous_record is not None:
+            check_record_unchanged(path, previous_record)
+            os.replace(temporary, path)
+            temporary = None
+        else:
+            try:
+                os.link(temporary, path)
+            except FileExistsError:
+                return False
     finally:
-        os.unlink(temporary)
+        if temporary is not None:
+            os.unlink(temporary)
     return True
 
 
@@ -260,7 +318,8 @@ def recorded_sha(source, path):
     return match.group(1).decode() if match else None
 
 
-def make_links(source, part, made):
+def make_links(source, part, entries, made):
+    previous = link_bytes(entries) if entries else b''
     for path, target in links(source, part):
         if is_link_to(path, target):
             say('Already linked: ' + path)
@@ -269,10 +328,16 @@ def make_links(source, part, made):
         try:
             os.symlink(target, path)
         except FileExistsError:
-            # Another install got here first; only the same link is the same result.
+            # A matching link made by someone else is not ours to remove.
             if not is_link_to(path, target):
                 raise
+            say('Already linked: ' + path)
+            continue
         made.append(path)
+        entries[path] = target
+        data = link_bytes(entries)
+        publish(link_record(part), data, previous_record=previous)
+        previous = data
         say('Linked: ' + path + ' -> ' + target)
 
 
@@ -293,13 +358,32 @@ def publish_settings(source, settings_name, record_name, data, made):
 
 
 def remove_links(source, part, removed):
+    record = link_record(part)
+    entries = recorded_links(part)
+    if not entries:
+        say('No valid link record; keeping all links: ' + record)
+        entries = {}
+    previous = link_bytes(entries) if entries else b''
+    original_count = len(entries)
     for path, target in links(source, part):
-        if is_link_to(path, target):
+        recorded = entries.get(path)
+        if recorded == target and is_link_to(path, recorded):
             os.unlink(path)
             removed.append(path)
             say('Removed: ' + path)
         elif present(path):
             say('Kept, not a link this checkout made: ' + path)
+        if recorded == target and not present(path):
+            del entries[path]
+    # Commit the removals last. A retry also retires entries already unlinked.
+    if len(entries) != original_count:
+        if entries:
+            publish(record, link_bytes(entries), previous_record=previous)
+        else:
+            check_record_unchanged(record, previous)
+            os.unlink(record)
+            removed.append(record)
+            say('Removed: ' + record)
 
 
 def remove_settings(source, settings_name, record_name, removed):
@@ -358,6 +442,13 @@ def fetch_upstream(tree, pin):
     if code != 0 or fetched.strip() != pin['sha']:
         refuse('install_upstream_fetch_failed',
                pin['tag'] + ' names ' + (fetched.strip() or 'no commit') + ', the pin names ' + pin['sha'])
+    # Inspect the immutable commit before moving the active reviewer's tree.
+    code, listing, error = git(tree, 'ls-tree', '-z', pin['sha'], '--', *UPSTREAM_NEEDS)
+    regular = {entry.partition('\t')[2] for entry in listing.split('\0')
+               if entry.startswith(('100644 blob ', '100755 blob '))}
+    for name in UPSTREAM_NEEDS:
+        if code != 0 or name not in regular:
+            refuse('install_upstream_tree_unusable', pin['sha'] + ' needs regular file ' + name + ' ' + error)
     code, _, error = git(tree, 'checkout', '-q', '--detach', pin['sha'])
     if code != 0:
         refuse('install_upstream_tree_unusable', tree + ' cannot be checked out: ' + error)
@@ -396,22 +487,20 @@ def finish(work, done, verb):
         print('install: stopped part-way: ' + str(error), file=sys.stderr)
         for path in done:
             print('install: ' + verb + ' before that: ' + path, file=sys.stderr)
-        print('install: run the same command again to finish', file=sys.stderr)
+        print('install: inspect the changes and resolve the error before retrying', file=sys.stderr)
         raise SystemExit(1)
 
 
 def install_loop(source):
     data = (json.dumps({'schema': 'lane-protected-paths/v1', 'deny_edit': [source]}) + '\n').encode()
-    check_config_dir()
-    check_upstream_override()
     tags, head = check_release(source, 'loop')
     check_checkout_path(source)
     pin = read_pin(source)
-    check_targets(source, 'loop', LANE_SETTINGS, LANE_RECORD, data)
+    entries = check_targets(source, 'loop', LANE_SETTINGS, LANE_RECORD, data)
     ensure_upstream(source, pin)
 
     def work(made):
-        make_links(source, 'loop', made)
+        make_links(source, 'loop', entries, made)
         publish_settings(source, LANE_SETTINGS, LANE_RECORD, data, made)
 
     finish(work, [], 'made')
@@ -442,7 +531,23 @@ def main(source, *arguments):
         os.environ['HOME'] = os.path.abspath(os.environ['HOME'])
     # The folder's name as the file system spells it, so every run writes the same links.
     os.chdir(source)
-    command(os.getcwd())
+    if command is install_loop:
+        check_config_dir()
+        check_upstream_override()
+    # Both commands share the account's links even across checkouts and XDG roots.
+    folder = os.path.join(home(), '.claude')
+    descriptor = None
+    try:
+        try:
+            os.makedirs(folder, exist_ok=True)
+            descriptor = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            refuse('install_lock_unavailable', folder + ': ' + str(error))
+        command(os.getcwd())
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
 
 
 if __name__ == '__main__':

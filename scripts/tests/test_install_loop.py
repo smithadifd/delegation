@@ -11,6 +11,7 @@ them.
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
@@ -60,6 +61,7 @@ class Account:
         self.folder.mkdir(parents=True)
         self.config.mkdir()
         self.claude = self.folder / ".claude"
+        self.links = self.claude / ".loop-install-links.json"
         self.settings = self.config / "harness-core" / SETTINGS
         self.record = self.config / "harness-core" / RECORD
         self.old_settings = self.config / "claude-toolkit" / SETTINGS
@@ -71,7 +73,11 @@ class Account:
                     "GIT_CONFIG_NOSYSTEM": "1", "PYTHONDONTWRITEBYTECODE": "1"}
 
     def listing(self) -> dict[str, str]:
-        return {**listing(self.folder), **listing(self.config)}
+        entries = listing(self.folder)
+        # Taking the lock may create the directory even on a refusal.
+        if entries.get(str(self.claude)) == "folder":
+            del entries[str(self.claude)]
+        return {**entries, **listing(self.config)}
 
 
 def make_account(tmp_path: Path) -> Account:
@@ -239,7 +245,9 @@ def test_install_adds_the_seven_links_and_the_settings_and_nothing_else(release:
     data = account.settings.read_bytes()
     links = {str(account.claude / link): f"-> {release}/{target}" for link, target in LOOP_LINKS.items()}
     assert {path: value for path, value in added.items() if value.startswith("-> ")} == links
-    assert set(added) - set(links) == {str(account.settings), str(account.record)}
+    assert set(added) - set(links) == {str(account.settings), str(account.record), str(account.links)}
+    assert json.loads(account.links.read_bytes()) == [
+        {"link": str(account.claude / link), "target": str(release / target)} for link, target in LOOP_LINKS.items()]
     assert all((account.claude / link).exists() for link in LOOP_LINKS)
     assert json.loads(data) == {"schema": "lane-protected-paths/v1", "deny_edit": [str(release)]}
     assert json.loads(account.record.read_bytes()) == {
@@ -310,6 +318,29 @@ def test_an_update_refetches_the_tree_when_the_pin_moved(
     assert git(release / ".skills-upstream", "rev-parse", "HEAD") == commit
     assert (account.claude / "agents/reviewer.md").read_text(encoding="utf-8") == "new text\n"
     assert account.listing() == before
+
+
+@pytest.mark.parametrize("needed", ["agents/reviewer.md", "skills/review/review_phase.py"])
+@pytest.mark.parametrize("fault", ["absent", "symlink"])
+def test_bad_update_preserves_the_active_reviewer(
+    release: Path, account: Account, skills: tuple[Path, str], needed: str, fault: str
+) -> None:
+    installed(release, account)
+    reviewer = account.claude / "agents/reviewer.md"
+    original = reviewer.read_bytes()
+    path = skills[0] / needed
+    path.unlink()
+    if fault == "symlink":
+        write(skills[0] / "other", "not the reviewer\n")
+        path.symlink_to(skills[0] / "other")
+    commit = commit_all(skills[0], "v9.1.0")
+    write(release / "skills-upstream.pin", pin_text(commit, "v9.1.0"))
+    commit_all(release, "v1.3.0")
+    done = run_install(release, account, "--loop")
+    assert_refused(done, "install_upstream_tree_unusable")
+    assert needed in done.stderr
+    assert git(release / ".skills-upstream", "rev-parse", "HEAD") == skills[1], "bad pin moved HEAD"
+    assert reviewer.read_bytes() == original
 
 
 def test_remove_restores_the_account(release: Path, account: Account) -> None:
@@ -405,6 +436,97 @@ def test_another_checkouts_remove_deletes_nothing(
     done = run_install(other, account, "--loop", "--remove")
     assert done.returncode == 0, done.stderr
     assert account.listing() == before
+    assert account.links.exists() and str(account.claude / "skills/work") in done.stdout
+
+
+def test_mixed_record_retains_other_checkout_and_replaces_recreated_entry(
+    tmp_path: Path, release: Path, account: Account, skills: tuple[Path, str]
+) -> None:
+    installed(release, account)
+    other = make_release(tmp_path, skills[1], name="other")
+    work = account.claude / "skills/work"
+    work.unlink()
+    work.symlink_to(other / "skills/work")
+    rows = json.loads(account.links.read_bytes())
+    for row in rows:
+        if row["link"] == str(work):
+            row["target"] = str(other / "skills/work")
+    write(account.links, json.dumps(rows) + "\n")
+    assert run_install(release, account, "--loop", "--remove").returncode == 0
+    assert json.loads(account.links.read_bytes()) == [{"link": str(work), "target": str(other / "skills/work")}]
+    assert work.is_symlink()
+    work.unlink()
+    installed(release, account)
+    assert run_install(release, account, "--loop", "--remove").returncode == 0
+    assert not work.is_symlink() and not account.links.exists()
+
+
+def test_preexisting_matching_link_is_not_adopted(release: Path, account: Account) -> None:
+    link = account.claude / "skills/work"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(release / "skills/work")
+    before = without_folders(account.listing())
+    installed(release, account)
+    installed(release, account)
+    done = run_install(release, account, "--loop", "--remove")
+    assert done.returncode == 0, done.stderr
+    assert link.is_symlink(), "removed a pre-existing matching link"
+    assert str(link) in done.stdout and without_folders(account.listing()) == before
+
+
+def test_unwritable_record_leaves_a_named_unowned_link(release: Path, account: Account) -> None:
+    (account.claude / "skills").mkdir(parents=True)
+    (account.claude / "agents").mkdir()
+    account.claude.chmod(0o555)
+    try:
+        done = run_install(release, account, "--loop")
+    finally:
+        account.claude.chmod(0o755)
+    link = account.claude / "skills/chart-wave"
+    assert done.returncode == 1, "did not stop on record write failure"
+    assert str(link) in done.stderr and link.is_symlink()
+    assert not account.links.exists() and not account.settings.exists()
+    done = run_install(release, account, "--loop", "--remove")
+    assert done.returncode == 0, done.stderr
+    assert link.is_symlink(), "removed a link after its record write failed"
+    assert str(link) in done.stdout
+
+
+def test_deleted_record_keeps_all_links(release: Path, account: Account) -> None:
+    installed(release, account)
+    account.links.unlink()
+    done = run_install(release, account, "--loop", "--remove")
+    assert done.returncode == 0, done.stderr
+    assert all((account.claude / link).is_symlink() for link in LOOP_LINKS), "removed links without a record"
+    assert str(account.links) in done.stdout and all(str(account.claude / link) in done.stdout for link in LOOP_LINKS)
+    assert not account.settings.exists()
+
+
+@pytest.mark.parametrize("fault", ["foreign", "duplicate", "extra space", "wrong target", "missing key", "symlink"])
+def test_foreign_record_is_never_used_or_overwritten(release: Path, account: Account, fault: str) -> None:
+    link = account.claude / "skills/work"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(release / "skills/work")
+    entry = {"link": str(link), "target": str(release / "skills/work")}
+    valid = json.dumps([entry]) + "\n"
+    text = {
+        "foreign": "theirs\n", "duplicate": json.dumps([entry, entry]) + "\n",
+        "extra space": " " + valid, "wrong target": valid.replace(str(release / "skills/work"), str(release / "other")),
+        "missing key": json.dumps([{"link": str(link)}]) + "\n", "symlink": valid,
+    }[fault]
+    if fault == "symlink":
+        write(account.config / "other", text)
+        account.links.symlink_to(account.config / "other")
+    else:
+        write(account.links, text)
+    before = account.listing()
+    done = run_install(release, account, "--loop")
+    assert_refused(done, "install_target_occupied")
+    assert str(account.links) in done.stderr and not (release / ".skills-upstream").exists()
+    done = run_install(release, account, "--loop", "--remove")
+    assert done.returncode == 0, done.stderr
+    assert str(account.links) in done.stdout and str(link) in done.stdout
+    assert account.listing() == before, "foreign record changed or authorized removal"
 
 
 # A stop at each write, and two writers
@@ -441,7 +563,16 @@ def test_an_install_stopped_among_its_links_is_finished_by_a_second_run(
     assert account.record.exists()
 
 
-@pytest.mark.parametrize("number", [1, 5, 8, 9])
+def test_interrupted_record_update_preserves_only_previous_ownership(release: Path, account: Account) -> None:
+    stop_at(release, account, "replace", 2, "--loop")
+    installed(release, account)
+    done = run_install(release, account, "--loop", "--remove")
+    assert done.returncode == 0, done.stderr
+    assert [link for link in LOOP_LINKS if (account.claude / link).is_symlink()] == ["skills/orchestrate"]
+    assert "skills/orchestrate" in done.stdout and not account.links.exists()
+
+
+@pytest.mark.parametrize("number", [1, 5, 8, 9, 10])
 def test_a_stopped_remove_is_finished_by_a_second_run(release: Path, account: Account, number: int) -> None:
     before = account.listing()
     installed(release, account)
@@ -451,15 +582,23 @@ def test_a_stopped_remove_is_finished_by_a_second_run(release: Path, account: Ac
     assert without_folders(account.listing()) == without_folders(before)
 
 
-def test_installs_at_the_same_time_agree(release: Path, account: Account) -> None:
-    installed(release, account)
-    wanted = account.listing()
-    assert run_install(release, account, "--loop", "--remove").returncode == 0
-    runs = [subprocess.Popen(["bash", str(release / "install.sh"), "--loop"], env=account.env, cwd=account.folder,
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(3)]
-    errors = [run.communicate(timeout=120)[1] for run in runs]
-    assert [run.returncode for run in runs] == [0, 0, 0], errors
-    assert account.listing() == wanted
+@pytest.mark.parametrize("remove", [False, True])
+def test_held_lock_refuses_both_commands(release: Path, account: Account, remove: bool) -> None:
+    if remove:
+        installed(release, account)
+    else:
+        account.claude.mkdir()
+    before = account.listing()
+    fd = os.open(account.claude, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        args = ("--loop", "--remove") if remove else ("--loop",)
+        done = run_install(release, account, *args, XDG_CONFIG_HOME=str(account.config / "other"))
+        assert_refused(done, "install_lock_unavailable")
+        assert account.listing() == before
+        assert (release / ".skills-upstream").exists() is remove
+    finally:
+        os.close(fd)
 
 
 def test_publish_never_replaces_an_entry_that_appeared_after_the_checks(tmp_path: Path) -> None:
@@ -470,18 +609,73 @@ def test_publish_never_replaces_an_entry_that_appeared_after_the_checks(tmp_path
     assert path.read_bytes() == b"theirs" and os.listdir(tmp_path) == ["settings.json"]
 
 
-def test_a_link_that_appeared_after_the_checks_stops_the_install_and_lists_what_was_made(
-    release: Path, account: Account, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+@pytest.fixture
+def local_installer(account: Account, monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
     installer = load_installer()
-    monkeypatch.setenv("HOME", str(account.folder))
+    monkeypatch.setattr(os, "environ", account.env.copy())
+    monkeypatch.chdir(account.folder)
+    return installer
+
+
+def test_a_link_that_appeared_after_the_checks_stops_the_install_and_lists_what_was_made(
+    release: Path, account: Account, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    local_installer: types.ModuleType
+) -> None:
     theirs = account.claude / "skills/orchestrate"
-    write(theirs, "theirs\n")
+    symlink = os.symlink
+
+    def race(target: str, path: str) -> None:
+        if path == str(theirs):
+            write(theirs, "theirs\n")
+        symlink(target, path)
+
+    monkeypatch.setattr(os, "symlink", race)
     with pytest.raises(SystemExit) as stopped:
-        installer.finish(lambda made: installer.make_links(str(release), "loop", made), [], "made")
+        local_installer.main(str(release), "--loop")
     assert stopped.value.code == 1
     assert theirs.read_text(encoding="utf-8") == "theirs\n"
-    assert f"install: made before that: {account.claude / 'skills/chart-wave'}\n" in capsys.readouterr().err
+    errors = capsys.readouterr().err
+    assert f"install: made before that: {account.claude / 'skills/chart-wave'}\n" in errors
+    assert "resolve the error before retrying" in errors, "retry advice ignores the conflict"
+    assert_refused(run_install(release, account, "--loop"), "install_target_occupied")
+    assert run_install(release, account, "--loop", "--remove").returncode == 0
+    assert theirs.read_text(encoding="utf-8") == "theirs\n"
+    assert not (account.claude / "skills/chart-wave").is_symlink()
+
+
+def test_matching_link_that_wins_the_race_is_not_recorded(
+    release: Path, account: Account, monkeypatch: pytest.MonkeyPatch, local_installer: types.ModuleType
+) -> None:
+    symlink = os.symlink
+    winner = account.claude / "skills/work"
+
+    def race(target: str, path: str) -> None:
+        if path == str(winner):
+            symlink(target, path)
+        symlink(target, path)
+
+    monkeypatch.setattr(os, "symlink", race)
+    local_installer.main(str(release), "--loop")
+    done = run_install(release, account, "--loop", "--remove")
+    assert done.returncode == 0, done.stderr
+    assert winner.is_symlink(), "adopted the concurrent writer's link"
+    assert str(winner) in done.stdout and not account.links.exists()
+
+
+def test_foreign_record_appearing_during_link_creation_stops_publication(
+    release: Path, account: Account, monkeypatch: pytest.MonkeyPatch, local_installer: types.ModuleType
+) -> None:
+    symlink = os.symlink
+
+    def race(target: str, path: str) -> None:
+        symlink(target, path)
+        write(account.links, "theirs\n")
+
+    monkeypatch.setattr(os, "symlink", race)
+    with pytest.raises(SystemExit) as stopped:
+        local_installer.main(str(release), "--loop")
+    assert stopped.value.code == 1 and account.links.read_bytes() == b"theirs\n"
+    assert not account.settings.exists()
 
 
 def test_another_record_that_appeared_after_the_checks_stops_the_install(
@@ -683,7 +877,7 @@ def test_a_parent_that_is_not_a_folder_refuses(release: Path, account: Account, 
     write(blocked, "theirs\n")
     before = account.listing()
     done = run_install(release, account, "--loop")
-    assert_refused(done, "install_target_occupied")
+    assert_refused(done, "install_lock_unavailable" if parent == "home/.claude" else "install_target_occupied")
     assert str(blocked) in done.stderr
     assert account.listing() == before
 

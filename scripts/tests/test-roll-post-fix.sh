@@ -260,7 +260,7 @@ assert_has "$out" "$FORM_A" "dry-run brief points at second-harness-builder-form
 # The path alone does not prove the brief is useful: read the file the output names.
 named_form=${out#*DRY-RUN recheck brief * points at }
 named_form=${named_form%% and *}
-for form_line in 'grok -p "<brief>" --output-format json' 'omp -p --model <pinned id> --mode json' \
+for form_line in 'grok -p "<brief>" --output-format json' 'codex sandbox -C "$worktree" --permission-profile lane' \
   '- **Refuse if `<worktree>/.mcp.json` exists.**'; do
   if grep -qF -- "$form_line" "$named_form"; then
     pass "the form the brief names holds [$form_line]"

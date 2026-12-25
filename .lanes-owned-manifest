@@ -6,6 +6,7 @@
 .github/workflows/commit-identity.yml
 .github/workflows/loop-seats.yml
 .github/workflows/no-person.yml
+.github/workflows/release-source.yml
 .lanes-executables
 .lanes-manifest
 .lanes-owned-manifest
@@ -19,6 +20,7 @@ VENDORING.md
 agents/contract-lint.md
 conftest.py
 core-vendor.pin
+delegation-source.pin
 guard-path-examples.d/.keep
 guard-path-examples.d/adapters.json
 guard-path-examples.d/jobs.json
@@ -154,6 +156,7 @@ scripts/posture-probe.py
 scripts/receipt-lane-folders.txt
 scripts/receipt-sandbox-roots.txt
 scripts/receipt-temp-roots.txt
+scripts/release-source.py
 scripts/review
 scripts/review_migration.py
 scripts/review_migration_apply.py
@@ -361,6 +364,7 @@ scripts/tests/test_model_selection_dispatchers.py
 scripts/tests/test_posture_probe.py
 scripts/tests/test_receipt_store_aliases_macos.py
 scripts/tests/test_receipt_store_boundary.py
+scripts/tests/test_release_source.py
 scripts/tests/test_review_gate_loader.py
 scripts/tests/test_review_migration.py
 scripts/tests/test_review_reader_parity.py

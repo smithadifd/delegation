@@ -14,9 +14,10 @@ if [ "$MODE" = links ]; then
 python3 -I -B - "$SOURCE" "$@" <<'PY_LINKS'
 """Link one part of a tagged release into this account, or take it away.
 
-Install checks the release and upstream before linking anything. Only the
-link record is replaced. Remove needs a recorded link whose text still
-matches this checkout, or settings whose bytes match this checkout's record.
+Install checks the release and upstream before linking anything. In the
+account configuration, only the link record is replaced. Remove needs a
+recorded link whose text still matches this checkout, or settings whose
+bytes match this checkout's record.
 
 Exit 0: done. Exit 1: a write or a delete failed part-way; inspect the
 listed changes and resolve the error before retrying. A link or settings
@@ -517,7 +518,7 @@ def remove_loop(source):
         remove_settings(source, LANE_SETTINGS, LANE_RECORD, removed)
 
     finish(work, [], 'removed')
-    say('Removed the loop. The checkout, with ' + UPSTREAM + ' in it, can now be deleted by hand: ' + source)
+    say('Check any retained links before deleting this checkout by hand (including ' + UPSTREAM + '): ' + source)
 
 
 COMMANDS = {('--loop',): install_loop, ('--loop', '--remove'): remove_loop}

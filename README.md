@@ -435,13 +435,17 @@ link and no settings file. It then:
   file. The file keeps lanes from editing the checkout.
 
 The installer records only links it creates in `.claude/.loop-install-links.json`.
-That record is the only file it replaces. It leaves matching links alone and
-refuses if a link path is occupied by something else or the record is invalid.
-To update, check out the new tag and run the same command again. If a write
+That record is the only file it replaces in your account configuration.
+It leaves matching links alone and refuses if a link path is occupied by
+something else or the record is invalid. To update, check out the new tag
+and run the same command again. If the pin changes, Git may replace tracked
+files in `.skills-upstream` inside the checkout. If a write
 fails, inspect the listed changes and resolve the error before retrying.
 
-Install and removal lock the `.claude` folder. If another run holds the lock,
-the command stops immediately. Don't change these files with other tools during
+Install checks `CLAUDE_CONFIG_DIR` and `SKILLS_UPSTREAM_DIR` before locking
+the `.claude` folder, then checks the release under the lock. Removal takes
+the same lock. If another run holds it, the command stops immediately.
+Don't change these files with other tools during
 either command: a tool that ignores the lock can replace a link between the
 check and deletion, and removal would delete the replacement, even a regular file.
 

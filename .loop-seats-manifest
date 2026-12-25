@@ -1,5 +1,7 @@
 .loop-seats-executables
 agents/contract-lint.md
+guard-paths.d/.keep
+guard-paths.d/seats.json
 launchd-kit/continuation.py
 launchd-kit/elect.sh
 launchd-kit/elicitation.py

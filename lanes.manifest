@@ -1,4 +1,4 @@
-sha 935b1c3c033f1b145f51de59b2e52bc7050b6abf
+sha e1ae73cb49c3bd591250a6197b42c06b4553f964
 9c6a1074821af7e3231a3540aacf6c7b97c6b8e6 .github/scripts/check_agent_frontmatter.py
 5043a29b6ac8990fa4172830b85e63042e1b4d0e .github/scripts/check_effort_pins.py
 fa87ed2e93d07274e0b19957445f14b3b9f13f21 .github/scripts/check_skill_descriptions.py
@@ -12,8 +12,8 @@ fc43b2de860e92c7a8a93694ead56e6ea2d8c20a guard-path-examples.d/mirror.json
 5434b2b7c28ebec18f5887507347d0f5d3ec7d9d guard-path-examples.d/plumbing.json
 b9706e4f53b5204069999c1d84ca68ce37d43108 guard-path-examples.d/review-runner.json
 b7ec5e970957ba2915fd36dac13b174aa893144d guard-path-examples.d/seats.json
-8caf6f7f36d8b147e8b05f02bac61f21bfd28ea2 guard-path-examples.json
-10d1ec99b723270721811dde5213cfdf4b4faf8a guard-paths.json
+46a31ca741a5725ab9fd169a24efbd4839856640 guard-path-examples.json
+07391e09ad5cf1cf413e578c91b3e6883806f758 guard-paths.json
 93536d5b78093fb79291b02dafe34127ad2f1417 install-profiles/linear.txt
 7ee959f2b1b462c48b790c105d41725b64b03c9f job-host-vendor.pin
 aee0307b45efbaf61cf11c0e03d366fd6bb48f76 lanes-vendor.pin

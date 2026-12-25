@@ -1,4 +1,4 @@
-sha 185710115bc7b68ec1f709ef05170ccabf7ef188
+sha a604aa5b6e766a8499087d7b85fe552a871b1c68
 9c6a1074821af7e3231a3540aacf6c7b97c6b8e6 .github/scripts/check_agent_frontmatter.py
 5043a29b6ac8990fa4172830b85e63042e1b4d0e .github/scripts/check_effort_pins.py
 fa87ed2e93d07274e0b19957445f14b3b9f13f21 .github/scripts/check_skill_descriptions.py
@@ -24,11 +24,11 @@ ad44dbe75f9953a7e545dad27b8e27a6c54da33a launchd-kit/continuation.py
 60e6303231c7339b85eb6a934291778a1d1daa14 launchd-kit/notify-owner.sh
 e99e7c3ea12d92dab8cdc85daf3be3ee3de657b3 launchd-kit/records.py
 203c461e907c8315250fc6a8a3347d424d716b94 launchd-kit/test-continuation.py
-5da850f3ee4235f70497e7a784b6c428a9045a5a launchd-kit/test-elect.sh
-46e9f04742ee3cdbcd5888e713f3cd6f10907cc0 launchd-kit/test-elicitation.py
+fe0d5720b53ff05d524ebbf661c6f00e51f67b35 launchd-kit/test-elect.sh
+5a88858e32f7e9a546447efeae3cadc05da32f27 launchd-kit/test-elicitation.py
 023a1e484f101423d3a767aa174574655e8b151a launchd-kit/test-records.py
 a20949ebd0bf09593a98241a45c7a41c154b0ab1 launchd-kit/test_elect_identity.py
-2639e23f3d59a1e720d1aca43ffedb74ee6828cb layers.json
+ee0d37ae461f415e8baecdcd3bff438fde0acb5a layers.json
 5e3be5a05aee81883987917d6eedee62aaefc311 review-gate-vendor.pin
 d40a77fd34a5c0108cfbaa4b996edc1ca9eef1eb scripts/adapter_registry.py
 3de95b4bf724bd80f77f9b457c7c68144804a8e2 scripts/adapters/README.md
@@ -144,7 +144,7 @@ cb3e18ec91337c6ff317055e437e9f3dc605746b scripts/review_migration_legacy.py
 6e3078a15203b61d26e5eb1c20c68403f92c4154 scripts/roadmap-status-probe.py
 a58e62d3b87ae2647f9dbca9591bdd273fa04d46 scripts/roll-dispatch.sh
 198e78f7c28ebe6b2f2988d2e7ca7281f85d2e51 scripts/roll-land.sh
-dbe0614355d90e1864e920aaedb378757dc6b98e scripts/roll-post-fix.sh
+f63c71369b8fb470f3be1a97c4f56dbfa3542d7c scripts/roll-post-fix.sh
 1fd8682f9bfbf8000f6c2877f21259ee066e7273 scripts/roll-prepare-decisions.py
 45c59eef95fdec6de5d77df8cb3e0d7fdc071050 scripts/roll-queue.sh
 2088cee06e66b95fdeda268512b56642c0da2f25 scripts/roll-verify.sh
@@ -281,7 +281,7 @@ b7181c21b9de98f7854e9ac78bec70b8df2d98af scripts/tests/parity_record_base.py
 ff357fbd64b6d1c8146ff04124d77bab748a2319 scripts/tests/test-pool-gate-sandbox-tree.sh
 e3a24484b916a83261278d0ea9b686e9e5829ca0 scripts/tests/test-roll-land.sh
 f30acf7a56bd1edbf085bb649a60e31f46ad7806 scripts/tests/test-roll-post-fix-reviewed-base.sh
-54fd287ce1e2000a15b4b54a019d7345e5bc6bee scripts/tests/test-roll-post-fix.sh
+626ee0dbfc1879dc0ed4cc79ecfb22dadd895c2a scripts/tests/test-roll-post-fix.sh
 923e886f411d55b44781d70d717fff9fa5089276 scripts/tests/test-roll-queue-gitdir-envelope.sh
 6b89994304b52eb4fd7078b6711b702ba90d922c scripts/tests/test-roll-queue.sh
 311f096815e67716ab6112cb011532b566d3b3a9 scripts/tests/test-sandbox-envelope.sh
@@ -869,7 +869,7 @@ cbe25471462b2756b6d7b67eb94c6ac74b6ab930 skills/launch-seat/references/disk-floo
 d452189d63ad66e1cfa8acbcf4c151ec2a4cb31c skills/launch-seat/tests/test_design_trigger_registration.py
 7b397b236c5a1adc2aea24c9be83a6e20649e915 skills/launch-seat/tests/test_launch_rows.py
 ba04bf437d299cb720c8fc757e0981f442997d5e skills/launch-seat/tests/test_skill_size.py
-4f63a59608d062dd4f8d7d5d15e5646383d5e3ad skills/orchestrate/SKILL.md
+b1ec4cdcb891254725a688e039fbf7574128b666 skills/orchestrate/SKILL.md
 4d4cf687841a1844b1035569c06332a7e776c886 skills/orchestrate/brief_invariants.py
 dab22a42dadfb1806c6a9b78e12e566e36528241 skills/orchestrate/builder_return_check.py
 16250d92151b6ddcc15321fe3d782b200758f1f6 skills/orchestrate/ci_invocation_check.py
@@ -908,12 +908,12 @@ f9963839e462cab9f5fb5de66ce4d093d785c34e skills/orchestrate/references/design-se
 d9a942c988eef4ea63fdd13cf11baac0a730c1ec skills/orchestrate/references/designs/RV1-RV2/ticket-design.md
 11cdcd547607fb9bdfec29391e1d98654284c7a6 skills/orchestrate/references/director-seat.md
 e67e451fe6333555e4d95e2a9ff1855f6d7ed730 skills/orchestrate/references/ff-push.md
-eac03a271c29488d3dcbe004d12e9ebdb17e4377 skills/orchestrate/references/grok-review-form.md
+2cbe510d7fb821c7371ca501b4d9d5dbec1731c0 skills/orchestrate/references/grok-review-form.md
 a720b33fd71fb988ab4c234e457a032cde1f9a0f skills/orchestrate/references/h-sweep-row-template.md
 69e07d002d72c752f83932f8af657697b2ff9a5f skills/orchestrate/references/handoff-packet-template.md
 d917f4ac051d3470c0a27af17a2a2e555a84c77e skills/orchestrate/references/launch-seat-trust.md
 288cb04e661dc9834f70ffaa54c0c400662459dd skills/orchestrate/references/mandate-template.md
-b1d16541a69cf5af97a7fb7abb0e238d3f28fe3e skills/orchestrate/references/overlay-deny-task.yml
+56692a5bec2dd9ec8cc1d3ab3b9cdb1d042fbd7b skills/orchestrate/references/overlay-deny-task.yml
 22a8f8243afe263602d5f6f70cc031ff529372c1 skills/orchestrate/references/reduced-assurance.md
 e86b9a559469d9d4c550f09af90477542bb0f75f skills/orchestrate/references/review-briefs/delta-review.sh
 522227fe725d5239392351248ec317c1a95db69a skills/orchestrate/references/review-briefs/mk-docs-review.sh
@@ -929,7 +929,8 @@ d62b4dc32d2ccc8e31dd823f5b7416acf5bc8e47 skills/orchestrate/references/seat-card
 744d3ee23ab50b0f38d8597900d6dc1b033176a0 skills/orchestrate/references/seat-cards/roll-wrap.md
 8f52f0e9cf56ac55dc40e20689567e4e8c06a13b skills/orchestrate/references/seat-cards/roll.md
 7b2ee535177b8ceb62b1532fc125b323c748d496 skills/orchestrate/references/seat-read-delegation.md
-ed16ec77dd7614b8e616e88be44164e4c2e35b92 skills/orchestrate/references/second-harness-seat-form.md
+b2b74f0a63cecfac1b7de30847893242469ec75c skills/orchestrate/references/second-harness-builder-form.md
+cb24a804d687aa55acd9ab6784609deffcc35e11 skills/orchestrate/references/second-harness-seat-form.md
 77802f02d670f3f071a49a521a08c0fd8f9edf8d skills/orchestrate/review_runner_adapter.py
 c81568253488492109c664e45204cc950ce939e5 skills/orchestrate/review_split.py
 e742dd9180c9eb0a241d1b36d24683eb85652b94 skills/orchestrate/review_summary.py
@@ -1003,7 +1004,7 @@ e5c4436f8a049ebcc5ae76dc1b6b4f77b2d8dc2e skills/orchestrate/tests/test_row_paths
 9dfbccfb0f1b55e6c786eed69eda0add5fb40d5e skills/orchestrate/tests/test_row_resume.py
 df09c48351c0b011360addcac93fce57cc4e5a94 skills/orchestrate/tests/test_sandbox_expected_failures.py
 9941352f9453f459e0ba9e616204d3832cff2037 skills/orchestrate/tests/test_seat_card_loop_pins.py
-03244c2864360a88fd86463bd5062eddedb57f1a skills/orchestrate/tests/test_seat_cards_records.py
+d28acac1cbaa716304a39058e67240ce3bed506a skills/orchestrate/tests/test_seat_cards_records.py
 4e08d4d89f386f73a8f2c2df51367775bae670a9 skills/orchestrate/tests/test_seat_context_posture.py
 90fe44ed83b467cb1fd4103cc9731834a233a072 skills/orchestrate/tests/test_seat_read_delegation.py
 e37bd9bd9e9df1c7c31d27c20650b1fe6b3bcba6 skills/orchestrate/tests/test_skill_no_harness_map_gate.py

@@ -156,18 +156,32 @@ LANE_TMP="$TMP/lane-tmp"
 mkdir -m 700 "$LANE_TMP"
 MIRROR="$TMP/toolkit"
 mkdir -p "$MIRROR/scripts"
+# The adapters part's lane-folders list, by the name the reader gives it.
+LANE_FOLDERS=$(python3 -B -c 'import runpy, sys
+print(runpy.run_path(sys.argv[1])["LANE_FOLDERS_FILE"])' "$READER_SOURCE/review_receipts.py") || LANE_FOLDERS=""
+if [ -z "$LANE_FOLDERS" ]; then
+  fail "the receipt reader names its lane-folders list"
+  exit 1
+fi
 for entry in "$ROOT"/scripts/*; do
   case "${entry##*/}" in
-    roll-land.sh|review_receipts.py|receipt-sandbox-roots.txt|receipt-temp-roots.txt|receipt-lane-folders.txt) ;;
+    roll-land.sh|review_receipts.py|receipt-sandbox-roots.txt|receipt-temp-roots.txt|"$LANE_FOLDERS") ;;
     *) ln -s "$entry" "$MIRROR/scripts/${entry##*/}" ;;
   esac
 done
 cp "$SCRIPT" "$MIRROR/scripts/roll-land.sh"
 cp "$READER_SOURCE/review_receipts.py" "$READER_SOURCE/receipt-sandbox-roots.txt" "$MIRROR/scripts/"
-# The adapters part's lane-folders list: copied when the source tree has it,
-# skipped when it does not; the reader decides what a missing list means.
-if [ -e "$READER_SOURCE/receipt-lane-folders.txt" ] || [ -L "$READER_SOURCE/receipt-lane-folders.txt" ]; then
-  cp "$READER_SOURCE/receipt-lane-folders.txt" "$MIRROR/scripts/"
+# The lane-folders list: copied when the source tree has it, skipped when it
+# does not; the reader decides what a missing list means.
+if [ -e "$READER_SOURCE/$LANE_FOLDERS" ] || [ -L "$READER_SOURCE/$LANE_FOLDERS" ]; then
+  cp "$READER_SOURCE/$LANE_FOLDERS" "$MIRROR/scripts/"
+fi
+if [ -e "$READER_SOURCE/$LANE_FOLDERS" ] || [ -L "$READER_SOURCE/$LANE_FOLDERS" ]; then
+  if [ -f "$MIRROR/scripts/$LANE_FOLDERS" ] && [ ! -L "$MIRROR/scripts/$LANE_FOLDERS" ]; then
+    pass "the mirror holds the lane-folders list the source tree has"
+  else
+    fail "the mirror holds the lane-folders list the source tree has (no regular file [$LANE_FOLDERS])"
+  fi
 fi
 cp "$READER_SOURCE/../guard-paths.json" "$MIRROR/guard-paths.json"
 cp -R "$READER_SOURCE/../guard-paths.d" "$MIRROR/guard-paths.d"

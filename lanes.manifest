@@ -816,7 +816,7 @@ ba5d76f87abe099d2270e9156951574f88cb5201 skills/chart-wave/chart_brief_lint.py
 c84913bc5ceef958b8bf00c8bad5afcd94242598 skills/chart-wave/config.json
 3d60f279fa209ce98bdb3352eac265a349d353e3 skills/chart-wave/defaults.json
 d9f8cce7f8212affaa215cd73f73eb86b039b10e skills/chart-wave/ledger_survey.py
-7c9ee86049132c339236e013b7c453e9da6b6ba1 skills/chart-wave/mirror_gap.py
+556686157565c01d2eddf2a50a3bbf779461fd2f skills/chart-wave/mirror_gap.py
 72f3b335479b1d3840caeb956879769c2d8a4c1f skills/chart-wave/references/00-ceremony-and-merge-class.md
 8936c6e737e0b1cca3883e72622f2cc7340f5471 skills/chart-wave/references/01-intent-contracts.md
 f4a7359d566fbfbadb1ce9025c70560cbc53cebe skills/chart-wave/references/02-elicitation-demarcation.md
@@ -836,7 +836,7 @@ fd938fab662583495fa15fec82622458057133d3 skills/chart-wave/references/15-step-5-
 3add0001241531d0c5b96e9410caf05a51480e55 skills/chart-wave/references/90-when-to-run-and-model-selection.md
 771724366b7f21b9ba965d3f7a77f59f5f3d13cc skills/chart-wave/references/91-safety-rails.md
 0693c2832b963f4a8b2270cf143a8b3f871c4cdf skills/chart-wave/references/92-gotchas.md
-169122b7f131549f1cf631b3fb27b6cf26413aa0 skills/chart-wave/references/93-files.md
+c1748bda67cd1ddda2fd32b2b7364eaec92e0e76 skills/chart-wave/references/93-files.md
 02579b528ef99513e72deb25403711d221d93b3e skills/chart-wave/sot-caller-allowlist.txt
 a2ac511a3d4ab02ace89ed20def111f4dff1b559 skills/chart-wave/tests/conftest.py
 8f2ab207c4d53da56223dad2678a483248787082 skills/chart-wave/tests/fixtures/queue_no_slice.md
@@ -846,10 +846,10 @@ a97b8b4c216eb742e8c9393b225a071ac8350e85 skills/chart-wave/tests/fixtures/queue_
 83a26ed9eb46a7f91f720669d1baabbb6665884d skills/chart-wave/tests/fixtures/queue_tail_rules.md
 2624da66b2dbf080850d86103e9c880fcae03280 skills/chart-wave/tests/fixtures/sot_fixture.md
 9a54360bd1f850464715fbfff6aaf3fed21d2653 skills/chart-wave/tests/test_chart_brief_template.py
-b5ee925227ff34a5b19ae6e47043e8c009814c8f skills/chart-wave/tests/test_chart_wave_harness_root_resolution.py
+519d98a2a3aef94ac076a4f627cee0aae0de7291 skills/chart-wave/tests/test_chart_wave_harness_root_resolution.py
 84a719e88019e9bfe7c54962ffa4614cfa354541 skills/chart-wave/tests/test_kickoff_read_budget.py
 aa8848cf1228ad115e982c8ac4c4fcabe0782d1e skills/chart-wave/tests/test_ledger_survey.py
-24eaaea90c3a3572bf9c10bad756e62723e3cec6 skills/chart-wave/tests/test_mirror_gap.py
+e0d40c75a6fae901ae8aea8aa0913c35bd03c9a6 skills/chart-wave/tests/test_mirror_gap.py
 5736e73f3130b268155f1bb97c5cda97e73ab074 skills/chart-wave/tests/test_origin_doc_contract.py
 67d6bdb4f6f45989f2e80193f7d60325962f0826 skills/chart-wave/tests/test_size_l_decomposition.py
 1cc412fb67c941e7218b62b6c419d0f05366a57f skills/chart-wave/tests/test_skill_chapter_parity.py

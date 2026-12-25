@@ -29,9 +29,11 @@ lanes part's files in P that the core pin does not own, and
 .lanes-executables), and .lanes-executables, which lists the members with
 mode 100755, each one sorted path per line. The exact export is P union R
 plus lanes.manifest. In a joint export R also holds the loop and seats
-workflow, that part's list of test files and fixtures, and the list of those
-with mode 100755. Four more shell files were added here and are in no export:
-delegation-source.pin, scripts/release-source.py,
+workflow, that part's member list, and the list of the members with mode
+100755. The export's member list named only test files and fixtures; the part's
+code, skills and cards joined it here. Six more shell files were added here and
+are in no export: delegation-source.pin, package-changes.txt,
+scripts/release-source.py, scripts/tests/test_draft_round_required_jobs.py,
 scripts/tests/test_release_source.py and .github/workflows/release-source.yml.
 
 `core-vendor.pin` owns only the core set C within P, not the complete

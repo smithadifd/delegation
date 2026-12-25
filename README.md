@@ -26,7 +26,8 @@ This repository ships these parts:
   because the release tool lists every new loop or seats file. The part's
   other guard data was in the package before that rule and is on no member
   list: `guard-paths.json`, `guard-path-examples.json`, and `seats.json` and
-  `.keep` in `guard-path-examples.d/`. `adapters.json` and `jobs.json` in
+  `.keep` in `guard-path-examples.d/`. The part's files that the core pin
+  names are on no member list either. `adapters.json` and `jobs.json` in
   `guard-paths.d/` belong to parts that have no member list.
   `.lanes-owned-manifest` lists every file this repository owns.
 - **The review runner, as it stands**: `scripts/review`, which runs one

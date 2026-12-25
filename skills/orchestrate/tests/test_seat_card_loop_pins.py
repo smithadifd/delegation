@@ -11,7 +11,10 @@ loaded from the loop tests that own them, never copied.
 from __future__ import annotations
 
 import importlib.util
+import json
+import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -50,6 +53,11 @@ DESIGN = _load(
     "pre_seat_lint_design_test_seat_card_loop_pins",
     ROOT / "skills" / "orchestrate" / "tests" / "test_pre_seat_lint_design.py",
 )
+ROW = _load(
+    "row_item_test_seat_card_loop_pins",
+    ROOT / "scripts" / "tests" / "test_row_item.py",
+)
+LAUNCH_SEAT = ROOT / "scripts/launch-seat.sh"
 
 
 def _flat(path: Path) -> str:
@@ -189,3 +197,129 @@ def test_the_checker_rule_selects_the_stamp_lint():
     text = f"Collision group: {path}."
     assert DESIGN.DB.design_refusal("R1", text) == "design_block_missing: R1"
     assert DESIGN.DB.design_refusal("R1", text + "\n\n" + DESIGN.FULL_BLOCK) is None
+
+
+def launch_seat_ensure_calls() -> list[list[str]]:
+    """Every ``launch_rows_run ensure ...`` call in scripts/launch-seat.sh, as its words after
+    ``launch_rows_run``."""
+    calls = []
+    for line in LAUNCH_SEAT.read_text(encoding="utf-8").splitlines():
+        if line.strip().startswith("launch_rows_run ensure "):
+            calls.append(shlex.split(line, comments=True)[1:])
+    return calls
+
+
+def launch_seat_ensure_calls_by_function() -> dict[str, list[list[str]]]:
+    """Every ``launch_rows_run ensure ...`` call in scripts/launch-seat.sh, as its words after
+    ``launch_rows_run``, keyed by the shell function (a ``name() {`` line at column 0) that holds
+    it."""
+    calls: dict[str, list[list[str]]] = {}
+    function = ""
+    for line in LAUNCH_SEAT.read_text(encoding="utf-8").splitlines():
+        head = line.rstrip()
+        if head.endswith("() {") and not line[:1].isspace():
+            function = head[: -len("() {")]
+        if line.strip().startswith("launch_rows_run ensure "):
+            calls.setdefault(function, []).append(shlex.split(line, comments=True)[1:])
+    return calls
+
+
+def test_ensure_calls_match_row_source_contract():
+    by_function = launch_seat_ensure_calls_by_function()
+    expected = ["claim_launch_rows", "continue_launch_items", "preflight_launch_rows"]
+    assert sorted(by_function) == expected, f"expected one ensure call in each of {expected} in {LAUNCH_SEAT}, found {by_function}"
+    for function, found in by_function.items():
+        assert len(found) == 1, f"expected one ensure call in {function}, found {found}"
+    assert len(launch_seat_ensure_calls()) == 3, launch_seat_ensure_calls()
+    calls = {
+        "check": by_function["preflight_launch_rows"][0],
+        "mint": by_function["claim_launch_rows"][0],
+        "continuation": by_function["continue_launch_items"][0],
+    }
+    assert "--check" in calls["check"], calls
+    assert "--check" not in calls["mint"] and "--check" not in calls["continuation"], calls
+    for name, words in calls.items():
+        expected = ROW.ROW_ENSURE_WORDS
+        if name == "check":
+            expected = [*expected, "--check"]
+        assert words == expected, f"{name} ensure differs from the row source contract"
+
+
+def dry_run_env(tmp_path):
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    called = tmp_path / "called"
+    for name in ("cmux", "claude", "pgrep", "omp"):
+        executable = fake_bin / name
+        executable.write_text(f"#!/bin/sh\necho {name} >> {shlex.quote(str(called))}\nexit 97\n")
+        executable.chmod(0o755)
+    env = dict(os.environ, HOME=str(tmp_path), XDG_CONFIG_HOME=str(tmp_path / "config"),
+               PATH=f"{fake_bin}{os.pathsep}{os.environ['PATH']}")
+    for key in ("LEDGER_DB", "CLEANUP_SEAT", "CLEANUP_ITEMS_REGISTRY"):
+        env.pop(key, None)
+    return env, called
+
+
+def test_judgment_start_lines(tmp_path, pool_environment):
+    env, called = dry_run_env(tmp_path)
+    env["XDG_CONFIG_HOME"] = str(pool_environment)
+    brief = tmp_path / "judgment-brief.md"
+    brief.write_text("judgment brief\n")
+    scratch = tmp_path / "judgment-continuation"
+    scratch.mkdir()
+    packet = scratch / "handoff-judgment.txt"
+    packet.write_text("continuation brief\n")
+    # The continuation chooses the ROLL card from its prior launch.
+    (scratch / "seat-lifecycle.tsv").write_text(
+        f"2026-11-02T00:00:00Z\tlaunch\tjudgment\tomp\t{ROOT}\tworkspace:7001\t-\t7001\tworkspace\t-\t-\t-\t-\n")
+    (scratch / "launch-ledger.tsv").write_text(
+        f"2026-11-02T00:00:00Z\tROLL\tomp\tp/m\thigh\t{ROOT}\t{brief}\tworkspace:7001\t7001\tlaunched\t-\t-\n")
+    for kind in ("CHART", "ROLL", "MERGE", "SWEEP", "continuation"):
+        result = subprocess.run(
+            [LAUNCH_SEAT, "--kind", kind, "--harness", "omp", "--model", "p/m", "--thinking", "high",
+             "--cwd", ROOT, "--brief", packet if kind == "continuation" else brief,
+             "--scratch", tmp_path / f"judgment-{kind}", "--name", f"judgment-{kind}", "--dry-run", "--no-census"],
+            text=True, capture_output=True, env=env)
+        assert result.returncode == 0, result.stderr
+        starts = [line for line in result.stdout.splitlines() if line.startswith("omp ")]
+        assert starts == [f"omp --cwd {ROOT} --model p/m --thinking high"], kind
+    assert not called.exists()
+
+
+def test_default_close_launch_is_dry_run_safe_with_fake_tools(tmp_path):
+    env, called = dry_run_env(tmp_path)
+    config = Path(env["XDG_CONFIG_HOME"]) / "harness-core"
+    config.mkdir(parents=True)
+    (config / "session-launch.json").write_text(json.dumps({"launcher": str(LAUNCH_SEAT)}))
+    brief = tmp_path / "handoff-close.txt"
+    brief.write_text("/session-handoff --write\n")
+    worktree = tmp_path / "worktree"
+    worktree.mkdir()
+    result = subprocess.run(
+        [ROOT / "scripts/session-launch.sh", "close", "R1", "--harness", "claude",
+         "--model", "claude-opus-5-5", "--effort", "high", "--cwd", worktree, "--brief", brief,
+         "--scratch", tmp_path / "scratch", "--name", "close-default", "--cmux", "cmux",
+         "--pgrep", "pgrep", "--dry-run", "--no-census", "--no-watch"],
+        text=True, capture_output=True, env=env)
+    assert result.returncode == 0, result.stderr
+    documented_kind = re.search(r"you are the ([A-Za-z]+) seat", result.stdout.replace("\\ ", " "))
+    assert documented_kind is not None
+    assert documented_kind.group(1) == "CLOSE"
+    start_lines = [
+        line for line in result.stdout.splitlines() if line.startswith("claude ")
+    ]
+    assert len(start_lines) == 1, (
+        f"expected exactly one Claude start line; stdout={result.stdout!r}"
+    )
+    assert shlex.split(start_lines[0]) == [
+        "claude",
+        "--model",
+        "claude-opus-5-5",
+        "--name",
+        "close-default",
+        "--effort",
+        "high",
+    ], "default CLOSE launch must render its exact Claude argv"
+    assert "you are the CLOSE seat" in result.stdout.replace("\\ ", " ")
+    assert "director.md" in result.stdout
+    assert not called.exists(), "dry-run must not invoke cmux, claude, or pgrep"

@@ -93,8 +93,16 @@ parallel.
 **Every ROLL kickoff carries the mandatory default closing instruction**
 (`orchestrate` § 9's matching BINDING clause). State that the final act is to
 write `handoff-<seat>.txt` and launch one fresh process through
-`scripts/launch-seat.sh launch --kind CLOSE`, passing the packet, shared
-scratch, and worktree paths. That process invokes `/session-handoff --write`,
+`scripts/session-launch.sh close <ITEM>`, using the first worked row in the
+packet. Pass `--harness claude --model <model> --name <name>`, optional
+`--effort <effort>`, and absolute paths for
+`--brief <packet> --scratch <shared scratch> --worktree <repo>:<dir>`.
+With no launcher registered, the command records the close as owed in
+`LEDGER_DB` (an absolute path to the existing ledger) and prints a line for
+the person to run. With no worked rows use
+`scripts/session-launch.sh close --no-worked-rows` with the same options:
+the close still launches or prints, with no item to record or clear.
+That process invokes `/session-handoff --write`,
 reads each chapter only when its step is reached, runs the complete ritual,
 writes exactly one canonical stamp, performs its own delivery, and writes
 `done.txt` only after success. It does not use WRAP/STOP succession.

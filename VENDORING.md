@@ -31,10 +31,17 @@ mode 100755, each one sorted path per line. The exact export is P union R
 plus lanes.manifest. In a joint export R also holds the loop and seats
 workflow, that part's member list, and the list of the members with mode
 100755. The export's member list named only test files and fixtures; the part's
-code, skills and cards joined it here. Six more shell files were added here and
+code, skills and cards joined it here. Seven more shell files were added here and
 are in no export: delegation-source.pin, package-changes.txt,
 scripts/release-source.py, scripts/tests/test_draft_round_required_jobs.py,
-scripts/tests/test_release_source.py and .github/workflows/release-source.yml.
+scripts/tests/test_install_loop.py, scripts/tests/test_release_source.py and
+.github/workflows/release-source.yml.
+
+`skills-upstream.pin` is a package file that was added here too. It names the
+repository, tag and commit of the skills tree that `install.sh --loop` fetches
+and `scripts/review` reads. When it moves, move
+`scripts/tests/fixtures/review-adapter-pinned/PIN_SHA` with it; a test keeps the
+two commits equal.
 
 `core-vendor.pin` owns only the core set C within P, not the complete
 upstream core repository. Core-owned bytes change upstream first, then arrive

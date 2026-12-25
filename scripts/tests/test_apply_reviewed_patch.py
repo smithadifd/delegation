@@ -1810,6 +1810,16 @@ def test_harden_requires_authoritative_child(rig, coverage):
     assert not rig.gh_log.exists()
 
 
+def test_harden_child_closed_before_the_check_still_covers_its_finding(rig):
+    """Current behaviour: coverage does not read the child's status."""
+    harden_pair(rig)
+    child(rig, finding())
+    append_event(rig, "item.state", "it-child", {"status": "closed"})
+    listed = rig.authority.fixture.ledger_cli("query", "--item", "it-child", "--status", "closed")
+    assert listed.returncode == 0 and "it-child" in listed.stdout, listed.stdout + listed.stderr
+    applied(rig.run(), rig, 1)
+
+
 def test_same_locator_distinct_hardens_need_distinct_sources(rig):
     first, second = finding(description="first"), finding(description="second")
     harden_pair(rig, findings=(first, second))

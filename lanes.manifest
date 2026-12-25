@@ -1,4 +1,4 @@
-sha 7ac1a0b69f726809e6e14c935b3fcf13e18ef5e0
+sha 128a6a99b425c12ee7f8b64ef5ca097c180aecb3
 9c6a1074821af7e3231a3540aacf6c7b97c6b8e6 .github/scripts/check_agent_frontmatter.py
 5043a29b6ac8990fa4172830b85e63042e1b4d0e .github/scripts/check_effort_pins.py
 fa87ed2e93d07274e0b19957445f14b3b9f13f21 .github/scripts/check_skill_descriptions.py
@@ -1073,7 +1073,7 @@ cf2f140c11aa72b68b0f8db978485ee1a4ec1918 skills/session-handoff/references/28-st
 477fac846f043e8d985bb207dfd33bdd53a895ca skills/session-handoff/references/90-model-selection.md
 1bd71a5a35c182cd7080d07589468c5211b1fbd2 skills/session-handoff/references/91-safety-rails.md
 07c1201901e7fe7dba877a77eb639d7a0393926f skills/session-handoff/references/92-gotchas.md
-fc5bf7cb68983bc0c6e7e8fe50d6976fda0f3d90 skills/session-handoff/references/93-files.md
+1850bfea450d1d22a923bcb1163fe4e9a293843e skills/session-handoff/references/93-files.md
 e1108f2cb364b4de679bb91f3206e4e04a01319d skills/session-handoff/references/close-receipt.md
 05fd5aa4b3373650260352fbabd18ea2b78d7d58 skills/session-handoff/references/contract-v3-fields.md
 3aea63faca5bac9b95a69f4254e68832211aeb4e skills/session-handoff/references/ledger-formats.md

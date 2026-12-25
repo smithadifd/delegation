@@ -58,7 +58,10 @@ make sense.
   that change in another repository instead. The `adapters` and `jobs` files
   in the package, as the `parts` map in `layers.json` names them, are still
   edited in claude-toolkit, and both reviews of a release check its diff for
-  them because no command here refuses them. Every release change gets two
+  them because no command here refuses new bytes in them. Adding, removing or
+  renaming a package file, or changing its mode, takes a line in
+  `package-changes.txt`, which VENDORING.md describes; the commands there then
+  rebuild the lists. Every release change gets two
   independent reviews, by two different AI model families, neither of which
   wrote the change. claude-toolkit is not published,
   and no step in this README needs a checkout of it.

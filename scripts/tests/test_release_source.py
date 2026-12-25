@@ -2,10 +2,12 @@
 
 `hub` stands in for the published repository: a tagged release whose package
 has lanes and loop-seats members, one file that no list but the ownership list
-names, and one file for each of the core, review-gate and job-host pins, with
-the last two pins themselves. Releases are checked in a fresh clone of it, made over
+names, one file for each of the core, review-gate and job-host pins, with the
+last two pins themselves, the parts map, and three files that a part names but
+no member list does. Releases are checked in a fresh clone of it, made over
 file:// so that it holds only what a branch or tag still reaches.
 """
+import json
 import os
 from pathlib import Path
 import re
@@ -25,7 +27,15 @@ PINNED = [(CORE_PIN, CORE, CORE), (GATE_PIN, GATE, 'gate.py'), (HOST_PIN, HOST, 
 FILES = {
     'lanes/a.sh': 0o755, 'lanes/b.txt': 0o644, 'seats/c.py': 0o644, 'seats/run.sh': 0o755,
     CORE: 0o644, GATE: 0o644, HOST: 0o644, SUPPORT: 0o644, GATE_PIN: 0o644, HOST_PIN: 0o644,
+    'layers.json': 0o644, 'seats/late.py': 0o644, 'review/run.sh': 0o755, 'review/lib.py': 0o644,
 }
+# The last key names no file here, as some of the real map's keys do not.
+PARTS = {
+    'lanes': 'lanes', 'seats': 'seats', 'review': 'review-runner', 'support': 'jobs', 'launchd-kit': 'jobs',
+    'core': 'mirror', 'skills': 'mirror', 'job-host': 'jobs', 'scripts': 'plumbing', 'scripts/absent.py': 'loop',
+}
+CHANGES = 'package-changes.txt'
+RUNNER = ('.review-runner-manifest', '.review-runner-executables')
 LISTS = {
     '.lanes-manifest': ['.lanes-executables', 'lanes/a.sh', 'lanes/b.txt'],
     '.lanes-executables': ['lanes/a.sh'],
@@ -124,6 +134,22 @@ def refresh_and_commit(repo):
     return commit(repo, 'records')
 
 
+def declare(repo, *lines, previous='v0.1.0'):
+    """Write the declaration, with its own line when the previous release has no such file."""
+    known = CHANGES in git(repo, 'ls-tree', '--name-only', 'v0.1.0' if previous == 'v0.0.9' else previous).split('\n')
+    lines = sorted([*lines, *([] if known else [f'shell {CHANGES}'])])
+    write(repo, CHANGES, ''.join(f'{line}\n' for line in [f'previous {previous}', *lines]))
+
+
+def parts(repo, **more):
+    write(repo, 'layers.json', json.dumps({'parts': PARTS | more}))
+
+
+def listed(repo, name):
+    lines = (repo / name).read_text().splitlines()
+    return [line[41:] for line in lines[1:]] if name == PKG else lines
+
+
 def edit(repo, *paths):
     for path in paths or ('lanes/b.txt', 'seats/c.py'):
         write(repo, path, f'edited {path}\n')
@@ -151,12 +177,13 @@ def hub(tmp_path):
         write(repo, path, f'first {path}\n', mode)
     write(repo, GATE_PIN, '# note\n\n' + vendor_pin('review-gate', 'gate.py', 'store.py'))
     write(repo, HOST_PIN, vendor_pin('job-host', 'job-host/host.sh', HOST))
+    parts(repo)
     for path, lines in LISTS.items():
         write(repo, path, ''.join(line + '\n' for line in lines))
     commit(repo, 'package')
     write(repo, CORE_PIN, vendor_pin('harness-core', CORE).replace('b' * 40, blob(repo, CORE)))
-    write(repo, PKG, records(repo, TOOLKIT, FILES))
     write(repo, OWN, '')
+    record_by_hand(repo, TOOLKIT)
     own(repo, *(FILES.keys() - {CORE}), *LISTS, *SCRIPTS, OWN, PKG, CORE_PIN, 'README.md')
     commit(repo, 'extraction')
     git(repo, 'tag', 'v0.1.0')
@@ -421,23 +448,23 @@ def _executable_list(repo):
 
 
 @pytest.mark.parametrize('change, expected', [
-    (_add, ['added lanes/new.txt', 'control .lanes-manifest']),
-    (_remove, ['control .lanes-manifest', 'removed lanes/b.txt']),
-    (_rename, ['added lanes/new.txt', 'control .lanes-manifest', 'removed lanes/b.txt']),
+    (_add, ['added lanes/new.txt', 'control .lanes-manifest', f'control {OWN}']),
+    (_remove, ['control .lanes-manifest', f'control {OWN}', 'removed lanes/b.txt']),
+    (_rename, ['added lanes/new.txt', 'control .lanes-manifest', f'control {OWN}', 'removed lanes/b.txt']),
     (_change(CORE), [f'pinned {CORE}']),
-    (_change_core_and_own_it, [f'pinned {CORE}']),
+    (_change_core_and_own_it, [f'added {CORE}', f'control {OWN}', f'pinned {CORE}']),
     (_change(GATE), [f'pinned {GATE}']),
     (_change(HOST), [f'pinned {HOST}']),
-    (_change_and_disown, [f'not-owned {SUPPORT}']),
-    (_claim, [f'added {SUPPORT}', 'control .lanes-manifest', f'not-owned {SUPPORT}']),
+    (_change_and_disown, [f'control {OWN}', f'not-owned {SUPPORT}', f'removed {SUPPORT}']),
+    (_claim, [f'added {SUPPORT}', 'control .lanes-manifest', f'control {OWN}', f'not-owned {SUPPORT}',
+              f'removed {SUPPORT}']),
     (_executable_list, ['added seats/c.py', 'control .loop-seats-executables']),
 ], ids=['add', 'remove', 'rename', 'core', 'core-owned', 'gate', 'host', 'disowned', 'claimed-member', 'executables'])
 def test_a_change_outside_the_released_package_is_refused_by_name(hub, change, expected):
     paths = change(hub)
     head = commit(hub, 'outside')
-    before = (hub / PKG).read_bytes()
     assert findings(release_source(hub, 'refresh')) == expected
-    assert (hub / PKG).read_bytes() == before and not (hub / PIN).exists()
+    assert git(hub, 'status', '--porcelain') == ''
     # Records written by hand agree with the bytes, so only the scope refuses.
     record_by_hand(hub, head, paths)
     commit(hub, 'records by hand')
@@ -480,12 +507,12 @@ def test_a_pinned_file_outside_the_package_is_refused(hub, kind):
     git(hub, 'tag', 'v0.2.0')
     if kind == 'removed':
         (hub / path).unlink()
+        swap(hub, OWN, path + '\n', '')
     else:
         write(hub, path, 'second\n')
     head = commit(hub, kind)
-    before = (hub / PKG).read_bytes()
     assert findings(release_source(hub, 'refresh', previous='v0.2.0')) == [f'pinned {path}']
-    assert (hub / PKG).read_bytes() == before and not (hub / PIN).exists()
+    assert git(hub, 'status', '--porcelain') == ''
     record_by_hand(hub, head)
     commit(hub, 'records by hand')
     assert findings(release_source(clone(hub), 'check', previous='v0.2.0')) == [f'pinned {path}']
@@ -555,16 +582,23 @@ def test_a_file_that_the_candidate_does_not_own_is_refused_by_name(released):
     own(released, 'link')
     commit(released, 'outside every list')
     assert findings(release_source(clone(released), 'check')) == [
+        'added gate/new.py', 'added link', f'control {OWN}', 'removed README.md',
         'unowned README.md', 'unowned gate/new.py', 'unowned link']
 
 
 def test_owned_shell_changes_between_releases_pass(released):
     # One file added, one changed, one changed in mode, and the list itself.
     write(released, '.github/workflows/new.yml', 'name: new\n')
+    write(released, CHANGES, 'previous v0.1.0\n')
     write(released, 'README.md', 'changed\n')
     (released / SCRIPTS[1]).chmod(0o755)
-    own(released, '.github/workflows/new.yml')
+    own(released, '.github/workflows/new.yml', CHANGES)
     commit(released, 'shell')
+    # Named only by the ownership list, a new file could be a package file that claude-toolkit never gets.
+    assert findings(release_source(clone(released, 'undeclared'), 'check')) == [
+        'added .github/workflows/new.yml', f'added {CHANGES}', f'control {OWN}']
+    declare(released, 'shell .github/workflows/new.yml')
+    commit(released, 'declared')
     copy = clone(released)
     assert run(copy, SCRIPTS[0]) == (0, 'lanes ownership: ok\n', '')
     verified(release_source(copy, 'check'))
@@ -641,7 +675,428 @@ def test_a_lanes_only_release_has_no_loop_seats_lists(hub):
     verified(release_source(clone(hub), 'check', previous='v0.2.0'))
     swap(hub, OWN, 'seats/c.py\n', '')
     edit(hub, 'seats/c.py')
-    assert findings(release_source(hub, 'refresh', previous='v0.2.0')) == ['not-owned seats/c.py']
+    assert findings(release_source(hub, 'refresh', previous='v0.2.0')) == [
+        f'control {OWN}', 'not-owned seats/c.py', 'removed seats/c.py']
+
+
+PART_FILES = {'lanes': ('lanes/b.txt', '.lanes-manifest', '.lanes-executables'),
+              'seats': ('seats/c.py', '.loop-seats-manifest', '.loop-seats-executables')}
+VERBS = ['add', 'remove', 'rename', 'mode']
+
+
+def make(repo, verb, part):
+    """Make one change; return its line, the findings without that line, and each list's new and lost paths."""
+    path, members, executables = PART_FILES[part]
+    new = f'{part}/new.sh'
+    if verb == 'add':
+        write(repo, new, 'new\n', 0o755)
+        return (f'add {new} {part}', [f'added {new}'],
+                {name: ({new}, set()) for name in (members, executables, PKG, OWN)})
+    if verb == 'remove':
+        (repo / path).unlink()
+        return f'remove {path}', [f'removed {path}'], {name: (set(), {path}) for name in (members, PKG, OWN)}
+    if verb == 'rename':
+        (repo / path).rename(repo / new)
+        return (f'rename {path} {new}', [f'added {new}', f'removed {path}'],
+                {name: ({new}, {path}) for name in (members, PKG, OWN)})
+    (repo / path).chmod(0o755)
+    return f'mode {path} 100644 100755', [f'mode {path}'], {executables: ({path}, set())}
+
+
+def stage_as_documented(repo):
+    """Run the `git add` of VENDORING.md, which must leave nothing that refresh wrote."""
+    line, = re.findall(r'^ +(git add .*)$', (ROOT / 'VENDORING.md').read_text(), re.M)
+    subprocess.run(['bash', '-c', line], cwd=repo, env=env(), check=True)
+    assert not re.search(r'^(?:.\S|\?\?)', subprocess.run(
+        ['git', 'status', '--porcelain'], cwd=repo, env=env(), check=True, capture_output=True, text=True).stdout, re.M)
+
+
+@pytest.mark.parametrize('part', PART_FILES)
+@pytest.mark.parametrize('verb', VERBS)
+def test_a_declared_change_rebuilds_every_list_and_passes(hub, verb, part):
+    before = {name: set(listed(hub, name)) for name in (*LISTS, PKG, OWN)}
+    line, _, moved = make(hub, verb, part)
+    declare(hub, line)
+    commit(hub, 'change')
+    verified(release_source(hub, 'refresh'))
+    stage_as_documented(hub)
+    commit(hub, 'records')
+    for name, paths in before.items():
+        new, lost = moved.get(name, (set(), set()))
+        assert listed(hub, name) == sorted((paths | new | ({CHANGES} if name == OWN else set())) - lost), name
+    copy = clone(hub)
+    assert run(copy, SCRIPTS[0]) == (0, 'lanes ownership: ok\n', '')
+    verified(release_source(copy, 'check'))
+
+
+@pytest.mark.parametrize('part', PART_FILES)
+@pytest.mark.parametrize('verb', VERBS)
+def test_an_undeclared_change_is_refused_by_name(hub, verb, part):
+    _, expected, _ = make(hub, verb, part)
+    declare(hub)
+    commit(hub, 'undeclared')
+    assert findings(release_source(hub, 'refresh')) == expected
+    assert git(hub, 'status', '--porcelain') == ''
+
+
+@pytest.mark.parametrize('line, expected', [
+    ('add lanes/new.sh lanes', ['not-made add lanes/new.sh']),
+    ('remove lanes/b.txt', ['not-made remove lanes/b.txt']),
+    ('rename lanes/b.txt lanes/new.sh', ['not-made rename lanes/b.txt lanes/new.sh']),
+    ('mode lanes/b.txt 100644 100755', ['mode lanes/b.txt']),
+    ('mode lanes/b.txt 100755 100644', ['mode-from lanes/b.txt']),
+    ('member seats/c.py', ['already-member seats/c.py']),
+    ('shell new.txt', ['not-made shell new.txt']),
+    ('add lanes/b.txt lanes', ['not-new lanes/b.txt']),
+    ('shell README.md', ['not-new README.md']),
+    ('remove README.md', ['not-package README.md']),
+    ('member README.md', ['not-package README.md']),
+    ('mode README.md 100644 100755', ['not-package README.md']),
+    ('member support/tool.py', ['no-member-list support/tool.py']),
+])
+def test_a_declaration_that_is_not_so_is_refused_by_name(hub, line, expected):
+    declare(hub, line)
+    commit(hub, 'only declared')
+    result = findings(release_source(hub, 'refresh'))
+    assert [found for found in result if not found.startswith('removed ')] == expected
+    assert git(hub, 'status', '--porcelain') == ''
+
+
+def test_a_file_on_the_ownership_list_alone_needs_a_shell_line(released):
+    write(released, 'scripts/new.py', 'new\n')
+    own(released, 'scripts/new.py', CHANGES)
+    declare(released)
+    commit(released, 'owned only')
+    assert run(released, SCRIPTS[0]) == (0, 'lanes ownership: ok\n', '')
+    assert findings(release_source(clone(released, 'before'), 'check')) == ['added scripts/new.py', f'control {OWN}']
+    declare(released, 'shell scripts/new.py')
+    commit(released, 'declared')
+    verified(release_source(clone(released), 'check'))
+
+
+def three_loop_files(repo, claim='loop'):
+    names = ['scripts/session-launch.sh', 'scripts/session_launch.py', 'scripts/tests/test_session_launch.py']
+    for name in names:
+        write(repo, name, f'{name}\n', 0o755 if name.endswith('.sh') else 0o644)
+    declare(repo, *(f'add {name} {claim}' for name in names))
+    return names
+
+
+def test_new_loop_files_enter_the_lists_that_the_parts_map_gives(hub):
+    names = three_loop_files(hub)
+    commit(hub, 'no keys')
+    assert findings(release_source(hub, 'refresh')) == [
+        f'part {name} claimed loop, layers.json gives plumbing' for name in names]
+    parts(hub, **dict.fromkeys(names, 'loop'))
+    commit(hub, 'keys')
+    refresh_and_commit(hub)
+    loop = LISTS['.loop-seats-manifest']
+    assert listed(hub, '.loop-seats-manifest') == sorted([*loop, *names])
+    assert listed(hub, '.loop-seats-executables') == [names[0], 'seats/run.sh']
+    assert listed(hub, '.lanes-manifest') == LISTS['.lanes-manifest']
+    assert set(names) <= set(listed(hub, PKG)) & set(listed(hub, OWN))
+    verified(release_source(clone(hub), 'check'))
+
+
+def test_a_new_file_of_a_part_without_a_member_list_joins_none(hub):
+    write(hub, 'support/new.py', 'new\n')
+    declare(hub, 'add support/new.py jobs')
+    commit(hub, 'jobs file')
+    refresh_and_commit(hub)
+    assert {name: listed(hub, name) for name in LISTS} == LISTS
+    assert 'support/new.py' in listed(hub, PKG) and 'support/new.py' in listed(hub, OWN)
+    verified(release_source(clone(hub), 'check'))
+
+
+def test_a_rename_may_change_bytes_mode_and_part_and_says_so(hub):
+    (hub / 'lanes/b.txt').unlink()
+    write(hub, 'seats/moved.py', 'other bytes\n', 0o755)
+    declare(hub, 'mode seats/moved.py 100644 100755', 'rename lanes/b.txt seats/moved.py')
+    commit(hub, 'move')
+    result = release_source(hub, 'refresh')
+    verified(result)
+    assert result[1].splitlines()[1:] == [
+        'renamed with changed bytes: lanes/b.txt seats/moved.py',
+        'renamed to another member list: lanes/b.txt seats/moved.py, from .lanes-manifest to .loop-seats-manifest']
+    commit(hub, 'records')
+    assert listed(hub, '.lanes-manifest') == ['.lanes-executables', 'lanes/a.sh']
+    assert listed(hub, '.loop-seats-executables') == ['seats/moved.py', 'seats/run.sh']
+    verified(release_source(clone(hub), 'check'))
+
+
+def test_a_rename_keeps_its_mode_unless_a_line_says_otherwise(hub):
+    (hub / 'lanes/b.txt').rename(hub / 'lanes/new.txt')
+    (hub / 'lanes/new.txt').chmod(0o755)
+    declare(hub, 'rename lanes/b.txt lanes/new.txt')
+    commit(hub, 'move and mode')
+    assert findings(release_source(hub, 'refresh')) == ['mode lanes/new.txt']
+
+
+def test_the_same_bytes_removed_and_added_are_a_rename(hub):
+    (hub / 'lanes/b.txt').rename(hub / 'lanes/new.txt')
+    declare(hub, 'add lanes/new.txt lanes', 'remove lanes/b.txt')
+    commit(hub, 'move')
+    assert findings(release_source(hub, 'refresh')) == ['use-rename lanes/b.txt lanes/new.txt']
+
+
+def test_a_removed_file_must_be_gone_from_the_source(hub):
+    source = edit(hub)
+    (hub / 'lanes/b.txt').unlink()
+    declare(hub, 'remove lanes/b.txt')
+    commit(hub, 'remove')
+    refresh_and_commit(hub)
+    swap(hub, PKG, git(hub, 'rev-parse', 'HEAD^'), source)
+    swap(hub, PIN, git(hub, 'rev-parse', 'HEAD^'), source)
+    commit(hub, 'older source')
+    assert findings(release_source(clone(hub), 'check')) == ['source-has lanes/b.txt']
+
+
+@pytest.mark.parametrize('name', [*LISTS, OWN])
+@pytest.mark.parametrize('kind', ['extra', 'lost'])
+def test_a_list_edited_after_refresh_is_refused_by_name(released, name, kind):
+    verified(release_source(released, 'refresh'))
+    path = 'support/zz.py' if kind == 'extra' else [p for p in listed(released, name) if '/' in p][-1]
+    lines = set(listed(released, name)) ^ {path}
+    write(released, name, ''.join(f'{p}\n' for p in sorted(lines or {'support/zz.py'})))
+    commit(released, 'edited list')
+    result = findings(release_source(clone(released), 'check'))
+    assert f'control {name}' in result
+    assert f'{"added" if kind == "extra" else "removed"} {path}' in result
+
+
+def test_a_mode_change_with_a_stale_executables_list_is_refused(hub):
+    (hub / 'lanes/b.txt').chmod(0o755)
+    declare(hub, 'mode lanes/b.txt 100644 100755')
+    commit(hub, 'mode')
+    refresh_and_commit(hub)
+    write(hub, '.lanes-executables', 'lanes/a.sh\n')
+    commit(hub, 'stale')
+    assert findings(release_source(clone(hub), 'check')) == ['control .lanes-executables', 'removed lanes/b.txt']
+
+
+@pytest.mark.parametrize('verb', ['remove', 'rename', 'mode', 'member'])
+@pytest.mark.parametrize('pin, path, name', PINNED, ids=['core', 'gate', 'host'])
+def test_a_declaration_frees_no_pinned_file(hub, pin, path, name, verb):
+    # The candidate takes the name out of the pin too, so only TAG's pin still holds the file.
+    swap(hub, pin, f' {name}\n', f' {name}.moved\n')
+    if verb == 'remove':
+        (hub / path).unlink()
+    elif verb == 'rename':
+        (hub / path).rename(hub / 'lanes/new.txt')
+    elif verb == 'mode':
+        (hub / path).chmod(0o755)
+    declare(hub, {'rename': f'rename {path} lanes/new.txt', 'mode': f'mode {path} 100644 100755'}.get(
+        verb, f'{verb} {path}'))
+    commit(hub, 'pinned')
+    assert f'pinned {path}' in findings(release_source(hub, 'refresh'))
+
+
+@pytest.mark.parametrize('verb', ['add', 'rename', 'shell'])
+@pytest.mark.parametrize('pin, path, name', [
+    (GATE_PIN, 'skills/_lib/review_gate/store.py', 'store.py'), (HOST_PIN, 'job-host/host.sh', 'job-host/host.sh'),
+], ids=['gate', 'host'])
+def test_a_declaration_creates_no_pinned_file(hub, pin, path, name, verb):
+    swap(hub, pin, f' {name}\n', f' {name}.moved\n')
+    write(hub, path, (hub / 'lanes/b.txt').read_text())
+    if verb == 'rename':
+        (hub / 'lanes/b.txt').unlink()
+    line = {'add': f'add {path} {PARTS[path.split("/")[0]]}', 'rename': f'rename lanes/b.txt {path}'}
+    declare(hub, line.get(verb, f'shell {path}'))
+    commit(hub, 'pinned')
+    assert findings(release_source(hub, 'refresh')) == [f'control {pin}', f'pinned {path}']
+
+
+def test_a_declaration_for_an_older_tag_declares_nothing(hub):
+    line, expected, _ = make(hub, 'add', 'lanes')
+    declare(hub, line, previous='v0.0.9')
+    commit(hub, 'stale')
+    assert findings(release_source(hub, 'refresh')) == [*expected, f'added {CHANGES}']
+
+
+@pytest.mark.parametrize('text, reason', [
+    ('', CHANGES), ('previous v0.1.0', CHANGES), ('previous v0.1.0\r\n', CHANGES),
+    ('Previous v0.1.0\n', 'changes_malformed'), ('previous main\n', 'changes_malformed'),
+    ('previous  v0.1.0\n', 'changes_malformed'), ('# note\nprevious v0.1.0\n', 'changes_malformed'),
+    ('previous v0.1.0\n\n', 'changes_malformed'), ('previous v0.1.0\n# note\n', 'changes_malformed'),
+    ('previous v0.1.0\n- remove a\n', 'changes_malformed'), ('previous v0.1.0\nRemove a\n', 'changes_malformed'),
+    ('previous v0.1.0\nremove a \n', 'changes_malformed'), ('previous v0.1.0\nremove  a\n', 'changes_malformed'),
+    ('previous v0.1.0\nremove\n', 'changes_malformed'), ('previous v0.1.0\nadd a\n', 'changes_malformed'),
+    ('previous v0.1.0\nadd a Loop\n', 'changes_malformed'), ('previous v0.1.0\nrename a\n', 'changes_malformed'),
+    ('previous v0.1.0\nmode a 100644 100644\n', 'changes_malformed'),
+    ('previous v0.1.0\nmode a 100644 120000\n', 'changes_malformed'),
+    ('previous v0.1.0\nremove ../a\n', CHANGES), ('previous v0.1.0\nremove .git/a\n', CHANGES),
+    ('previous v0.1.0\nremove b\nremove a\n', 'changes_unsorted'),
+    ('previous v0.1.0\nremove a\nremove a\n', 'changes_unsorted'),
+    ('previous v0.1.0\nadd a loop\nremove a\n', 'changes_repeated'),
+    ('previous v0.1.0\nadd a loop\nmode a 100644 100755\n', 'changes_repeated'),
+    ('previous v0.1.0\nmode a 100644 100755\nrename a b\n', 'changes_repeated'),
+    ('previous v0.1.0\nmode a 100644 100755\nmode a 100755 100644\n', 'changes_repeated'),
+    ('previous v0.1.0\nrename a a\n', 'changes_repeated'),
+    ('previous v0.0.9\nremove\n', 'changes_malformed'),
+])
+def test_a_near_miss_of_the_declaration_grammar_is_refused(hub, text, reason):
+    (hub / CHANGES).write_bytes(text.encode())
+    commit(hub, 'near miss')
+    assert refusal(release_source(hub, 'refresh')) == reason
+
+
+@pytest.mark.parametrize('text', ['{', '[]', '{}', '{"parts": {"lanes": 1}}', '{"parts": {"a": "x", "a": "y"}}'])
+def test_a_parts_map_that_cannot_be_read_is_refused(hub, text):
+    line, _, _ = make(hub, 'add', 'lanes')
+    declare(hub, line)
+    write(hub, 'layers.json', text)
+    commit(hub, 'parts')
+    assert refusal(release_source(hub, 'refresh')) == 'parts_malformed'
+
+
+def test_a_rename_to_a_path_without_a_part_is_refused(hub):
+    (hub / 'lanes/b.txt').rename(hub / 'loose.txt')
+    declare(hub, 'rename lanes/b.txt loose.txt')
+    commit(hub, 'no part')
+    assert findings(release_source(hub, 'refresh')) == ['part loose.txt has none in layers.json']
+
+
+@pytest.mark.parametrize('path, expected', [
+    ('lanes/link', 'not-regular lanes/link'), ('.github/new.yml', 'member-path .github/new.yml'),
+    (RUNNER[0], f'reserved {RUNNER[0]}'),
+])
+def test_a_path_that_cannot_be_a_package_member_is_refused(hub, path, expected):
+    parts(hub, **{path: 'lanes'})
+    if path == 'lanes/link':
+        (hub / path).symlink_to('b.txt')
+    else:
+        write(hub, path, 'review/run.sh\n')
+    declare(hub, f'add {path} lanes')
+    commit(hub, 'no member')
+    assert expected in findings(release_source(hub, 'refresh'))
+
+
+def test_paths_that_differ_only_by_case_are_refused(hub):
+    declare(hub, 'add lanes/B.txt lanes')
+    commit(hub, 'declared')
+    # Written to the index alone: many file systems cannot hold both names.
+    git(hub, 'update-index', '--add', '--cacheinfo', f'100644,{blob(hub, "lanes/a.sh")},lanes/B.txt')
+    git(hub, 'commit', '-q', '-m', 'case')
+    code, out, err = release_source(hub, 'refresh')
+    assert (code, out) == (2, '') and err.endswith(': path collision lanes/b.txt\n')
+
+
+def test_a_second_refresh_after_a_squash_gives_the_same_lists(hub):
+    work = clone(hub, 'work')
+    git(work, 'switch', '-q', '-c', 'change')
+    line, _, _ = make(work, 'add', 'lanes')
+    declare(work, line, 'member seats/late.py')
+    commit(work, 'change')
+    refresh_and_commit(work)
+    # A second declared change on the same branch starts from lists that hold only the first.
+    more, _, _ = make(work, 'remove', 'seats')
+    declare(work, line, 'member seats/late.py', more)
+    commit(work, 'second change')
+    refresh_and_commit(work)
+    git(hub, 'fetch', '-q', str(work), 'change')
+    git(hub, 'merge', '-q', '--squash', 'FETCH_HEAD')
+    commit(hub, 'squashed')
+    refresh_and_commit(hub)
+    for name in (*LISTS, OWN):
+        assert (hub / name).read_bytes() == (work / name).read_bytes()
+    assert listed(hub, PKG) == listed(work, PKG)
+    assert git(hub, 'diff', '--name-only', 'HEAD^').split('\n') == [PIN, PKG]
+    verified(release_source(clone(hub), 'check'))
+
+
+def start_runner(repo, *members, lists=RUNNER):
+    declare(repo, *(f'member {path}' for path in members), *(f'shell {name}' for name in lists))
+    commit(repo, 'runner members')
+
+
+def test_the_first_release_with_a_third_member_list_passes_when_declared(hub):
+    start_runner(hub, 'review/lib.py', 'review/run.sh')
+    refresh_and_commit(hub)
+    assert listed(hub, RUNNER[0]) == [RUNNER[1], 'review/lib.py', 'review/run.sh']
+    assert listed(hub, RUNNER[1]) == ['review/run.sh']
+    copy = clone(hub)
+    assert run(copy, SCRIPTS[0]) == (0, 'lanes ownership: ok\n', '')
+    verified(release_source(copy, 'check'))
+
+
+def test_a_new_list_file_needs_its_own_lines(hub):
+    start_runner(hub, 'review/run.sh', lists=())
+    assert findings(release_source(hub, 'refresh')) == [f'added {name}' for name in sorted(RUNNER)]
+
+
+def test_a_third_member_list_that_nothing_declares_is_refused(hub):
+    write(hub, RUNNER[0], f'{RUNNER[1]}\nreview/run.sh\n')
+    write(hub, RUNNER[1], 'review/run.sh\n')
+    declare(hub, *(f'shell {name}' for name in RUNNER))
+    commit(hub, 'by hand')
+    result = findings(release_source(hub, 'refresh'))
+    assert [line for line in result if line.startswith('control')] == [f'control {name}' for name in sorted(RUNNER)]
+    assert 'added review/run.sh' in result
+
+
+@pytest.mark.parametrize('name', RUNNER)
+def test_an_empty_third_list_is_refused(hub, name):
+    start_runner(hub, 'review/run.sh')
+    refresh_and_commit(hub)
+    write(hub, name, '')
+    commit(hub, 'empty')
+    assert refusal(release_source(clone(hub), 'check')) == name
+
+
+def test_a_third_list_without_an_executable_is_refused(hub):
+    start_runner(hub, 'review/lib.py')
+    assert findings(release_source(hub, 'refresh')) == [f'empty {RUNNER[1]}']
+
+
+@pytest.mark.parametrize('name', RUNNER)
+def test_half_a_pair_of_lists_is_refused(hub, name):
+    start_runner(hub, 'review/run.sh')
+    refresh_and_commit(hub)
+    (hub / name).unlink()
+    swap(hub, OWN, name + '\n', '')
+    commit(hub, 'half')
+    assert f'control {name}' in findings(release_source(clone(hub), 'check'))
+    git(hub, 'tag', 'v0.2.0')
+    commit_empty(hub)
+    assert refusal(release_source(hub, 'refresh', previous='v0.2.0')) == 'list_pair'
+
+
+def test_a_file_on_two_member_lists_is_refused(hub):
+    parts(hub, **{'lanes/a.sh': 'review-runner'})
+    start_runner(hub, 'lanes/a.sh')
+    assert findings(release_source(hub, 'refresh')) == ['two-lists lanes/a.sh']
+
+
+@pytest.mark.parametrize('removed', [False, True])
+def test_a_third_list_goes_only_with_all_its_members(hub, removed):
+    start_runner(hub, 'review/run.sh')
+    refresh_and_commit(hub)
+    git(hub, 'tag', 'v0.2.0')
+    if removed:
+        (hub / 'review/run.sh').unlink()
+    else:
+        for name in RUNNER:
+            (hub / name).unlink()
+    declare(hub, *(['remove review/run.sh'] if removed else []), previous='v0.2.0')
+    commit(hub, 'drop')
+    result = release_source(hub, 'refresh', previous='v0.2.0')
+    if not removed:
+        assert [line for line in findings(result) if line.startswith('control')] == [
+            f'control {name}' for name in sorted(RUNNER)]
+        return
+    verified(result)
+    stage_as_documented(hub)
+    commit(hub, 'records')
+    assert not any((hub / name).exists() for name in RUNNER)
+    verified(release_source(clone(hub), 'check', previous='v0.2.0'))
+
+
+def test_a_previous_member_outside_its_package_is_refused(hub):
+    write(hub, '.lanes-manifest', ''.join(f'{p}\n' for p in ['.lanes-executables', 'README.md', 'lanes/a.sh']))
+    commit(hub, 'bad member')
+    git(hub, 'tag', 'v0.2.0')
+    commit_empty(hub)
+    assert refusal(release_source(hub, 'refresh', previous='v0.2.0')) == 'member_not_package'
 
 
 WORKFLOW = '.github/workflows/release-source.yml'

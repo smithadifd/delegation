@@ -120,9 +120,10 @@ Both commands refuse, naming each path:
 `.lanes-owned-manifest` does not name.
 
 The `adapters` and `jobs` files in the package, as the `parts` map in
-`layers.json` names them, are still edited in claude-toolkit, and both reviews of
-a release check its diff for them because neither command refuses new bytes in
-them. Adding or removing one takes a declaration, like any other package file.
+`layers.json` names them, are still edited in claude-toolkit, except the ones a
+pin names, which change in their own repository. Both reviews of a release check
+its diff for the others because neither command refuses new bytes in them. Adding
+or removing one takes a declaration, like any other package file.
 Every release change gets two independent reviews, by two different AI model
 families, neither of which wrote the change.
 
@@ -165,7 +166,8 @@ shell package-changes.txt
 | `loop`, `seats` | `.loop-seats-manifest` | `.loop-seats-executables` |
 | `review-runner` | `.review-runner-manifest` | `.review-runner-executables` |
 
-A file of any other part is in `lanes.manifest` and the ownership list only. A
+A file of any other part is on no member list. It is in `lanes.manifest`, and on
+the ownership list if it is new or that list named it at TAG. A
 renamed file goes on the list of its new path's part, and both commands print a
 move between lists. The second and third pair of lists may be absent; this
 repository has no `review-runner` pair yet. A pair exists only while it has a

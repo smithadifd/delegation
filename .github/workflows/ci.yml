@@ -4,6 +4,12 @@ name: Tests
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+# A new round of a pull request cancels its older one. A round on main has a group
+# of its own, so nothing cancels it: GitHub drops a waiting run of a shared group
+# even when cancel-in-progress is false.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 env:
@@ -11,16 +17,20 @@ env:
   PIN_PYTEST: pytest==9.1.1
   PIN_TIMEOUT: pytest-timeout==2.4.0
   PIN_XDIST: pytest-xdist==3.9.0
-# Each job runs one plain command on both runners, in parallel; launch-kind runs
-# one more suite before its own. Test jobs run through scripts/ci/min-tests.sh, so
-# a run that passed fewer tests than its pinned floor (none at all included)
-# fails. The copied ledger's own tests run in the seats-shared job of
+# Each job but full-tier runs one plain command on both systems, in parallel, or on
+# Ubuntu alone while the pull request is a draft; launch-kind runs one more suite
+# before its own. Marking the pull request ready starts the round on both systems.
+# Test jobs run through scripts/ci/min-tests.sh, so a run that passed fewer tests
+# than its pinned floor (none at all included) fails.
+# The copied ledger's own tests run in the seats-shared job of
 # .github/workflows/loop-seats.yml; the ownership job checks the copied core and
 # ledger files byte for byte against core-vendor.pin.
 # Every job is gated off while this repository is private, so nothing is
 # billed; GitHub then shows the jobs as skipped, which is not a pass.
 # scripts-tests also saves a per-test report: it is the only job that runs the
-# loop and seats suites .github/workflows/loop-seats.yml does not name.
+# loop and seats suites .github/workflows/loop-seats.yml does not name. No test
+# file runs in both workflows: a job that runs a folder leaves out, by name, each
+# file of it a step of that workflow names.
 jobs:
   ownership:
     if: ${{ !github.event.repository.private }}
@@ -29,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || !github.event.pull_request.draft) && '["ubuntu-24.04", "macos-15"]' || '["ubuntu-24.04"]') }}
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -49,7 +59,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || !github.event.pull_request.draft) && '["ubuntu-24.04", "macos-15"]' || '["ubuntu-24.04"]') }}
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -121,7 +131,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || !github.event.pull_request.draft) && '["ubuntu-24.04", "macos-15"]' || '["ubuntu-24.04"]') }}
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -151,14 +161,38 @@ jobs:
         # scripts/tests/test_receipt_store_aliases_macos.py is left out on Linux because it
         # needs a file system that folds case and Unicode normalization
         # (https://github.com/smithadifd/delegation/issues/12); the macOS leg runs it.
-        # launch-kind runs scripts/tests/test_review_records.py on both systems.
-        # loop-seats.yml runs test_roll_land_post_ready.py and test_merge_pr.py on both
-        # systems; the first is left out here, the second on Linux. Each file both
-        # workflows run on a system runs there twice:
-        # it-f86f3582da25, https://github.com/smithadifd/delegation/issues/10.
+        # launch-kind runs scripts/tests/test_review_records.py.
         # Each system has its own floor. Two workers, not one per core: many cases start
         # processes of their own.
-        run: bash scripts/ci/min-tests.sh --pytest $([ "$RUNNER_OS" = Linux ] && echo 6804 || echo 9428) -- python3 -m pytest -q -p no:cacheprovider scripts/tests --ignore=scripts/tests/test_lane_launch_work_kind.py --ignore=scripts/tests/test_review_records.py --ignore=scripts/tests/test_roll_land_post_ready.py $([ "$RUNNER_OS" = Linux ] && echo --ignore=scripts/tests/test_merge_pr.py --ignore=scripts/tests/test_receipt_store_aliases_macos.py) -n 2 --junitxml="$RUNNER_TEMP/evidence/scripts-tests-01.xml"
+        run: >-
+          bash scripts/ci/min-tests.sh --pytest $([ "$RUNNER_OS" = Linux ] && echo 3521 || echo 3525) --
+          python3 -m pytest -q -p no:cacheprovider scripts/tests
+          --ignore=scripts/tests/test_lane_launch_work_kind.py
+          --ignore=scripts/tests/test_review_records.py
+          --ignore=scripts/tests/test_merge_pr.py
+          --ignore=scripts/tests/test_receipt_store_boundary.py
+          --ignore=scripts/tests/test_roll_land_post_ready.py
+          --ignore=scripts/tests/test_adapter_registry.py
+          --ignore=scripts/tests/test_review_reader_parity.py
+          --ignore=scripts/tests/test_loop_adapter.py
+          --ignore=scripts/tests/test_loop_adapter_close.py
+          --ignore=scripts/tests/test_cutover_loop.py
+          --ignore=scripts/tests/test_cutover_seats.py
+          --ignore=scripts/tests/test_ff_push.py
+          --ignore=scripts/tests/test_reviewed_head.py
+          --ignore=scripts/tests/test_mk_builder_brief.py
+          --ignore=scripts/tests/test_review_migration.py
+          --ignore=scripts/tests/test_waste_audit.py
+          --ignore=scripts/tests/test_hardening_debt.py
+          --ignore=scripts/tests/test_model_selection_dispatchers.py
+          --ignore=scripts/tests/test_train_pr.py
+          --ignore=scripts/tests/test_train_reader.py
+          --ignore=scripts/tests/test_ledger_drift.py
+          --ignore=scripts/tests/test_row_item.py
+          --ignore=scripts/tests/test_apply_reviewed_patch.py
+          --ignore=scripts/tests/test_review_gate_loader.py
+          $([ "$RUNNER_OS" = Linux ] && echo --ignore=scripts/tests/test_receipt_store_aliases_macos.py)
+          -n 2 --junitxml="$RUNNER_TEMP/evidence/scripts-tests-01.xml"
       - name: Evidence identity and disclosure check
         id: evidence
         if: ${{ !cancelled() }}
@@ -227,7 +261,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || !github.event.pull_request.draft) && '["ubuntu-24.04", "macos-15"]' || '["ubuntu-24.04"]') }}
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -251,7 +285,10 @@ jobs:
       - name: Sandbox CLI
         run: npm install --global @openai/codex
       - name: Test
-        run: bash scripts/ci/min-tests.sh --pytest 404 -- python3 -m pytest -q -p no:cacheprovider scripts/lanes/tests
+        run: >-
+          bash scripts/ci/min-tests.sh --pytest 402 --
+          python3 -m pytest -q -p no:cacheprovider scripts/lanes/tests
+          --ignore=scripts/lanes/tests/test_spawn_ledger_loop.py
   lib-tests:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
@@ -259,7 +296,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || !github.event.pull_request.draft) && '["ubuntu-24.04", "macos-15"]' || '["ubuntu-24.04"]') }}
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -283,7 +320,39 @@ jobs:
       - name: Sandbox CLI
         run: npm install --global @openai/codex
       - name: Test
-        run: bash scripts/ci/min-tests.sh --pytest 2713 -- python3 -m pytest -q -p no:cacheprovider skills/_lib/tests
+        run: >-
+          bash scripts/ci/min-tests.sh --pytest 1060 --
+          python3 -m pytest -q -p no:cacheprovider skills/_lib/tests
+          --ignore=skills/_lib/tests/test_asks_body_held_elections.py
+          --ignore=skills/_lib/tests/test_contract_grammar.py
+          --ignore=skills/_lib/tests/test_import_loop_writer_identity.py
+          --ignore=skills/_lib/tests/test_import_newer_schema.py
+          --ignore=skills/_lib/tests/test_import_source_locator.py
+          --ignore=skills/_lib/tests/test_import_strategy.py
+          --ignore=skills/_lib/tests/test_importer.py
+          --ignore=skills/_lib/tests/test_importer_asks_payload.py
+          --ignore=skills/_lib/tests/test_importer_depends.py
+          --ignore=skills/_lib/tests/test_importer_roadmap_ids.py
+          --ignore=skills/_lib/tests/test_ledger_command.py
+          --ignore=skills/_lib/tests/test_ledger_plugins_wrapper.py
+          --ignore=skills/_lib/tests/test_one_plan_floor.py
+          --ignore=skills/_lib/tests/test_origin_grammar.py
+          --ignore=skills/_lib/tests/test_origin_person.py
+          --ignore=skills/_lib/tests/test_question_socket.py
+          --ignore=skills/_lib/tests/test_roadmap_import_source_rev_bound.py
+          --ignore=skills/_lib/tests/test_roadmap_import_spec.py
+          --ignore=skills/_lib/tests/test_row_assurance_cli_toolkit.py
+          --ignore=skills/_lib/tests/test_sot_caller_allowlist.py
+          --ignore=skills/_lib/tests/test_sot_event_importer.py
+          --ignore=skills/_lib/tests/test_sot_event_projector.py
+          --ignore=skills/_lib/tests/test_sot_event_rebuilder.py
+          --ignore=skills/_lib/tests/test_sot_event_shadow_read.py
+          --ignore=skills/_lib/tests/test_sot_event_validator.py
+          --ignore=skills/_lib/tests/test_sot_rows.py
+          --ignore=skills/_lib/tests/test_sot_rows_bounded_reads.py
+          --ignore=skills/_lib/tests/test_sot_write_guard.py
+          --ignore=skills/_lib/tests/test_stamp_lint.py
+          --ignore=skills/_lib/tests/test_terminal_markers.py
   orchestrate-tests:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
@@ -291,7 +360,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || !github.event.pull_request.draft) && '["ubuntu-24.04", "macos-15"]' || '["ubuntu-24.04"]') }}
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -315,7 +384,56 @@ jobs:
       - name: Sandbox CLI
         run: npm install --global @openai/codex
       - name: Test
-        run: bash scripts/ci/min-tests.sh --pytest 4841 -- python3 -m pytest -q -p no:cacheprovider skills/orchestrate/tests
+        run: >-
+          bash scripts/ci/min-tests.sh --pytest 998 --
+          python3 -m pytest -q -p no:cacheprovider skills/orchestrate/tests
+          --ignore=skills/orchestrate/tests/test_brief_invariants.py
+          --ignore=skills/orchestrate/tests/test_builder_confinement_contract.py
+          --ignore=skills/orchestrate/tests/test_builder_return_check.py
+          --ignore=skills/orchestrate/tests/test_builder_return_check_base.py
+          --ignore=skills/orchestrate/tests/test_builder_return_check_guard_inventory.py
+          --ignore=skills/orchestrate/tests/test_builder_return_check_guard_inventory_probes.py
+          --ignore=skills/orchestrate/tests/test_builder_return_check_patch_gate.py
+          --ignore=skills/orchestrate/tests/test_ci_invocation_check.py
+          --ignore=skills/orchestrate/tests/test_codex_builder_launcher.py
+          --ignore=skills/orchestrate/tests/test_codex_exec_form_model_pin.py
+          --ignore=skills/orchestrate/tests/test_codex_smoke_scope.py
+          --ignore=skills/orchestrate/tests/test_design_tier.py
+          --ignore=skills/orchestrate/tests/test_design_tier_rerecord.py
+          --ignore=skills/orchestrate/tests/test_fix_brief.py
+          --ignore=skills/orchestrate/tests/test_fix_brief_from_receipts.py
+          --ignore=skills/orchestrate/tests/test_intent_certification_pair.py
+          --ignore=skills/orchestrate/tests/test_orchestrate_harness_root_resolution.py
+          --ignore=skills/orchestrate/tests/test_pr_body_edit.py
+          --ignore=skills/orchestrate/tests/test_pre_seat_lint.py
+          --ignore=skills/orchestrate/tests/test_pre_seat_lint_design.py
+          --ignore=skills/orchestrate/tests/test_pre_seat_lint_lean.py
+          --ignore=skills/orchestrate/tests/test_push_rule_records.py
+          --ignore=skills/orchestrate/tests/test_reference_citations_resolve.py
+          --ignore=skills/orchestrate/tests/test_review_brief_composers.py
+          --ignore=skills/orchestrate/tests/test_review_split.py
+          --ignore=skills/orchestrate/tests/test_review_summary.py
+          --ignore=skills/orchestrate/tests/test_reviewer_structural_hygiene.py
+          --ignore=skills/orchestrate/tests/test_row_paths.py
+          --ignore=skills/orchestrate/tests/test_row_resume.py
+          --ignore=skills/orchestrate/tests/test_sandbox_expected_failures.py
+          --ignore=skills/orchestrate/tests/test_skill_no_harness_map_gate.py
+          --ignore=skills/orchestrate/tests/test_sot_checkpoint.py
+          --ignore=skills/orchestrate/tests/test_handoff_packet_template.py
+          --ignore=skills/orchestrate/tests/test_mandate_template.py
+          --ignore=skills/orchestrate/tests/test_packet_final_target.py
+          --ignore=skills/orchestrate/tests/test_packet_writer.py
+          --ignore=skills/orchestrate/tests/test_packet_writer_picks.py
+          --ignore=skills/orchestrate/tests/test_roll_card_envelope_file_edit_rule.py
+          --ignore=skills/orchestrate/tests/test_roll_card_helper_paths.py
+          --ignore=skills/orchestrate/tests/test_roll_card_packet_shape.py
+          --ignore=skills/orchestrate/tests/test_roll_card_pause_waker.py
+          --ignore=skills/orchestrate/tests/test_seat_card_loop_pins.py
+          --ignore=skills/orchestrate/tests/test_seat_cards_records.py
+          --ignore=skills/orchestrate/tests/test_seat_context_posture.py
+          --ignore=skills/orchestrate/tests/test_seat_read_delegation.py
+          --ignore=skills/orchestrate/tests/test_sot_rows_cross_consumer.py
+          --ignore=skills/orchestrate/tests/test_watched_seat_successor_rule.py
   launch-suite:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
@@ -323,7 +441,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || !github.event.pull_request.draft) && '["ubuntu-24.04", "macos-15"]' || '["ubuntu-24.04"]') }}
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -355,7 +473,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || !github.event.pull_request.draft) && '["ubuntu-24.04", "macos-15"]' || '["ubuntu-24.04"]') }}
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -406,7 +524,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || !github.event.pull_request.draft) && '["ubuntu-24.04", "macos-15"]' || '["ubuntu-24.04"]') }}
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -438,7 +556,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || !github.event.pull_request.draft) && '["ubuntu-24.04", "macos-15"]' || '["ubuntu-24.04"]') }}
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -473,7 +591,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || !github.event.pull_request.draft) && '["ubuntu-24.04", "macos-15"]' || '["ubuntu-24.04"]') }}
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -501,3 +619,13 @@ jobs:
         run: if [ "$RUNNER_OS" = macOS ]; then brew install coreutils; fi
       - name: Test
         run: bash scripts/ci/min-tests.sh --shell 142 -- bash test-pool-gate.sh
+  # Skipped on a draft pull request. A round with a skipped job never counts for a
+  # merge, so a draft round, which leaves macOS out, never does.
+  full-tier:
+    name: full tier
+    if: ${{ !github.event.repository.private && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Full tier
+        run: echo "This round runs every job on each of its systems."

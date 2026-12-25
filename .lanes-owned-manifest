@@ -322,6 +322,7 @@ scripts/tests/test_cutover_loop.py
 scripts/tests/test_cutover_rows.py
 scripts/tests/test_cutover_seats.py
 scripts/tests/test_director_tools.py
+scripts/tests/test_draft_round_required_jobs.py
 scripts/tests/test_ff_push.py
 scripts/tests/test_hardening_debt.py
 scripts/tests/test_lane_engine.py

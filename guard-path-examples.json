@@ -51,6 +51,7 @@
     ["**/*guard*", "a/b/example-only-guard.py"],
     ["**/*guard*/**", "a/x-guard/b.md"],
     ["**/CODEOWNERS", "a/b/CODEOWNERS"],
+    ["**/.review-runner-*", "a/b/.review-runner-executables"],
     ["launchd-kit/**", "launchd-kit/example-only.sh"],
     ["**/*.plist", "a/b/example-only.plist"],
     ["**/.claude/settings.json", "a/b/.claude/settings.json"],

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""Read-only row state lint using the writer's pre-seat-compatible parser.
+r"""Read-only row state lint with its own pre-seat-compatible parser.
 
 Blocks are read inside one `## Queue <letters>` section (the last, or --queue);
 merged evidence and candidate registrations are scanned across the whole file.
@@ -41,8 +41,7 @@ import re
 import sys
 import warnings
 
-from row_state_writeback import parse_source
-
+KEYS = ("INTENT", "ORIGIN", "GOAL", "OUTCOME", "QUESTIONS")
 CANDIDATE = r"[A-Z]+-c\d+"
 HEADING = re.compile(rf"^#{{1,6}}\s+(?:Candidate:\s*)?[`*]*({CANDIDATE})\b")
 ADJACENT = 10  # lines: a "Registered as" this close to the id's heading is that heading's own announcement
@@ -50,6 +49,72 @@ REGISTERED = re.compile(rf"\b[Rr]egistered as\s+(?:candidate\s+)?[`*]*({CANDIDAT
 ROW_ITEM_PATH = Path(__file__).resolve().parents[2] / "scripts" / "row_item.py"
 DECISIONS_PREFIX = "DECISIONS: "
 _ROW_ITEM = []
+
+_spec = importlib.util.spec_from_file_location(
+    "row_state_sot_rows",
+    Path(__file__).resolve().parent.parent / "_lib" / "sot_rows.py",
+)
+_sot_rows = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = _sot_rows
+_spec.loader.exec_module(_sot_rows)
+
+
+def queue_span(lines, queue=None):
+    """Return the selected Queue span, to the next Queue heading."""
+    span = _sot_rows.queue_span(lines, queue, boundary="queue")
+    if span is None:
+        raise ValueError("row_state_queue_missing")
+    return span
+
+
+def _h2_section(line):
+    text = line.rstrip("\r\n")
+    if not text.startswith("## "):
+        return None
+    if _sot_rows.queue_heading_id(text) is not None:
+        return "queue"
+    if text.startswith("## Session"):
+        return "session"
+    return "ledger"
+
+
+def parse_source(text, queue=None):
+    lines = text.splitlines(keepends=True)
+    start, end = queue_span(lines, queue)
+    rows, blocks = set(), {}
+    section = "queue"
+    for index in range(start, end):
+        line = lines[index].rstrip("\r\n")
+        heading = _h2_section(line)
+        if heading is not None:
+            section = heading
+            continue
+        if line.startswith("|"):
+            if section != "queue":
+                continue
+            cells = _sot_rows.split_table_row(line, trim_outer=True)
+            if len(cells) == 6 and _sot_rows.is_row_id(cells[0]):
+                rows.add(cells[0])
+            continue
+        if line.strip() != _sot_rows.CONTRACT_MARKER:
+            continue
+        if section == "session":
+            continue
+        row = _sot_rows.contract_heading_id(lines, index, allow_blank_line=False)
+        if row is None:
+            if section != "queue":
+                continue
+            raise ValueError(f"orphan contract at line {index + 1}")
+        if row in blocks:
+            if section != "queue":
+                continue
+            raise ValueError("duplicate contract: " + row)
+        keys = _sot_rows.contract_key_lines(lines, index)
+        missing = [key for key in KEYS if key not in keys]
+        if missing:
+            raise ValueError(f"malformed contract: {row} (missing {', '.join(missing)})")
+        blocks[row] = keys.get("DECISIONS")
+    return lines, rows, blocks
 
 
 def findings(text, selected=None, queue=None):

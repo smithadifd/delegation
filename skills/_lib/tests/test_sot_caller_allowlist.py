@@ -40,7 +40,7 @@ ALLOWLIST = [
     "skills/session-handoff/needs_you_ledger_sync.py",  # C18
     "skills/session-handoff/readiness_gate.py",  # C20
     "skills/session-handoff/row_merge_probe.py",  # C21
-    "skills/session-handoff/row_state_writeback.py",  # C22
+    "skills/session-handoff/row_state_lint.py",  # C22
     "skills/session-handoff/stamp_first_rail.py",  # C23
 ]
 LIST_NAME = "sot-caller-allowlist.txt"

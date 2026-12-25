@@ -163,8 +163,8 @@ shell package-changes.txt
   for the next release.
 - If you declare a new file, run `refresh`, commit, and later drop both the file
   and its line, `refresh` refuses and cannot recover by itself. Restore the
-  member lists, the executables lists and `.lanes-owned-manifest` from TAG by
-  hand, then run `refresh` again.
+  member lists, the executables lists, `.lanes-owned-manifest` and
+  `lanes.manifest` from TAG by hand and commit them, then run `refresh` again.
 
 | Part | Member list | Its list of executables |
 |---|---|---|

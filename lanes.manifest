@@ -1,4 +1,4 @@
-sha 7ac1a0b69f726809e6e14c935b3fcf13e18ef5e0
+sha 8173a0b8712365982611d037ba6eeb2ca5079d4a
 9c6a1074821af7e3231a3540aacf6c7b97c6b8e6 .github/scripts/check_agent_frontmatter.py
 5043a29b6ac8990fa4172830b85e63042e1b4d0e .github/scripts/check_effort_pins.py
 fa87ed2e93d07274e0b19957445f14b3b9f13f21 .github/scripts/check_skill_descriptions.py
@@ -381,6 +381,7 @@ b05700dade65edd6d149ef18d566e7f8fb3bc02e scripts/waste-audit.py
 5bd4823dbfbfb882d6ae990aa6707f3f1a19a924 scripts/work_kind_model.py
 0f938de1192e4a27485747a62c6e3edeee91e5ff scripts/worktree-census.sh
 9dab37d85c3158c11ba8056b5f0c07e60c4308d9 scripts/worktree-sweep.py
+a264dbacbd16555e81cb3ab8719db51d48c56e8b skills-upstream.pin
 daae6f08a280b0c011d59a477bbc250f2bdc4264 skills/_lib/config_path.py
 145e2bf817a18af7e89785186475cf31906caf03 skills/_lib/contract_grammar.py
 c201b4e223e7e87e508d1eb07f70164123bca898 skills/_lib/election_record.py

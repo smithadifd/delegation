@@ -326,6 +326,7 @@ scripts/tests/test_director_tools.py
 scripts/tests/test_draft_round_required_jobs.py
 scripts/tests/test_ff_push.py
 scripts/tests/test_hardening_debt.py
+scripts/tests/test_install_loop.py
 scripts/tests/test_lane_engine.py
 scripts/tests/test_lane_engine_counterfactual.py
 scripts/tests/test_lane_engine_identity.py
@@ -404,6 +405,7 @@ scripts/waste-audit.py
 scripts/watch-pane-prompt.py
 scripts/work_kind_model.py
 scripts/worktree-census.sh
+skills-upstream.pin
 skills/_lib/contract_grammar.py
 skills/_lib/election_record.py
 skills/_lib/lane_picks.py

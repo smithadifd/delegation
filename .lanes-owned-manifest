@@ -187,6 +187,8 @@ scripts/seat-open.sh
 scripts/seat-ping.sh
 scripts/seat_attrib.py
 scripts/seat_holder.py
+scripts/session-launch.sh
+scripts/session_launch.py
 scripts/summarize-handback
 scripts/tests/conftest.py
 scripts/tests/fixtures/apply_reviewed_patch/dot_claude/rules/harness-home.md
@@ -378,6 +380,7 @@ scripts/tests/test_row_item.py
 scripts/tests/test_seat_attrib.py
 scripts/tests/test_seat_helpers.py
 scripts/tests/test_seat_open.py
+scripts/tests/test_session_launch.py
 scripts/tests/test_train_pr.py
 scripts/tests/test_train_reader.py
 scripts/tests/test_wait_lane_result_race.py

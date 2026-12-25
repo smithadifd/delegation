@@ -1,4 +1,5 @@
 previous v0.2.0
+add launchd-kit/test_question_socket_drift.py seats
 member agents/contract-lint.md
 member launchd-kit/continuation.py
 member launchd-kit/elect.sh

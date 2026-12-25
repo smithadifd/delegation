@@ -5699,6 +5699,19 @@ def test_guard_paths_scratch_reader_requires_policy(tmp_path, reader):
     assert type(caught.value).__name__ == "Refusal"
 
 
+def test_guard_paths_rig_copies_the_folder_only_when_present(tmp_path):
+    source = receipt_rig.make(tmp_path / "source")
+    folder = source.parent / "guard-paths.d"
+    original = receipt_rig.SOURCE.parent / "guard-paths.d"
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == {
+        p.name: p.read_bytes() for p in original.iterdir()
+    }
+
+    folder.rename(folder.with_name("moved-away"))
+    scripts = receipt_rig.make(tmp_path / "destination", source=source)
+    _guard_import_refusal(scripts / "review_receipts.py", "guard_paths_dir_missing")
+
+
 def test_guard_paths_scratch_copy_honors_selected_source(tmp_path):
     (tmp_path / "source").mkdir()
     (tmp_path / "destination").mkdir()

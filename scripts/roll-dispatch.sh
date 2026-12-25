@@ -528,7 +528,7 @@ if [ -n "$omp_model" ] && [ "$claude" -eq 1 ]; then
   exit 2
 fi
 if [ -z "$omp_model" ] && [ "$claude" -eq 0 ]; then
-  echo "roll-dispatch: one of --detached MODEL THINKING, --claude or --claude-lane MODEL is required" >&2
+  echo "roll-dispatch: one of --detached MODEL THINKING or --claude is required" >&2
   exit 2
 fi
 # mk-builder-brief.py refuses --row-history without --fix, and roll-queue.sh

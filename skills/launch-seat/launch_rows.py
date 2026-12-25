@@ -371,9 +371,11 @@ def group_gone(pgid: int) -> bool:
 
 def stop_group(proc: subprocess.Popen, pgid: int) -> str:
     """Terminate, then kill, the helper's whole process group; reap and confirm."""
+    # macOS answers EPERM when every process left in the group has ended and is
+    # not yet reaped. Pass over it: group_gone alone decides how this ends.
     try:
         os.killpg(pgid, signal.SIGTERM)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
         pass
     deadline = time.monotonic() + TERM_GRACE
     while time.monotonic() < deadline:
@@ -383,7 +385,7 @@ def stop_group(proc: subprocess.Popen, pgid: int) -> str:
         time.sleep(POLL)
     try:
         os.killpg(pgid, signal.SIGKILL)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
         pass
     try:
         proc.wait(timeout=REAP_BOUND)

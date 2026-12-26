@@ -421,8 +421,10 @@ bash install.sh --loop
 Run the offline check before the install, as above. Afterwards it refuses,
 because the install puts another git checkout inside this one.
 
-The install checks everything first, and a refusal names its reason and adds no
-link and no settings file. It then:
+The installer checks `CLAUDE_CONFIG_DIR` and `SKILLS_UPSTREAM_DIR`, then
+creates the `.claude` folder if needed and locks it. Under the lock it checks
+the release, checkout path, pin and link targets. A refusal names its reason
+and adds no link or settings file. After those checks the installer:
 
 - fetches the skills repository at the tag and commit `skills-upstream.pin`
   names, into `.skills-upstream` in the checkout. It checks that the commit
@@ -443,9 +445,7 @@ and run the same command again. If the pin changes, Git may replace tracked
 files in `.skills-upstream` inside the checkout. If a write
 fails, inspect the listed changes and resolve the error before retrying.
 
-Install checks `CLAUDE_CONFIG_DIR` and `SKILLS_UPSTREAM_DIR` before locking
-the `.claude` folder, then checks the release under the lock. Removal takes
-the same lock. If another run holds it, the command stops immediately.
+Removal takes the same lock. If another run holds it, the command stops immediately.
 Don't change these files with other tools during
 either command: a tool that ignores the lock can replace a link between the
 check and deletion, and removal would delete the replacement, even a regular file.

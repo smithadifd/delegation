@@ -16,6 +16,7 @@ every test, and every database named here is under tmp_path.
 from __future__ import annotations
 
 import base64
+import errno
 import hashlib
 import importlib.util
 import json
@@ -27,6 +28,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -2070,6 +2072,320 @@ def test_recorded_slot_prints_one_line_of_its_grammar(tmp_path):
         changed[changed.index(name) + 1] = value
         done = slot_main(fixture, changed)
         assert (done.returncode, done.stdout) == (2, ""), (name, value, done.stdout)
+
+
+def launch_with_competitor(case, fault):
+    """Hold the fixture agent at its input until a competing writer has acted."""
+    from concurrent.futures import ThreadPoolExecutor
+    import time
+
+    raw = case.fixture.root / "result.events.jsonl"
+    case.completed.rename(case.completed.with_name("original-input"))
+    os.mkfifo(case.completed)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        launch = pool.submit(case.run_case, 0)
+        while not launch.done():
+            try:
+                fd = os.open(case.completed, os.O_WRONLY | os.O_NONBLOCK)
+            except OSError as exc:
+                if exc.errno != errno.ENXIO:
+                    raise
+                time.sleep(0.01)
+                continue
+            with os.fdopen(fd, "w") as stream:
+                if fault == "identity":
+                    raw.rename(raw.with_name("original-stream"))
+                    raw.write_bytes(b"competitor")
+                else:
+                    (raw.parent / "result.output.md").write_bytes(b"competitor")
+                stream.write(case.payload)
+            break
+        return launch.result()
+
+
+def direct_launch(text, fault=None):
+    # Keep the unittest fixture local: pytest must not collect its other cases.
+    import test_lane_launch_work_kind
+
+    class Launch(test_lane_launch_work_kind.CapacityRetryTests):
+        def runTest(self):
+            event = {"type": "agent_end", "isTerminal": True, "messages": [{
+                "role": "assistant", "stopReason": "stop", "provider": "openai-codex",
+                "model": "gpt-5.6-sol", "content": [{"type": "text", "text": text}],
+            }]}
+            self.payload = json.dumps(event) + "\n"
+            if fault:
+                result = launch_with_competitor(self, fault)
+            else:
+                self.completed.write_text(self.payload)
+                result = self.run_case(0)
+            self.result, self.count, self.delays = result
+            paths = dict(line.split("=", 1) for line in self.result.stdout.splitlines()
+                         if line.startswith("LANE_") and "=" in line)
+            self.raw = Path(paths["LANE_RAW_OUTPUT_PATH"])
+            self.result_path = paths["LANE_RESULT_PATH"]
+            self.published = Path(self.result_path).exists()
+            original = self.raw.with_name("original-stream") if fault == "identity" else self.raw
+            self.captured = original.read_bytes()
+            if fault:
+                other = self.raw if fault == "identity" else Path(paths["LANE_OUTPUT_PATH"])
+                self.competitor = other.read_bytes()
+            self.done = Path(paths["LANE_DONE_PATH"]).read_text().splitlines()
+            ledger = self.fixture.scratch / "spawns.tsv"
+            self.spawns = ledger.read_text().splitlines() if ledger.exists() else []
+
+    launch = Launch("runTest")
+    outcome = launch.run()
+    assert outcome.wasSuccessful(), outcome.errors + outcome.failures
+    return launch
+
+
+def test_unencodable_result_records_unverifiable_spawn():
+    launch = direct_launch("answer" + chr(0xD800))
+    assert launch.count == 1 and not launch.delays
+    assert launch.captured == launch.payload.encode()
+    assert launch.result.returncode == 85, launch.result.stderr
+    assert "lane_capture_failed" not in launch.result.stderr
+    assert "lane_return_unverifiable" in launch.result.stderr.splitlines()
+    assert launch.done == ["85", "lane_return_unverifiable"]
+    assert not launch.published
+    row, = launch.spawns
+    fields = row.split("\t")
+    assert "openai-codex/gpt-5.6-sol" in fields and launch.result_path in fields
+    assert "exit=lane_return_unverifiable" in fields and "retry=0" in fields
+
+
+@pytest.mark.parametrize("fault", ["identity", "publication"])
+def test_direct_capture_fault_preserves_evidence(fault):
+    launch = direct_launch("answer", fault)
+    assert launch.result.returncode == 2
+    assert launch.count == 1 and not launch.delays
+    assert launch.captured == launch.payload.encode() and launch.competitor == b"competitor"
+    assert launch.done[0] == "2" and not launch.spawns and not launch.published
+    diagnostics = launch.result.stderr.splitlines()
+    expected = f"lane_capture_failed: inspect {launch.raw}"
+    if fault == "identity":
+        expected += f" and {launch.raw.with_name('result.events.attempt-1.jsonl')}"
+        assert f"lane_capture_failed: {launch.raw}: unsafe or changed capture: {launch.raw.name}" in diagnostics
+    else:
+        assert any(line.startswith("lane_capture_failed: ") and
+                   line.endswith(": unsafe or changed capture: result.output.md") for line in diagnostics)
+    assert expected in diagnostics, "capture diagnostic must name every evidence path"
+
+
+def check_embedded_scan(tmp_path, index, event):
+    # Run the quoted Python command alone. A downstream verify or publish
+    # refusal must not mask a scanner that accepted another writer's bytes.
+    launcher = (ROOT / "scripts/lane-launch.sh").read_text()
+    fragments = launcher.split("""' "$raw_out" "$capture_id"; then""")
+    body = fragments[index].rsplit("python3 -I -c '", 1)[1]
+    raw = tmp_path / "result.events.jsonl"
+    payload = json.dumps(event) + "\n"
+    raw.write_text(payload)
+    info = raw.stat()
+    command = ["python3", "-B", "-I", "-c", body, str(raw), f"{info.st_dev}:{info.st_ino}"]
+    assert subprocess.run(command).returncode == 0
+    os.link(raw, tmp_path / "alias")
+    linked = subprocess.run(command).returncode
+    replacement = tmp_path / "replacement"
+    replacement.write_text(payload)
+    replacement.replace(raw)
+    replaced = subprocess.run(command).returncode
+    assert (linked, replaced) == (2, 2), "scanner must reject extra links and substituted inodes"
+
+
+def test_capacity_scan_checks_capture(tmp_path):
+    check_embedded_scan(tmp_path, 0, {"type": "error", "message": "model is at capacity"})
+
+
+def test_background_scan_checks_capture(tmp_path):
+    check_embedded_scan(tmp_path, 1, {"message": {
+        "role": "toolResult", "toolName": "bash", "details": {"async": True},
+        "content": [{"text": "Backgrounded as job 1"}],
+    }})
+
+
+def test_capture_rename_collision_keeps_errno_and_files(tmp_path):
+    capture = SimpleNamespace(**runpy.run_path(str(ROOT / "scripts/lane_process.py")))
+    src, dst = tmp_path / "raw", tmp_path / "archive"
+    src.write_bytes(b"first")
+    dst.write_bytes(b"second")
+    before = [(p.stat().st_ino, p.read_bytes()) for p in (src, dst)]
+    with capture.capture_parent(src) as folder:
+        with pytest.raises(OSError) as error:
+            capture.move_once(folder, src.name, folder, dst.name, capture.identity(src.stat()))
+    assert error.value.errno == errno.EEXIST
+    assert [(p.stat().st_ino, p.read_bytes()) for p in (src, dst)] == before
+
+
+@pytest.fixture
+def sol_runner(tmp_path, monkeypatch):
+    """Real runner and capture, with a local executable in place of the lane."""
+    runner = SimpleNamespace(**runpy.run_path(str(ROOT / "scripts/review"), run_name="review_capture"))
+    repo = private_dir(tmp_path / "repo")
+    scratch = private_dir(tmp_path / "scratch")
+    launcher = tmp_path / "lane-launch.sh"
+    launcher.write_text(f"#!{sys.executable} -B\n" + r'''
+import json, sys
+from pathlib import Path
+brief, result = map(Path, sys.argv[-2:])
+stem = str(result)[:-5]
+raw, output = Path(stem + ".events.jsonl"), Path(stem + ".output.md")
+handback = result.parent / "handback" / (sys.argv[sys.argv.index("--id")+1] + "-r1")
+action = brief.read_text().splitlines()[-1]
+if ".retry." in result.name:
+    action = "refuse"
+if ".rephrase." in result.name:
+    action = "refuse" if action == "twice" else "ok"
+print("LANE_RESULT_PATH=" + str(result) + (".wrong" if action == "wrong" else ""))
+print("LANE_RAW_OUTPUT_PATH=" + str(raw))
+print("LANE_CWD=" + str(handback / "cwd-test"))
+if action == "crash":
+    sys.exit(9)
+if action in ("refuse", "twice", "stale"):
+    raw.write_text(json.dumps({"type":"agent_end", "isTerminal":True, "messages":[
+        {"role":"assistant","stopReason":"error","errorMessage":"blocked (code=cyber_policy)"}]}))
+else:
+    raw.write_bytes(b'{"type":"agent_end","isTerminal":true}\n')
+if action == "stale":
+    sys.exit(9)
+print(f"LANE_CAPTURE_ID={raw.stat().st_dev}:{raw.stat().st_ino}")
+if action in ("refuse", "twice"):
+    sys.exit(9)
+if action in ("malformed", "plant"):
+    if action == "plant":
+        Path(stem[:-7] + ".retry.result.events.jsonl").write_bytes(b"planted")
+    print("lane_return_malformed_json")
+    sys.exit(81)
+output.write_text("Settle: open — the original defect is still reachable\n")
+result.write_text(json.dumps(dict(schema="lane-result/v1", served_model="model",
+    raw_output_path=str(raw), output_path=str(output), handback_path=str(handback))))
+''')
+    launcher.chmod(0o700)
+    reader = SimpleNamespace(served_matches=lambda a, b: a == b, carried_id=lambda e: "claim",
+                             family=lambda m: "family", LANE_FAMILY={"sol": "family"},
+                             SETTLE_LAUNCH_KINDS={"sol": "review"},
+                             SOL_REFUSAL_BRIEFS=("original", "rephrase"), SOL_REFUSAL_SCHEMA="refusal")
+    scope = runner.settle_lane_turn.__globals__
+    monkeypatch.setitem(scope, "lane_launcher", lambda _: str(launcher))
+    return SimpleNamespace(r=runner, scope=scope, repo=repo, scratch=scratch, reader=reader,
+                           launcher=launcher, run=runner.LaneRun({}, {}),
+                           termination=runner.ParentTerminationHandler())
+
+
+def test_sol_blind_reuse_reads_only_the_selected_result(sol_runner):
+    f = sol_runner
+    call = f.r.ToolFreeLane(reader=f.reader, lane="sol", requested_model="model",
+                            requested_effort=None, requested_thinking="high", settings_path=f.scratch,
+                            scratch=f.scratch, stem=f.scratch / "round", worktree=f.repo,
+                            review_id="review", round_number=1, script_dir=f.launcher.parent,
+                            lane_run=f.run, termination=f.termination)
+    assert call.ask("check", "first")[0].startswith("Settle:")
+    old = {p: (p.stat().st_ino, p.read_bytes()) for p in f.scratch.glob("round.*")}
+    assert call.ask("check", "second")[0].startswith("Settle:")
+    assert all((p.stat().st_ino, p.read_bytes()) == pair for p, pair in old.items()), "blind evidence replaced"
+    assert (f.scratch / "round.check.rerun-1.brief.md").read_text() == "second\n"
+    assert "review_run_sol_result_invalid" in call.ask("check", "wrong")[2]
+
+
+def sol_attempts(f, prompt):
+    stem = f.r.fresh_sol_stem(f.scratch / "pr-12-sol-r1")
+    command = [str(f.launcher), "--id", "pr-12-sol", str(stem) + ".brief.md", str(stem) + ".result.json"]
+    f.logs, f.rebuilds = [], []
+    return f.r.run_sol_attempts(command, f.repo, f.scratch / "handback/pr-12-sol-r1", prompt,
+                                f.run, f.termination, f.logs, f.reader, lambda: f.rebuilds.append(True))
+
+
+def test_sol_refuses_derived_done_symlink_before_launch(sol_runner):
+    f = sol_runner
+    target = f.scratch / "target"
+    target.write_bytes(b"prior status")
+    done = f.scratch / "pr-12-sol-review-r1.done"
+    done.symlink_to(target)
+    with pytest.raises(f.r.ReviewRunError):
+        sol_attempts(f, "ok")
+    assert done.is_symlink() and target.read_bytes() == b"prior status"
+    assert not (f.scratch / "pr-12-sol-r1.brief.md").exists()
+    assert not list(f.scratch.glob("*.launcher.log"))
+
+
+def test_sol_malformed_retry_and_rephrase_keep_distinct_evidence(sol_runner):
+    f = sol_runner
+    result = sol_attempts(f, "malformed")
+    assert result.name == "pr-12-sol-r1.rephrase.result.json"
+    assert len(f.rebuilds) == 2
+    _, _, final, _ = f.r.parse_sol_result(result)
+    paths = [Path(p) for p in [*f.logs, final]]
+    assert [p.name for p in paths] == [
+        f"pr-12-sol-r1{s}.result.events.jsonl" for s in ("", ".retry", ".rephrase")]
+    assert len({p.stat().st_ino for p in paths}) == 3
+    assert paths[0].read_bytes() == paths[2].read_bytes()
+    assert f.r.blind_reads(paths, f.repo, set()) == ([], [])
+    assert f.run.receipt["rephrase"]["refused_events_path"] == str(paths[1])
+    assert len(list(f.scratch.glob("*.launcher.log"))) == 3
+    assert len(list(f.scratch.glob("*.brief.md"))) == 3
+
+
+def test_sol_failed_receipt_rerun_keeps_prior_hashes(sol_runner, monkeypatch):
+    f = sol_runner
+    with pytest.raises(f.r.ReviewRunError, match="review_run_sol_refused_twice"):
+        sol_attempts(f, "twice")
+    attempts = f.run.receipt["refusal"]["attempts"]
+    assert len(attempts) == 2
+    path = private_dir(f.scratch / "receipts/pr-12-sol-r1") / "review-run.json"
+    path.write_text(json.dumps(receipt(verdict="crashed", refusal=f.run.receipt["refusal"])))
+    data, digest = f.r.replaced_attempt(path, [])
+    f.r.keep_failed_attempts(path.parent.parent, [dict(round=1, data=data, sha256=digest,
+                             relative="pr-12-sol-r1/review-run.json")], 1)
+    f.run = f.r.LaneRun({}, {})
+    assert sol_attempts(f, "ok").name == "pr-12-sol-r1.rerun-1.result.json"
+    for attempt in attempts:
+        for kind in ("events", "brief"):
+            assert hashlib.sha256(Path(attempt[kind + "_path"]).read_bytes()).hexdigest() == attempt[kind + "_sha256"]
+    assert (path.parent.parent / "failed-attempts" / digest).read_bytes() == data
+    monkeypatch.setenv("LEDGER_DB", str(f.scratch / "test.db"))
+    monkeypatch.setitem(f.scope, "ledger_recorded_digest", lambda *args: digest)
+    assert f.r.rerun_link((data, digest), pr_repo=REPO, pr_number=str(PR), lane="sol",
+                          round_number=1, reviewed_head=H1) == {"sha256": digest}
+
+
+def test_sol_refuses_planted_retry_and_unbound_refusal(sol_runner):
+    f = sol_runner
+    with pytest.raises(f.r.ReviewRunError, match="review_run_path_invalid"):
+        sol_attempts(f, "plant")
+    planted = f.scratch / "pr-12-sol-r1.retry.result.events.jsonl"
+    assert planted.read_bytes() == b"planted"
+    with pytest.raises(f.r.LaneFailed):
+        sol_attempts(f, "stale")
+    assert not f.rebuilds, "unbound refusal triggered rephrase"
+    assert sol_attempts(f, "ok").name == "pr-12-sol-r1.rerun-2.result.json"
+    assert planted.read_bytes() == b"planted"
+
+
+@pytest.mark.parametrize("action", ["ok", "stale", "refuse"])
+def test_sol_settle_binds_refusal_and_separate_proof(sol_runner, monkeypatch, action):
+    f = sol_runner
+    for name, value in {
+        "omp_is_up": True, "make_mutation_copy": None, "remove_mutation_copy": None,
+        "settle_file_diff": "", "settle_turn_brief": action,
+        "settle_lane_verdict": dict(lane="sol", requested_model="model", requested_thinking="high"),
+    }.items():
+        monkeypatch.setitem(f.scope, name, lambda *args, value=value, **kwargs: value)
+    turn = dict(reader=f.reader, round_number=1, target_slug="pr-12", store_dir=f.scratch,
+                repository=f.repo, termination=f.termination, source={"name": "source"},
+                pr_repo=REPO, claim="claim", nonce="nonce", fix_at=None, fix_present=False, pr=PR, raising=True)
+    args = ({}, "sol", H1, H2, f.scratch, turn)
+    if action != "ok":
+        token = "review_settle_lane_policy" if action == "refuse" else "review_settle_lane_failed"
+        with pytest.raises(f.r.ReviewRunError, match=token):
+            f.r.settle_lane_turn(*args)
+        return
+    outcome = f.r.settle_lane_turn(*args)
+    group = dict(items=[{"source": turn["source"]}], claim="claim", outcomes={"sol": outcome})
+    staged, data = f.r.settle_staged_output(f.scratch, "pr-12", 1, group, "sol", "nonce")
+    raw, = f.scratch.glob("*.events.jsonl")
+    assert data == raw.read_bytes() and not staged.samefile(raw)
+    assert outcome["output_sha256"] == hashlib.sha256(data).hexdigest()
 
 
 def test_the_ledger_takes_a_rerun_only_of_the_slots_newest_failed_document(tmp_path):

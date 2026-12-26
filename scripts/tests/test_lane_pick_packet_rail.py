@@ -82,23 +82,20 @@ class PacketRailTests(LauncherPickHarness, unittest.TestCase):
         else:
             blocker.write_text("not a directory\n", encoding="utf-8")
         result = self.live("--work-kind", "mechanical_build")
-        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        self.assertIn(token, result.stderr)
-        self.assertFalse((self.lane.scratch / "lane-launches.tsv").exists(),
-                         f"a launch refused with {token} never started, so it must leave "
-                         "no launch note")
+        self.assert_refused_without_a_launch_note(result, token)
         self.assert_rail_clean()
         remove(blocker)
-        result = self.live("--work-kind", "mechanical_build")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        (note,) = self.launch_notes()
-        (rec,) = self.records()
-        self.assertEqual(note, [rec["launch"], rec["id"], "review", "1", GROK])
+        self.assert_a_retry_notes_one_launch_with_its_record()
         self.assert_rail_clean()
 
-    def test_a_launch_refused_at_the_background_config_write_passes_the_rail(self) -> None:
-        blocker = self.lane.root / f"live-{self.lane.runs}.omp-config.yml"
-        self.refuse_then_retry(blocker, Path.rmdir, "lane_launch_background_config_unwritable")
+    def assert_preflight_refusal_then_retry_passes_the_rail(self, suffix: str) -> None:
+        self.assert_directory_refused_at_preflight(suffix)
+        self.assert_rail_clean()
+        self.assert_a_retry_notes_one_launch_with_its_record()
+        self.assert_rail_clean()
+
+    def test_config_directory_refused_at_preflight_passes_the_rail(self) -> None:
+        self.assert_preflight_refusal_then_retry_passes_the_rail(".omp-config.yml")
 
     def test_a_launch_refused_at_the_lane_root_registration_passes_the_rail(self) -> None:
         blocker = self.lane.scratch / "lane-roots.tsv"
@@ -109,9 +106,8 @@ class PacketRailTests(LauncherPickHarness, unittest.TestCase):
         self.refuse_then_retry(blocker, Path.unlink, "lane_launch_handback_dir_uncreatable",
                                mkdir=False)
 
-    def test_a_launch_whose_old_output_cannot_be_removed_passes_the_rail(self) -> None:
-        blocker = self.lane.root / f"live-{self.lane.runs}.json"
-        self.refuse_then_retry(blocker, Path.rmdir, "lane_launch_output_unremovable")
+    def test_result_directory_refused_at_preflight_passes_the_rail(self) -> None:
+        self.assert_preflight_refusal_then_retry_passes_the_rail(".json")
 
     # The outcome: a burn on a pool with quota and a qualified model, a pick on
     # another pool, and the packet rail flags it.

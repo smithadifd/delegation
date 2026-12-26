@@ -1,2 +1,4 @@
 previous v0.3.0
 add agents/close-escalation-reviewer.md loop
+add skills-upstream.pin plumbing
+shell scripts/tests/test_install_loop.py

@@ -45,7 +45,7 @@ them as a worked example rather than a product. The prerequisites below are
 those of the lanes tests; `.github/workflows/loop-seats.yml` also installs
 `pytest-timeout`, `jq` and GNU coreutils for the loop and seats suites. The
 test commands below that name a whole folder run the loop and seats suites in
-that folder too, and the installer copies the whole tree.
+that folder too, and `install.sh DEST` copies the whole tree.
 [Hosted workflows](#hosted-workflows) says where the loop and seats suites
 run.
 
@@ -229,8 +229,10 @@ claude-toolkit's own workflows, not of the workflows in this repository.
 
 What works today and what does not: the first command below,
 `python3 -B scripts/check-lanes-core.py`, runs in a git checkout of this
-repository. `install.sh` does not work yet: it copies the files, then its own
-ownership check of the installed folder fails with
+repository. `install.sh --loop` is described under
+[Install the loop](#install-the-loop). `install.sh DEST`, the copy into a
+folder, does not work yet: it copies the files, then its own ownership check of
+the installed folder fails with
 `install: installed ownership verification failed`, because that check needs a
 git checkout and an installed folder has none. It leaves an incomplete folder
 and says so, so run the tests from the checkout, not from an installed folder.
@@ -396,14 +398,126 @@ or workspace path. An uploaded artifact does not mean a passing job: after a
 suite fails, the job still runs the suites that follow, uploads their reports
 and ends as failed. Read the job's own result as well.
 
+## Install the loop
+
+`install.sh --loop` makes the loop available to Claude Code in your account,
+from a git checkout of a tagged release of this repository. It adds links and one
+settings file; the code stays in the checkout and runs from there, so keep the
+checkout while you use the loop.
+
+You need Git, Python 3 and network access. Unset `CLAUDE_CONFIG_DIR` and
+`SKILLS_UPSTREAM_DIR`: the install refuses while either is set. Put the checkout
+at a path of letters, digits, `.`, `_`, `-` and `/` only, so without spaces, and
+check out a release tag that has this mode (neither v0.2.0 nor v0.3.0 does):
+
+```sh
+git clone https://github.com/smithadifd/delegation.git
+cd delegation
+git checkout TAG
+python3 -B scripts/check-lanes-core.py
+bash install.sh --loop
+```
+
+Run the offline check before the install, as above. Afterwards it refuses,
+because the install puts another git checkout inside this one.
+
+The installer checks `CLAUDE_CONFIG_DIR` and `SKILLS_UPSTREAM_DIR`, then
+creates the `.claude` folder if needed and locks it. Under the lock it checks
+the release, checkout path, pin and link targets. A refusal names its reason
+and adds no link or settings file. After those checks the installer:
+
+- fetches the skills repository at the tag and commit `skills-upstream.pin`
+  names, into `.skills-upstream` in the checkout. It checks that the commit
+  contains both reviewer files before switching to it;
+- links four skills (`chart-wave`, `orchestrate`, `work` and `session-handoff`)
+  and three agents (`contract-lint`, `reviewer` and `close-escalation-reviewer`)
+  into the `.claude` folder of your account;
+- writes `lane-protected-paths.json` in the `harness-core` configuration folder
+  to keep lanes from editing the checkout. If that folder or the older
+  `claude-toolkit` folder beside it already has the file, the installer keeps
+  it without checking it. Check that `deny_edit` includes the checkout path.
+
+The installer records only links it creates in `.claude/.loop-install-links.json`.
+That record is the only file it replaces in your account configuration.
+It leaves matching links alone and refuses if a link path is occupied by
+something else or the record is invalid. To update, check out the new tag
+and run the same command again. If the pin changes, Git may replace tracked
+files in `.skills-upstream` inside the checkout. If a write
+fails, inspect the listed changes and resolve the error before retrying.
+
+Removal takes the same lock. If another run holds it, the command stops immediately.
+Don't change these files with other tools during
+either command: a tool that ignores the lock can replace a link between the
+check and deletion, and removal would delete the replacement, even a regular file.
+
+The release check requires a tag at HEAD and checks only tracked files for
+changes. The skill links expose whole folders, including untracked files.
+Anyone can make a local tag, so the check does not verify the publisher.
+
+Two things follow from the settings file:
+
+- Keep the worktrees that lanes build in outside this checkout.
+- To work on this repository itself, use another clone.
+
+### Before you use the loop
+
+The loop's skills still name files under `~/claude-toolkit`. Make a link of that
+name to your own checkout, from inside the checkout and only if nothing has that
+name yet. The installer never makes or removes it:
+
+```sh
+ln -s "$PWD" ~/claude-toolkit
+```
+
+The merge entry, `scripts/merge-pr.sh`, needs at least these, which the install does
+not provide:
+
+- **The ledger-hooks plugin, with its `ledger` command on `PATH`.** The merge entry
+  finds the plugin through that command and refuses `ledger_plugin_missing`
+  without it. The plugin's version must be one that `SUPPORTED_VERSIONS` in
+  `skills/_lib/review_gate/ledger_runtime.py` lists; any other refuses
+  `ledger_version_unsupported`.
+- **`LEDGER_DB`**, an absolute path to an existing ledger database file outside
+  git work trees and temporary folders. It must hold the review records.
+- **PyYAML** importable by `python3 -I`. Install it in the active virtual
+  environment, not with `pip --user`.
+
+Before you run the merge entry on a pull request, link the pull request to its
+ledger item, with your own names after `--harness` and `--agent`:
+
+```sh
+bash scripts/row-item.sh link-pr ITEM PULL_REQUEST_URL --harness NAME --agent NAME
+```
+
+### Remove the loop
+
+```sh
+bash install.sh --loop --remove
+```
+
+Removal deletes only recorded links that still point to this checkout exactly
+as installed, and only settings that match this checkout's separate record.
+It names entries it keeps. A missing or invalid link record leaves all links
+in place. If installation stopped between creating a link or settings file and
+recording it, a retry won't claim it and removal will keep it.
+
+If removal stops after deleting a link but before updating the record, and
+you recreate the same link by hand, running removal again deletes that link.
+Run `bash install.sh --loop` from the same checkout to restore it along with
+the rest of the loop.
+
+Empty folders stay. Removal needs no network or tag. Your ledger and other
+settings are not touched. Check any links it kept before deleting the checkout
+and the `~/claude-toolkit` link you made by hand.
+
 ## Offline install and uninstall
 
-`install.sh` does not pass yet (see above); this is what it does. Set `DEST` to
+`install.sh DEST` does not pass yet (see above); this is what it does. Set `DEST` to
 a new absolute folder with an existing parent, outside temporary roots, in the
 same shell: for example `DEST="$HOME/lanes-installed"`. The installer verifies
 ownership before writing, creates the folder exclusively and preserves the
-declared file bytes and modes. It creates no home links or scheduled jobs and
-never fetches dependencies.
+declared file bytes and modes. This mode creates no home links or scheduled jobs
+and never fetches dependencies.
 
 ```sh
 bash install.sh "$DEST"

@@ -78,6 +78,16 @@ def test_default_close_shape_is_one_close_process():
     receipt = re.sub(r"\s+", " ", (REFERENCES / "close-receipt.md").read_text(encoding="utf-8"))
     assert "/session-handoff --write" in receipt
     assert "own delivery" in receipt
+    # The ROLL launches the close. A printed line is the exception and closes nothing.
+    orchestrate = re.sub(r"\s+", " ", ORCHESTRATE.read_text(encoding="utf-8"))
+    last_act = orchestrate.split("**The ROLL's last act", 1)[1].split("### 10.", 1)[0]
+    duty, exception = last_act.split("**One named exception: the launch is refused or not available.**")
+    assert "BINDING — launches one fresh CLOSE process" in duty
+    assert "the ROLL still launches the process" in duty
+    assert "print" not in duty, "printing belongs to the named exception only"
+    assert "Only then may a printed line be handed to a person" in exception
+    assert "It leaves the close OWED; printing never counts as closing." in exception
+    assert "Only the fresh process closes the track." in exception
 
 
 def test_removed_close_steps_are_absent_from_flow_and_write_back():

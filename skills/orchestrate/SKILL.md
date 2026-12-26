@@ -2218,12 +2218,17 @@ headless close has no one present to catch a report that quietly blurs
   `<ITEM>` is the first worked row in the packet. Pass `--harness claude`,
   `--model <model>`, `--name <name>`, optional `--effort <effort>`, and
   absolute paths for `--brief <packet> --scratch <shared scratch> --worktree <repo>:<dir>`.
-  With no launcher registered, set `LEDGER_DB` to the existing ledger's
-  absolute path. The command records the close as owed and prints a line
-  for the person to run. With no worked rows, use
+  With no worked rows, use
   `scripts/session-launch.sh close --no-worked-rows` with the same options:
-  the close still launches or prints, with no item to record or clear.
-  That process invokes
+  the ROLL still launches the process, with no item to record or clear.
+  **One named exception: the launch is refused or not available.** Only then
+  may a printed line be handed to a person to run. It leaves the close OWED;
+  printing never counts as closing. With no launcher registered, set
+  `LEDGER_DB` to the existing ledger's absolute path: the command records the
+  close as owed on `<ITEM>` and prints the line. With no worked rows it prints
+  the line and records nothing, so report the close as owed. A refused launch
+  may print no line: report the refusal and the owed close.
+  Only the fresh process closes the track. That process invokes
   `/session-handoff --write`, reconciles live state, runs the complete ritual
   chapter by chapter, writes exactly one canonical `## Session #N` stamp,
   renders the Andrew-facing layer and next kickoff, runs every write rail,

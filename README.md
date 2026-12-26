@@ -582,8 +582,7 @@ It names entries it keeps. A missing or invalid link record leaves all links
 in place. If installation stopped between creating a link or settings file and
 recording it, a retry won't claim it and removal will keep it.
 
-If removal stops after deleting a link but before updating the record, and
-you recreate the same link by hand, running removal again deletes that link.
+Limit: if removal stops before it updates the link record, a deleted link you remake identically is deleted by the second run.
 Run `bash install.sh --loop` from the same checkout to restore it along with
 the rest of the loop.
 

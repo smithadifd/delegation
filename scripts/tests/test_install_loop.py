@@ -583,6 +583,60 @@ def test_a_stopped_remove_is_finished_by_a_second_run(release: Path, account: Ac
     assert without_folders(account.listing()) == without_folders(before)
 
 
+def install_beside_their_entries(release: Path, account: Account) -> tuple[Path, dict[str, str]]:
+    """Install next to a skill, a link of the loop's own text and a config file the installer did not write."""
+    link = account.claude / "skills/work"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(release / "skills/work")
+    write(account.claude / "skills/theirs/SKILL.md", "theirs\n")
+    write(account.settings.with_name("theirs.json"), "theirs\n")
+    theirs = without_folders(account.listing())
+    installed(release, account)
+    return link, theirs
+
+
+def removed_lines(done: subprocess.CompletedProcess[str]) -> list[str]:
+    return [line.removeprefix("Removed: ") for line in done.stdout.splitlines() if line.startswith("Removed: ")]
+
+
+@pytest.mark.parametrize("deleted", [3, 6])
+def test_a_remove_cut_before_the_link_record_is_written_is_finished_by_a_second_run(
+    release: Path, account: Account, deleted: int
+) -> None:
+    kept, theirs = install_beside_their_entries(release, account)
+    ours = [str(account.claude / link) for link in LOOP_LINKS if account.claude / link != kept]
+    record = account.links.read_bytes()
+    stop_at(release, account, "unlink", deleted + 1, "--loop", "--remove")
+    assert [path for path in ours if os.path.islink(path)] == ours[deleted:]
+    assert account.links.read_bytes() == record
+    done = run_install(release, account, "--loop", "--remove")
+    assert done.returncode == 0, done.stderr
+    assert not account.links.exists(), "the second run left the link record"
+    assert without_folders(account.listing()) == theirs
+    assert removed_lines(done) == [
+        *ours[deleted:], str(account.links), str(account.settings), str(account.record)]
+    assert f"Kept, ownership not verified: {kept}\n" in done.stdout
+
+
+def test_a_remove_cut_between_the_settings_file_and_its_record_is_finished_by_a_second_run(
+    release: Path, account: Account
+) -> None:
+    kept, theirs = install_beside_their_entries(release, account)
+    # Six links, the link record and the settings file are deleted before the settings record.
+    stop_at(release, account, "unlink", 9, "--loop", "--remove")
+    assert not account.links.exists() and not account.settings.exists() and account.record.exists()
+    # A settings file in the older folder is not the installer's.
+    write(account.old_settings, "theirs\n")
+    theirs[str(account.old_settings)] = hashlib.sha256(b"theirs\n").hexdigest()
+    done = run_install(release, account, "--loop", "--remove")
+    assert done.returncode == 0, done.stderr
+    assert not account.record.exists(), "the second run left the settings record"
+    assert without_folders(account.listing()) == theirs
+    assert removed_lines(done) == [str(account.record)]
+    assert f"Kept, ownership not verified: {kept}\n" in done.stdout
+    assert f"Kept, not provably written by this checkout: {account.old_settings}\n" in done.stdout
+
+
 @pytest.mark.parametrize("remove", [False, True])
 def test_held_lock_refuses_both_commands(release: Path, account: Account, remove: bool) -> None:
     if remove:

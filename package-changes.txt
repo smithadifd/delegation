@@ -4,3 +4,6 @@ add guard-paths.d/.keep loop
 add guard-paths.d/adapters.json adapters
 add guard-paths.d/jobs.json jobs
 add guard-paths.d/seats.json seats
+shell scripts/check-loop-prereqs.py
+shell scripts/tests/test_check_loop_prereqs.py
+shell templates/harness-root/standards/trust-grants.md

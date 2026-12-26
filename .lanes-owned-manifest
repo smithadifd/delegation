@@ -69,6 +69,7 @@ scripts/check-lanes-core.py
 scripts/check-lanes-vendor.py
 scripts/check-layers.py
 scripts/check-ledger-vendor.py
+scripts/check-loop-prereqs.py
 scripts/check-loop-seats-vendor.py
 scripts/check-no-person.py
 scripts/check-patched-tree.sh
@@ -319,6 +320,7 @@ scripts/tests/test-worktree-census.sh
 scripts/tests/test_adapter_registry.py
 scripts/tests/test_apply_reviewed_patch.py
 scripts/tests/test_birth_probe.py
+scripts/tests/test_check_loop_prereqs.py
 scripts/tests/test_checkin.py
 scripts/tests/test_claimed_commit_check.py
 scripts/tests/test_claude_lane.py
@@ -1014,6 +1016,7 @@ skills/work/tests/test_work_review.py
 skills/work/tests/test_work_wave.py
 skills/work/work_loop.py
 skills/work/work_wave.py
+templates/harness-root/standards/trust-grants.md
 test-launch-seat.sh
 test-mcp-json-rail.sh
 test-pool-gate.sh

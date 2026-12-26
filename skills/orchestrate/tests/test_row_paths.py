@@ -85,7 +85,7 @@ def outcome(piece: str, patterns: tuple[str, ...] = PATTERNS) -> tuple[str, ...]
         ("/Users/someone/notes.md", ("path",)),
         # Placeholders: a segment, or glued inside one; each is `*` when matching.
         ("scripts/<x>", ("trigger", "scripts/review")),
-        ("<ID>/handback/<IDR>-r<N>/", ("trigger", "**/*guard*")),
+        ("<ID>/handback/<IDR>-r<N>/", ("trigger", "**/.review-runner-*")),
         ("designs/<ROW>/design.md", ("trigger", "**/*guard*/**")),
         # Suffixes.
         ("scripts/merge-pr.sh:12", ("trigger", "scripts/merge-pr.sh")),
@@ -226,7 +226,7 @@ def test_c04_long_pieces_parse_in_linear_time() -> None:
     started = time.perf_counter()
     assert outcome(long_segment) == ("path",)
     assert outcome(many) == ("path",)
-    assert outcome(many + "/") == ("trigger", "**/*guard*")
+    assert outcome(many + "/") == ("trigger", "**/.review-runner-*")
     assert RP.overlap(["**", "*guard*", "**"], ["a"] * 2000 + ["**"]) is True
     assert RP.overlap(["scripts", "ci", "**"], ["a"] * 2000) is False
     assert time.perf_counter() - started < 2.0

@@ -4,6 +4,7 @@ import os
 import hashlib
 from pathlib import Path
 import re
+import shutil
 import subprocess
 
 import pytest
@@ -1552,6 +1553,7 @@ def _scratch_composer(tmp_path: Path, register_text: str | None) -> Path:
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_bytes((ROOT / rel).read_bytes())
         (root / rel).chmod((ROOT / rel).stat().st_mode)
+    shutil.copytree(ROOT / "guard-paths.d", root / "guard-paths.d")
     if register_text is not None:
         (root / "skills/orchestrate/references/brief-invariants.md").write_text(register_text)
     return root / review_briefs / "mk-review.sh"

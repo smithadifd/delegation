@@ -21,12 +21,15 @@ This repository ships these parts:
   `scripts/launch-seat.sh`, the `scripts/roll-*.sh` dispatch and landing
   steps, and the merge entry `scripts/merge-pr.sh`) and the ask and notify
   helpers in `launchd-kit/`. `.loop-seats-manifest` lists this part's
-  files: the skills, scripts and helpers with their tests and fixtures. Its
-  guard data is on no member list: `guard-paths.json`,
-  `guard-path-examples.json`, and `seats.json` and `.keep` in
-  `guard-path-examples.d/`. The part's files that the core pin names are on no
-  member list either. `.lanes-owned-manifest` lists every file this repository
-  owns.
+  files: the skills, scripts and helpers with their tests and fixtures, and
+  two guard data files, `guard-paths.d/.keep` and `guard-paths.d/seats.json`,
+  because the release tool lists every new loop or seats file. The part's
+  other guard data was in the package before that rule and is on no member
+  list: `guard-paths.json`, `guard-path-examples.json`, and `seats.json` and
+  `.keep` in `guard-path-examples.d/`. The part's files that the core pin
+  names are on no member list either. `adapters.json` and `jobs.json` in
+  `guard-paths.d/` belong to parts that have no member list.
+  `.lanes-owned-manifest` lists every file this repository owns.
 - **The review runner, as it stands**: `scripts/review`, which runs one
   named review lane and records which model ran it, with the review policy and
   records modules beside it in `scripts/`. The receipt modules it uses, such as
@@ -62,7 +65,10 @@ make sense.
   claude-toolkit at that tag; VENDORING.md has the steps and names the files
   that change in another repository instead. The `adapters` and `jobs` files
   in the package, as the `parts` map in `layers.json` names them, are still
-  edited in claude-toolkit, except the ones a pin names. Both reviews of a
+  edited in claude-toolkit, except the ones a pin names. The guard pattern
+  files and their examples are the exception: `guard-paths.json`,
+  `guard-path-examples.json` and the two folders beside them change here
+  first, whatever part owns them. Both reviews of a
   release check its diff for the others because no command here refuses new
   bytes in them. Adding, removing or
   renaming a package file, or changing its mode, takes a line in

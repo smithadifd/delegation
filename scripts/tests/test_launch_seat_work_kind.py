@@ -1362,6 +1362,7 @@ def run_identity_scenario(work: Path, launcher: bytes,
     shutil.copytree(ROOT / "scripts", tree / "scripts",
                     ignore=shutil.ignore_patterns("tests", "__pycache__"))
     shutil.copy2(ROOT / "guard-paths.json", tree / "guard-paths.json")
+    shutil.copytree(ROOT / "guard-paths.d", tree / "guard-paths.d")
     for relative in TREE_SKILL_FILES:
         (tree / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / relative, tree / relative)

@@ -1072,6 +1072,14 @@ def test_f15_member_touching_the_guard_table_refuses(rig):
     nothing_left(rig)
 
 
+def test_f15_member_touching_a_guard_table_part_file_refuses(rig):
+    one = rig.member(11, {"notes/one.txt": "one\n"})
+    two = rig.member(12, {"guard-paths.d/example-only.json": "{}\n"})
+    refused(rig.form((url(11), one), (url(12), two)),
+            "train_member_solo_path: #12 guard-paths.d/example-only.json")
+    nothing_left(rig)
+
+
 def test_f15_member_touching_the_receipt_lane_floor_refuses(rig):
     one = rig.member(11, {"notes/one.txt": "one\n"})
     two = rig.member(12, {"scripts/receipt-lane-folders.txt": ".omp\n"})

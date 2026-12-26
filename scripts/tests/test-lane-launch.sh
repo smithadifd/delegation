@@ -210,7 +210,7 @@ printf '%s\t%s\t%s\n' "\${1:-}" "\${2:-}" "\${3:-}" >> "$MV_LOG"
 exec "$REAL_MV" "\$@"
 EOF
 chmod +x "$BIN/mv"
-REAL_MKTEMP=$(command -v mktemp)
+REAL_MKTEMP=$(type -P mktemp)
 cat > "$BIN/mktemp" <<EOF
 #!/usr/bin/env bash
 # LANE_TEST_MKTEMP_MODE plants what the launcher's start-directory mktemp
@@ -260,12 +260,17 @@ cat > "$BIN/python3" <<EOF
 #!/usr/bin/env bash
 # LANE_TEST_UNVERIFIED_STATUS makes only the lane_process "unverified" call exit
 # with that status; every other call runs the real interpreter.
-case "\$*" in
-  *lane_process.py*unverified*)
-    [ -z "\${LANE_TEST_UNVERIFIED_STATUS:-}" ] || exit "\$LANE_TEST_UNVERIFIED_STATUS"
-    ;;
-esac
-exec "$REAL_PYTHON3" "\$@"
+inject_unverified() {
+  # Shift only the launcher's interpreter flags, not the argv passed to exec.
+  while [ "\${1:-}" = -I ] || [ "\${1:-}" = -B ]; do shift; done
+  if [ "\${1##*/}" = lane_process.py ] && [ "\${2:-}" = unverified ]; then
+    exit "\$LANE_TEST_UNVERIFIED_STATUS"
+  fi
+}
+if [ -n "\${LANE_TEST_UNVERIFIED_STATUS:-}" ]; then
+  inject_unverified "\$@"
+fi
+exec "$REAL_PYTHON3" -B "\$@"
 EOF
 chmod +x "$BIN/python3"
 REAL_GIT=$(command -v git)
@@ -454,9 +459,9 @@ if [ "${BASH_SOURCE[0]}" != "$0" ]; then
   return
 fi
 
-python3 -m pytest -q -p no:cacheprovider "$HERE/test_lane_stop.py"
-python3 "$HERE/test_model_selection.py"
-python3 "$HERE/test_lane_launch_work_kind.py"
+python3 -B -m pytest -q -p no:cacheprovider "$HERE/test_lane_stop.py"
+python3 -B "$HERE/test_model_selection.py"
+python3 -B "$HERE/test_lane_launch_work_kind.py"
 
 # --- resolved kind: a brief marker cannot bypass build fix-round admission ---
 marker_brief="$TMP/marker-brief.md"
@@ -2559,6 +2564,9 @@ assert_has "$(cat "$TMP/rrprim.err")" "lane_roots_not_linked_worktree" "the prim
 rc=0
 rr_launch RR1 1 "$RR_WT" >"$TMP/rr1.out" 2>"$TMP/rr1.err" || rc=$?
 assert_rc 0 "$rc" "first launch into a linked worktree exits 0"
+assert_has "$(cat "$TMP/rr1.out")" "LANE_RESULT_PATH=$RR_SC/RR1.json" "first launch uses the requested name"
+rr_hashes() { shasum -a 256 "$RR_SC/RR1.json" "$RR_SC/RR1.output.md" "$RR_SC/RR1.events.jsonl"; }
+rr_before=$(rr_hashes)
 assert_eq "path	repo	branch	created_at" "$(sed -n 1p "$RR_REG")" "registry starts with the documented header"
 assert_eq "2" "$(wc -l < "$RR_REG" | tr -d ' ')" "a lane launch appends exactly one row (header + 1)"
 assert_eq "$RR_WT" "$(sed -n 2p "$RR_REG" | cut -f1)" "the row names the resolved worktree root"
@@ -2569,6 +2577,14 @@ rc=0
 rr_launch RR1 2 "$RR_WT" >"$TMP/rr2.out" 2>"$TMP/rr2.err" || rc=$?
 assert_rc 0 "$rc" "a second launch into the same root still runs"
 assert_eq "2" "$(wc -l < "$RR_REG" | tr -d ' ')" "a second launch into the same path is deduplicated"
+assert_eq "$rr_before" "$(rr_hashes)" "round two preserves all round one artifacts"
+rr_selected=$(sed -n 's/^LANE_RESULT_PATH=//p' "$TMP/rr2.out")
+assert_eq "$RR_SC/RR1.rerun-1.json" "$rr_selected" "second launch returns a fresh family"
+assert_has "$(cat "$TMP/rr2.out")" "RR1:review:r2=$RR_SC/RR1.rerun-1.json" "second waiter targets the new result"
+rc=0
+python3 -B "$WAIT" --scratch "$RR_SC" --result "RR1:review:r2=$rr_selected" --deadline 1 RR1:review:r2 >"$TMP/rr-wait.out" || rc=$?
+assert_rc 0 "$rc" "waiter reads round two"
+assert_has "$(cat "$rr_selected")" "$RR_SC/RR1.rerun-1.events.jsonl" "new result names its own stream"
 
 # The pre-launch snapshot cannot be written: the checker is not handed one,
 # and refuses the hand-back directory rather than read every file in it.

@@ -1074,7 +1074,7 @@ def run_identity_scenario(work: Path, launcher: bytes, kind: str, model: str, th
     root = Path(tempfile.mkdtemp(prefix="run-", dir=work))
     tree = root / "tree"
     shutil.copytree(ROOT / "scripts", tree / "scripts",
-                    ignore=shutil.ignore_patterns("tests", "__pycache__"))
+                    ignore=shutil.ignore_patterns("tests", "dev", "__pycache__"))
     for relative in TREE_SKILL_FILES:
         (tree / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / relative, tree / relative)
@@ -1493,6 +1493,16 @@ count=0
 [ ! -f "$ATTEMPTS" ] || count=$(cat "$ATTEMPTS")
 count=$((count + 1))
 printf '%s\\n' "$count" > "$ATTEMPTS"
+python3 -B - "$count" "$TEST_RETURN" <<'PY'
+import os, sys
+from pathlib import Path
+root = Path(sys.argv[2]).parent
+if sys.argv[1] == "2":
+    archive = root / "result.events.attempt-1.jsonl"
+    if archive.exists() and archive.stat().st_ino == int((root / "writer1").read_text()):
+        (root / "rotated-before-write").touch()
+(root / ("writer" + sys.argv[1])).write_text(str(os.fstat(1).st_ino))
+PY
 if [ "$COMMIT_IN_LANE" = 1 ]; then
   "$TEST_REAL_GIT" -C "$TEST_WT" -c user.name=t -c user.email=t@example.invalid commit --allow-empty -m "in-lane commit" || exit 99
 fi
@@ -1535,6 +1545,104 @@ cat "$TEST_RETURN"
         self.fixture._executable("sleep", '#!/bin/sh\nprintf "%s\\n" "$1" >> "$SLEEPS"\n')
         self.attempts = self.fixture.root / "attempts"
         self.sleeps = self.fixture.root / "sleeps"
+        self.fixture._executable("cp", f'''#!/bin/sh
+case "$*" in *.events.*) echo "$*" >> "$TEST_RETURN.copies" ;; esac
+exec "{shutil.which('cp')}" "$@"
+''')
+
+    def assert_streams(self, retry=False):
+        root = self.fixture.root
+        self.assertFalse(Path(str(self.completed) + ".copies").exists(), "transient stream copy")
+        raw = root / "result.events.jsonl"
+        expected = [raw]
+        if retry:
+            self.assertTrue((root / "rotated-before-write").exists(), "first inode missing at retry")
+            archive = root / "result.events.attempt-1.jsonl"
+            expected.insert(0, archive)
+            self.assertEqual(archive.read_bytes(),
+                             b'{"type":"error","message":"Selected model is at capacity. Please try a different model."}\n'
+                             b'{"type":"turn.failed","error":{"message":"Selected model is at capacity. Please try a different model."}}\n')
+        self.assertEqual(set(root.glob("result.events.*")), set(expected))
+        self.assertEqual(len({p.stat().st_ino for p in expected}), len(expected))
+        for ordinal, path in enumerate(expected, 1):
+            self.assertEqual(path.stat().st_nlink, 1)
+            self.assertEqual(path.stat().st_ino, int((root / f"writer{ordinal}").read_text()))
+        return raw
+
+    def test_one_stream_success(self):
+        result, count, _ = self.run_case(0)
+        self.assertEqual((result.returncode, count), (0, 1), result.stderr)
+        self.assertEqual(self.assert_streams().read_bytes(), self.completed.read_bytes())
+
+    def test_unterminated_combined_failure(self):
+        self.fixture._executable("codex", (self.fixture.bin / "codex").read_text().replace(
+            'cat "$TEST_RETURN"', "printf stdout; printf stderr >&2; exit 71"))
+        result, count, _ = self.run_case(0)
+        self.assertEqual((result.returncode, count), (71, 1), result.stderr)
+        self.assertEqual(self.assert_streams().read_bytes(), b"stdoutstderr")
+
+    def test_archive_destination_race(self):
+        self.fixture._executable("sleep", '''#!/bin/sh
+printf racing > "${TEST_RETURN%/*}/result.events.attempt-1.jsonl"
+''')
+        result, count, _ = self.run_case(1)
+        self.assertEqual(count, 1, "archive collision must stop retry")
+        self.assertIn("lane_capture_failed", result.stderr)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((self.fixture.root / "result.events.attempt-1.jsonl").read_bytes(), b"racing")
+        self.assertIn(b"turn.failed", (self.fixture.root / "result.events.jsonl").read_bytes())
+
+    def test_interrupted_rotation(self):
+        self.fixture._executable("sleep", '#!/bin/sh\nkill -TERM "$PPID"\n')
+        result, count, _ = self.run_case(1)
+        self.assertEqual((result.returncode, count), (143, 1))
+        self.assertIn(b"turn.failed", self.assert_streams().read_bytes())
+
+    def test_writer_replaced_before_read(self):
+        self.fixture._executable("codex", (self.fixture.bin / "codex").read_text() + '''
+raw="${TEST_RETURN%/*}/result.events.jsonl"
+mv "$raw" "$raw.held"
+cat "$TEST_RETURN" > "$raw"
+''')
+        result, count, _ = self.run_case(0)
+        self.assertEqual(count, 1)
+        self.assertNotEqual(result.returncode, 0, "replacement writer trusted")
+        self.assertFalse((self.fixture.root / "result.json").exists())
+        self.assertEqual((self.fixture.root / "result.events.jsonl.held").read_bytes(), self.completed.read_bytes())
+
+    def test_result_arrives_during_capture(self):
+        self.fixture._executable("codex", (self.fixture.bin / "codex").read_text() + '''
+printf competing > "${TEST_RETURN%/*}/result.json"
+''')
+        result, count, _ = self.run_case(0)
+        self.assertEqual(count, 1)
+        self.assertNotEqual(result.returncode, 0, "competing result replaced")
+        self.assertEqual((self.fixture.root / "result.json").read_bytes(), b"competing")
+        self.assertFalse((self.fixture.root / "result.output.md").exists())
+        self.assertEqual(self.assert_streams().read_bytes(), self.completed.read_bytes())
+
+    def test_unsafe_raw(self):
+        raw = self.fixture.root / "result.events.jsonl"
+        data = self.completed.read_bytes()
+        for link in (os.symlink, os.link):
+            with self.subTest(link=link):
+                link(self.completed, raw)
+                result, count, _ = self.run_case(0)
+                raw.unlink()
+                self.assertEqual(count, 0, "unsafe stream launched a writer")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.completed.read_bytes(), data)
+
+    def test_partial_and_legacy_families(self):
+        root = self.fixture.root
+        old = [root / "result.events.jsonl.attempt-2", root / "result.rerun-1.output.md"]
+        for path in old:
+            path.write_bytes(b"old")
+        result, count, _ = self.run_case(0)
+        self.assertEqual((result.returncode, count), (0, 1), result.stderr)
+        self.assertIn(f"LANE_RESULT_PATH={root}/result.rerun-2.json\n", result.stdout)
+        self.assertEqual([p.read_bytes() for p in old], [b"old", b"old"])
+        self.assertIn(str(root / "result.rerun-2.json"), (self.fixture.scratch / "spawns.tsv").read_text())
 
     def run_case(self, capacity_failures: int, other_failure: bool = False,
                  disk_failure: bool = False, backoff_env: str | None = "0",
@@ -1584,6 +1692,7 @@ cat "$TEST_RETURN"
         self.assertIn("\tretry=1\t", spawns)
         envelope = json.loads((self.fixture.root / "result.json").read_text())
         self.assertEqual(envelope.get("retry"), 1)
+        self.assertEqual(self.assert_streams(retry=True).read_bytes(), self.completed.read_bytes())
 
     def test_terminal_capacity_on_retry_is_exhausted(self) -> None:
         result, count, delays = self.run_case(2)
@@ -1599,6 +1708,7 @@ cat "$TEST_RETURN"
         self.assertEqual(envelope.get("no_retry_reason"), "exhausted")
         self.assertEqual(envelope.get("retry_reason"), "exhausted")
         self.assertEqual(envelope.get("exit_status"), 75)
+        self.assertIn(b'"isTerminal":true', self.assert_streams(retry=True).read_bytes())
 
     def test_narration_text_then_capacity_error_retries(self) -> None:
         result, count, delays = self.run_case(1, narration_before_capacity=True)
@@ -1622,9 +1732,7 @@ cat "$TEST_RETURN"
         self.assertIn("\tretry=0\t", spawns)
         raw_events = (self.fixture.root / "result.events.jsonl").read_text()
         self.assertIn("VERDICT: REQUEST_CHANGES", raw_events)
-        attempt_file = self.fixture.root / "result.events.jsonl.attempt-1"
-        self.assertTrue(attempt_file.is_file(), "first attempt raw events must be preserved")
-        self.assertIn("VERDICT: REQUEST_CHANGES", attempt_file.read_text())
+        self.assert_streams()
         envelope = json.loads((self.fixture.root / "result.json").read_text())
         self.assertEqual(envelope.get("retry"), 0)
         self.assertEqual(envelope.get("no_retry_reason"), "substantive output")
@@ -1697,6 +1805,7 @@ cat "$TEST_RETURN"
         self.assertEqual(delays, [])
         self.assertEqual(result.returncode, 75, result.stderr)
         self.assertIn("lane_launch_capacity_no_retry: committed", result.stderr)
+        self.assert_streams()
         spawns = (self.fixture.scratch / "spawns.tsv").read_text()
         self.assertIn("exit=75", spawns)
         self.assertIn("\tretry=0\t", spawns)
@@ -1712,6 +1821,7 @@ cat "$TEST_RETURN"
         self.assertEqual(delays, [])
         self.assertEqual(result.returncode, 75, result.stderr)
         self.assertIn("lane_launch_capacity_no_retry: handback", result.stderr)
+        self.assert_streams()
         spawns = (self.fixture.scratch / "spawns.tsv").read_text()
         self.assertIn("exit=75", spawns)
         self.assertIn("\tretry=0\t", spawns)
@@ -1734,6 +1844,7 @@ cat "$TEST_RETURN"
         self.assertEqual(count, 1, "earlier capacity text must not retry another error")
         self.assertEqual(delays, [])
         self.assertEqual(result.returncode, 76, result.stderr)
+        self.assertIn(b"invalid credentials", self.assert_streams().read_bytes())
 
     def test_non_capacity_turn_failed_is_not_retried(self) -> None:
         result, count, delays = self.run_case(0, turn_failed_noncap=True)

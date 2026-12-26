@@ -1,8 +1,9 @@
-sha 3728406a7e8ded5ffee36b906f8c855b96c2233e
+sha b2a45cfbfbbcd939eb3884fb9b1ec15549144f18
 9c6a1074821af7e3231a3540aacf6c7b97c6b8e6 .github/scripts/check_agent_frontmatter.py
 5043a29b6ac8990fa4172830b85e63042e1b4d0e .github/scripts/check_effort_pins.py
 fa87ed2e93d07274e0b19957445f14b3b9f13f21 .github/scripts/check_skill_descriptions.py
 8eff92f89d8607257c76723c3f44bd791a26b53e .github/skills-suite-inventory.txt
+9be4eb8d2419511f7c01b9b354aebc3ecaef7ebb agents/close-escalation-reviewer.md
 6f19ab85ecde6f3f4edc1984da44d51eee10933d agents/contract-lint.md
 e69de29bb2d1d6434b8b29ae775ad8c2e48c5391 guard-path-examples.d/.keep
 02dd157b75967302124e4acee1f2985e458565f0 guard-path-examples.d/adapters.json

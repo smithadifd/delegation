@@ -9,6 +9,7 @@ import json
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -326,14 +327,28 @@ def _registration(drop: str | None = None, **change: object) -> bytes:
     return json.dumps(document).encode("utf-8")
 
 
+def _copy_guard_inputs(source: Path, tree: Path) -> None:
+    """Give `tree` the guard pattern inputs `source` has: guard-paths.json and,
+    only when `source` has one, the whole guard-paths.d folder. Links stay
+    links, and an absent folder stays absent, so the reader accepts or refuses
+    the copy as it would the source."""
+    (tree / "guard-paths.json").write_bytes((source / "guard-paths.json").read_bytes())
+    if (source / "guard-paths.d").is_dir():
+        shutil.copytree(source / "guard-paths.d", tree / "guard-paths.d", symlinks=True)
+
+
 def _scratch_module(
-    tmp_path: Path, registrations: dict[str, bytes] | None, *, seats_folder: bool = False
+    tmp_path: Path,
+    registrations: dict[str, bytes] | None,
+    *,
+    seats_folder: bool = False,
+    guard_source: Path = ROOT,
 ) -> Path:
     """A copy of design_block.py at skills/orchestrate in a scratch tree, with
     the files it loads after import (row_paths.py, the receipts module and the
-    guard list), `registrations` (file name -> bytes) in its design-triggers.d
-    (None: no folder) and, when `seats_folder`, the seats skill folder beside
-    the skill."""
+    guard pattern inputs of `guard_source`), `registrations` (file name ->
+    bytes) in its design-triggers.d (None: no folder) and, when `seats_folder`,
+    the seats skill folder beside the skill."""
     orchestrate = tmp_path / "skills" / "orchestrate"
     orchestrate.mkdir(parents=True)
     (tmp_path / "scripts").mkdir()
@@ -341,9 +356,9 @@ def _scratch_module(
         "skills/orchestrate/design_block.py",
         "skills/orchestrate/row_paths.py",
         "scripts/review_receipts.py",
-        "guard-paths.json",
     ):
         (tmp_path / rel).write_bytes((ROOT / rel).read_bytes())
+    _copy_guard_inputs(guard_source, tmp_path)
     module = orchestrate / "design_block.py"
     if seats_folder:
         (orchestrate.parent / DB.SEATS_SKILL_DIR.name).mkdir()
@@ -372,6 +387,41 @@ def _refusal(module: Path) -> str:
 
 def _folder(module: Path) -> Path:
     return module.resolve().parent / "design-triggers.d"
+
+
+@pytest.mark.parametrize("with_folder", [False, True], ids=["no-folder", "folder"])
+def test_the_scratch_tree_holds_the_guard_inputs_of_its_source(tmp_path: Path, with_folder: bool) -> None:
+    """Both source shapes, over made-up bytes: the copy never reads them."""
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "guard-paths.json").write_bytes(b"made-up table")
+    expected: dict[str, object] = {"guard-paths.json": b"made-up table"}
+    if with_folder:
+        folder = source / "guard-paths.d"
+        (folder / "nested").mkdir(parents=True)
+        (folder / ".keep").write_bytes(b"")
+        (folder / "a.json").write_bytes(b"made-up part")
+        (folder / "nested" / "b.txt").write_bytes(b"made-up nested file")
+        (folder / "link.json").symlink_to("a.json")
+        expected |= {
+            "guard-paths.d": "folder",
+            "guard-paths.d/.keep": b"",
+            "guard-paths.d/a.json": b"made-up part",
+            "guard-paths.d/link.json": "link to a.json",
+            "guard-paths.d/nested": "folder",
+            "guard-paths.d/nested/b.txt": b"made-up nested file",
+        }
+    tree = tmp_path / "tree"
+    _scratch_module(tree, None, guard_source=source)
+    held: dict[str, object] = {}
+    for path in tree.rglob("*"):
+        rel = path.relative_to(tree).as_posix()
+        if rel.startswith("guard-paths"):
+            if path.is_symlink():
+                held[rel] = f"link to {os.readlink(path)}"
+            else:
+                held[rel] = "folder" if path.is_dir() else path.read_bytes()
+    assert held == expected
 
 
 def test_registered_names_come_first_in_file_name_order(tmp_path: Path) -> None:
@@ -680,7 +730,7 @@ def test_guard_paths_import_refusal_becomes_design_error(tmp_path: Path, invalid
             db.trigger_patterns()
         assert type(caught.value.__cause__).__name__ == "Refusal"
         assert db._review_receipts.cache_info().currsize == 0
-    policy.write_bytes((ROOT / policy.name).read_bytes())
+    _copy_guard_inputs(ROOT, policy.parent)
     assert db.trigger_patterns()[:len(RECEIPTS.GUARD_PATTERNS)] == RECEIPTS.GUARD_PATTERNS
 
 

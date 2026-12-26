@@ -3,7 +3,6 @@
   "description": "Per-suite set of assertion labels EXPECTED to fail when the suite runs inside the measured restricted sandbox described by `derived.environment` (no process enumeration, no live system binaries). A lane's sandboxed baseline PASSES only when its observed failing-label set equals the suite's set exactly: an observed failure not listed here is a real regression, and a listed entry that no longer fails is a stale manifest entry. Both fail the scorer. Entries are derived by running the suite sandboxed and reading each failing assertion's source; mechanism is never transcribed from a brief.",
   "suites": {
     "test-launch-seat.sh": {
-      "command": "bash test-launch-seat.sh",
       "derived": {
         "date": "2026-09-22",
         "commit": "57753b0",

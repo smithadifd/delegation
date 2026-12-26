@@ -1,7 +1,6 @@
 {
   "version": 1,
   "examples": [
-    ["integrations/question-herald/**", "integrations/question-herald/transport.py"],
     ["scripts/review_receipts.py", "scripts/review_receipts.py"],
     ["scripts/merge-pr.sh", "scripts/merge-pr.sh"],
     ["scripts/merge_pr_decisions.py", "scripts/merge_pr_decisions.py"],
@@ -51,6 +50,7 @@
     ["**/*guard*", "a/b/example-only-guard.py"],
     ["**/*guard*/**", "a/x-guard/b.md"],
     ["**/CODEOWNERS", "a/b/CODEOWNERS"],
+    ["**/.review-runner-*", "a/b/.review-runner-executables"],
     ["launchd-kit/**", "launchd-kit/example-only.sh"],
     ["**/*.plist", "a/b/example-only.plist"],
     ["**/.claude/settings.json", "a/b/.claude/settings.json"],
@@ -74,6 +74,8 @@
     ["skills/_lib/tests/test_question_socket.py", "skills/_lib/tests/test_question_socket.py"],
     ["guard-paths.json", "guard-paths.json"],
     ["guard-path-examples.json", "guard-path-examples.json"],
+    ["guard-paths.d/**", "guard-paths.d/.keep"],
+    ["guard-path-examples.d/**", "guard-path-examples.d/.keep"],
     ["skills/orchestrate/codex_builder_launcher.py", "skills/orchestrate/codex_builder_launcher.py"],
     ["scripts/roll-post-fix.sh", "scripts/roll-post-fix.sh"]
   ]

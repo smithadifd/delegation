@@ -5,12 +5,21 @@
 # still fails its job. Each suite step states the count its run must reach:
 # run-suite.sh --min-tests for pytest, min-tests.sh --shell for a shell suite,
 # which must print its completion line too.
+# While the pull request is a draft, the jobs that run on both systems run on
+# Ubuntu alone and seats-nested, which is for macOS, is skipped. Marking the pull
+# request ready starts the round with every job on each of its systems.
 name: Loop and seats
 "on":
   push:
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+# A new round of a pull request cancels its older one. A round on main has a group
+# of its own, so nothing cancels it: GitHub drops a waiting run of a shared group
+# even when cancel-in-progress is false.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 env:
@@ -29,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || !github.event.pull_request.draft) && '["ubuntu-24.04", "macos-15"]' || '["ubuntu-24.04"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -121,7 +130,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || !github.event.pull_request.draft) && '["ubuntu-24.04", "macos-15"]' || '["ubuntu-24.04"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -212,7 +221,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || !github.event.pull_request.draft) && '["ubuntu-24.04", "macos-15"]' || '["ubuntu-24.04"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -538,7 +547,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || !github.event.pull_request.draft) && '["ubuntu-24.04", "macos-15"]' || '["ubuntu-24.04"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -839,7 +848,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || !github.event.pull_request.draft) && '["ubuntu-24.04", "macos-15"]' || '["ubuntu-24.04"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -985,7 +994,7 @@ jobs:
           if-no-files-found: error
 
   seats-nested:
-    if: ${{ !github.event.repository.private }}
+    if: ${{ !github.event.repository.private && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     # On macOS only: both suites failed on Ubuntu in the hosted trial (it-b8e6168b489c,
     # https://github.com/smithadifd/delegation/issues/9). There test-launch-seat.sh
     # passed 1 check and failed 2, and launch-rows-cases.sh passed 983 and failed 2.
@@ -1109,3 +1118,14 @@ jobs:
           name: evidence-${{ github.job }}-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/evidence/
           if-no-files-found: error
+
+  # Skipped on a draft pull request. A round with a skipped job never counts for a
+  # merge, so a draft round, which leaves macOS out, never does.
+  full-tier:
+    name: full tier
+    if: ${{ !github.event.repository.private && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Full tier
+        run: echo "This round runs every job on each of its systems."

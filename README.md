@@ -489,7 +489,7 @@ checkout while you use the loop.
 You need Git, Python 3 and network access. Unset `CLAUDE_CONFIG_DIR` and
 `SKILLS_UPSTREAM_DIR`: the install refuses while either is set. Put the checkout
 at a path of letters, digits, `.`, `_`, `-` and `/` only, so without spaces, and
-check out a release tag that has this mode (neither v0.2.0 nor v0.3.0 does):
+check out a release tag that has this mode (v0.4.0 and earlier do not):
 
 ```sh
 git clone https://github.com/smithadifd/delegation.git

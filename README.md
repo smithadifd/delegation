@@ -21,12 +21,15 @@ This repository ships these parts:
   `scripts/launch-seat.sh`, the `scripts/roll-*.sh` dispatch and landing
   steps, and the merge entry `scripts/merge-pr.sh`) and the ask and notify
   helpers in `launchd-kit/`. `.loop-seats-manifest` lists this part's
-  files: the skills, scripts and helpers with their tests and fixtures. Its
-  guard data is on no member list: `guard-paths.json`,
-  `guard-path-examples.json`, and `seats.json` and `.keep` in
-  `guard-path-examples.d/`. The part's files that the core pin names are on no
-  member list either. `.lanes-owned-manifest` lists every file this repository
-  owns.
+  files: the skills, scripts and helpers with their tests and fixtures, and
+  two guard data files, `guard-paths.d/.keep` and `guard-paths.d/seats.json`,
+  because the release tool lists every new loop or seats file. The part's
+  other guard data was in the package before that rule and is on no member
+  list: `guard-paths.json`, `guard-path-examples.json`, and `seats.json` and
+  `.keep` in `guard-path-examples.d/`. The part's files that the core pin
+  names are on no member list either. `adapters.json` and `jobs.json` in
+  `guard-paths.d/` belong to parts that have no member list.
+  `.lanes-owned-manifest` lists every file this repository owns.
 - **The review runner, as it stands**: `scripts/review`, which runs one
   named review lane and records which model ran it, with the review policy and
   records modules beside it in `scripts/`. The receipt modules it uses, such as
@@ -62,7 +65,10 @@ make sense.
   claude-toolkit at that tag; VENDORING.md has the steps and names the files
   that change in another repository instead. The `adapters` and `jobs` files
   in the package, as the `parts` map in `layers.json` names them, are still
-  edited in claude-toolkit, except the ones a pin names. Both reviews of a
+  edited in claude-toolkit, except the ones a pin names. The guard pattern
+  files and their examples are the exception: `guard-paths.json`,
+  `guard-path-examples.json` and the two folders beside them change here
+  first, whatever part owns them. Both reviews of a
   release check its diff for the others because no command here refuses new
   bytes in them. Adding, removing or
   renaming a package file, or changing its mode, takes a line in
@@ -216,6 +222,81 @@ verifies; `scripts/lane_engine.py` reads it. That adapter may also need its
 provider's credentials. Those live integrations are separate from the offline
 tests. No personal settings, credential store, database or model service is
 required by the offline tests.
+
+To see which prerequisites of the loop an account has, run
+`python3 -B scripts/check-loop-prereqs.py --github-account NAME --target-repo OWNER/NAME`
+from a checkout. Python's temporary-directory check creates and removes a
+short-lived probe file, leaving no file behind. The command prints one line
+per check, which begins
+`PASS`, `GAP`, `NOTE` or `NOT CHECKED`. It exits 0 with no `GAP`, 1 with any, and
+2 on bad arguments. It does not check the launcher config files described above,
+and its one `NOT CHECKED` line says so; the engine declaration is the exception:
+the script that the second-family line runs reads it.
+
+A `PASS` says no more than its line does:
+
+- The GitHub line says that the account can write to the target repository. The
+  token's own scope is not checked.
+- The hook line says that `skills/orchestrate/managed_hook_prereq.py` exited 0
+  for a Claude driver in this checkout. Whether the hook fires, another
+  project's settings and unattended runs are not checked.
+- The second-family line says that `scripts/lane_engine.py check` exited 0 and
+  printed one `lane_engine=ok` line. No engine is started: its version, its
+  login, the further checks that a launch makes and whether a review works are
+  not checked.
+- The harness root line runs `skills/session-handoff/harness_paths.py`, which
+  refuses without a root (`HARNESS_ROOT`, or `harness_root.root` in
+  `$HOME/.claude/skill-config/session-handoff.json`), both trust standards and
+  `close-paths-meter.json` in the `harness-core` configuration folder. The line
+  is a `GAP` when a file or folder that script resolves is not there, except for
+  five optional files: the wave file (`sot_path`), the calibration file
+  (`calibration_sot`), the needs-you file (`needs_you_path`), the autonomy
+  decision record (`autonomy_adr`) and the model-routing file
+  (`model_routing_standard`). Without one of those the line is a `NOTE`
+  that names it. A close that counts as headless stops at its push when the
+  autonomy decision record is absent; this check is for an attended run, so it
+  treats the record as optional. Seats are told to read the model-routing file,
+  and without it `scripts/seat-open.sh` reports that step as failed and exits 1.
+  A key set to `null` in that same `session-handoff.json` leaves its file out of
+  the check, but not the two trust standards: with `trust_ladder_standard` or
+  `trust_grants_standard` set to `null` the line is a `GAP`. The memory index,
+  the close's report folder and what the files hold are not checked.
+
+The loop's text names the fixed folder `~/claude-toolkit`, so `~/claude-toolkit`
+must be a symbolic link to the checkout you run this from; anything else there,
+or nothing, is a `GAP`.
+
+To make a new harness root, first put `close-paths-meter.json` in the
+`harness-core` configuration folder, as [Usage readings](#usage-readings) says:
+the first command below refuses without it. Then run both steps from a checkout,
+in one shell, with the folder you want in place of `$HOME/harness-root`:
+
+```sh
+export HARNESS_ROOT="$HOME/harness-root"
+python3 -B skills/session-handoff/harness_paths.py --init-root "$HARNESS_ROOT"
+```
+
+That makes the folders, an empty wave file and an empty needs-you file, and
+refuses a folder that already holds anything. It writes no standards. The loop
+refuses to run without two of them, so copy those from this checkout:
+
+```sh
+copy_absent() { [ -e "$2" ] || [ -L "$2" ] || cp "$1" "$2"; }
+copy_absent skills/orchestrate/references/contract-enums.md "$HARNESS_ROOT/standards/delegation-loop.md"
+copy_absent templates/harness-root/standards/trust-grants.md "$HARNESS_ROOT/standards/trust-grants.md"
+```
+
+A file that is already there is left as it is, and that is not an error.
+`delegation-loop.md` is a copy of the loop's own reference, because the loop
+compares one section of the two before it starts a builder. When an update of the
+checkout changes that section, the loop refuses until you replace the copy; the
+step above does not replace it. `trust-grants.md` says that nothing is granted: a
+person merges every pull request, and a step that needs a grant stops and asks.
+The trust-ladder standard comes with this repository and is not copied. The
+model-routing file, the calibration file and the autonomy decision record have no
+template, so the harness root line stays a `NOTE` that names them.
+A later shell needs `HARNESS_ROOT` set again, unless `harness_root.root` names the
+root as described above.
 
 ## Offline check and tests
 

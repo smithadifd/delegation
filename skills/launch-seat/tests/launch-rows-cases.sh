@@ -1257,10 +1257,11 @@ rel_kit() {
   mkdir -p "$KIT/skills"
   cp -R "$ROOT/scripts" "$KIT/scripts"
   cp "$ROOT/guard-paths.json" "$KIT/guard-paths.json"
+  cp -R "$ROOT/guard-paths.d" "$KIT/guard-paths.d"
   cp -R "$ROOT/skills/launch-seat" "$KIT/skills/launch-seat"
   for entry in "$ROOT"/*; do
     base=${entry##*/}
-    case "$base" in scripts|skills|guard-paths.json) ;; *) ln -s "$entry" "$KIT/$base" ;; esac
+    case "$base" in scripts|skills|guard-paths.json|guard-paths.d) ;; *) ln -s "$entry" "$KIT/$base" ;; esac
   done
   for entry in "$ROOT/skills"/*; do
     base=${entry##*/}
@@ -1638,6 +1639,12 @@ if want t16 || want r8; then
   mint "$DB" AA1
   printf 'ROWS: AA1\n' >"$BRIEF"
   rel_kit
+  # The kit's reader refuses a linked guard folder, so the kit holds a real one.
+  if [ -d "$KIT/guard-paths.d" ] && [ ! -L "$KIT/guard-paths.d" ]; then
+    pass "R8 the kit's guard folder is a real directory"
+  else
+    fail "R8 the kit's guard folder is a real directory"
+  fi
   python3 - "$KIT/scripts/launch-seat.sh" <<'PY'
 import sys
 path = sys.argv[1]

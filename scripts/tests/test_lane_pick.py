@@ -7,9 +7,11 @@ the network or a live ledger.
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -300,6 +302,41 @@ class LauncherPickHarness:
         path = self.lane.scratch / "lane-launches.tsv"
         return [line.split("\t") for line in path.read_text(encoding="utf-8").splitlines()]
 
+    def assert_refused_without_a_launch_note(self, result, diagnostic: str) -> None:
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn(diagnostic, result.stderr.splitlines())
+        self.assertEqual(pick_lines(result), [], "a refused launch prints no pick line")
+        self.assertFalse((self.lane.scratch / "lane-launches.tsv").exists(),
+                         "a refused launch must leave no launch note")
+        self.assertFalse(self.log().exists(), "a refused launch must leave no pick log")
+        # A refusal before the probe may leave no calls log at all.
+        calls = (self.lane.calls.read_text(encoding="utf-8").splitlines()
+                 if self.lane.calls.exists() else [])
+        self.assertEqual([c for c in calls if "omp -p" in c or "omp usage" in c], [],
+                         "no lane process and no meter read may start for a refused launch")
+        self.assertFalse((self.lane.scratch / "handback").is_dir(),
+                         "a refused launch leaves no hand-back directory")
+
+    def assert_directory_refused_at_preflight(self, suffix: str) -> None:
+        requested = self.lane.root / f"live-{self.lane.runs}.json"
+        blocker = requested.with_suffix(suffix)
+        blocker.mkdir()
+        original = blocker.lstat()
+        result = self.live("--work-kind", "mechanical_build")
+        self.assert_refused_without_a_launch_note(
+            result, f"lane_capture_failed: {requested}: unsafe or changed capture: {blocker.name}")
+        self.assertTrue(os.path.samestat(original, blocker.lstat()), "preflight replaced the blocker")
+        self.assertEqual(list(blocker.iterdir()), [])
+        self.assertFalse(requested.with_suffix(".capture").exists(), "preflight reserved the result")
+
+    def assert_a_retry_notes_one_launch_with_its_record(self) -> None:
+        result = self.live("--work-kind", "mechanical_build")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        (note,) = self.launch_notes()
+        (rec,) = self.records()
+        self.assertEqual(note, [rec["launch"], rec["id"], "review", "1", GROK])
+        self.assertEqual(pick_lines(result), [rec["line"]])
+
 
 class LauncherPickTests(LauncherPickHarness, unittest.TestCase):
     def test_a_dry_run_work_kind_launch_prints_exactly_one_pick_line(self) -> None:
@@ -399,44 +436,33 @@ class LauncherPickTests(LauncherPickHarness, unittest.TestCase):
         (note,) = self.launch_notes()
         self.assertEqual(note[1:], ["WK1", "review", "1", GROK])
 
-    def assert_refused_without_a_launch_note(self, result, token: str, *,
-                                             empty_handback: bool = False) -> None:
-        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        self.assertIn(token, result.stderr)
-        self.assertEqual(pick_lines(result), [], "a refused launch prints no pick line")
-        self.assertFalse((self.lane.scratch / "lane-launches.tsv").exists(),
-                         f"a launch refused with {token} never started, so it must leave "
-                         "no launch note")
-        # A launch refused before the probe calls nothing, so it leaves no calls log.
-        calls = (self.lane.calls.read_text(encoding="utf-8").splitlines()
-                 if self.lane.calls.exists() else [])
-        self.assertEqual([c for c in calls if "omp -p" in c or "omp usage" in c], [],
-                         "no lane process and no meter read may start for a refused launch")
-        handback = self.lane.scratch / "handback"
-        if empty_handback:
-            self.assertEqual(list((handback / f"WK{self.lane.runs}-r1").iterdir()), [],
-                             "nothing is written into a refused launch's hand-back directory")
-        else:
-            self.assertFalse(handback.is_dir(),
-                             "a refused launch creates no hand-back directory")
-
-    def assert_a_retry_notes_one_launch_with_its_record(self) -> None:
-        result = self.live("--work-kind", "mechanical_build")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        (note,) = self.launch_notes()
-        (rec,) = self.records()
-        self.assertEqual(note, [rec["launch"], rec["id"], "review", "1", GROK])
-
-    def test_a_launch_refused_at_the_background_config_write_leaves_no_launch_note(self) -> None:
-        # A directory stands in for the lane's config overlay, so the write fails
-        # for whoever runs the test.
-        blocker = self.lane.root / f"live-{self.lane.runs}.omp-config.yml"
-        blocker.mkdir()
-        result = self.live("--work-kind", "mechanical_build")
-        self.assert_refused_without_a_launch_note(
-            result, "lane_launch_background_config_unwritable")
-        blocker.rmdir()
+    def test_config_directory_refused_at_preflight_leaves_no_launch_note(self) -> None:
+        self.assert_directory_refused_at_preflight(".omp-config.yml")
         self.assert_a_retry_notes_one_launch_with_its_record()
+
+    def test_config_collision_after_reservation_refuses_the_write_without_a_launch(self) -> None:
+        # Compete only during the real sandbox probe, after preflight and reservation.
+        codex = self.lane.bin / "codex"
+        probe = codex.read_text(encoding="utf-8")
+        self.lane._executable("codex", probe.replace(
+            "*lane-probe*)", """*lane-probe*)
+                if [ -f "${CALL_LOG%/*}/live-0.capture" ]; then
+                    (set -C; echo competing > "${CALL_LOG%/*}/live-0.omp-config.yml")
+                fi
+                """))
+        result = self.live("--work-kind", "mechanical_build")
+        self.assert_refused_without_a_launch_note(result, "lane_launch_background_config_unwritable")
+        root = self.lane.root
+        config = root / "live-0.omp-config.yml"
+        collision = FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), config.name)
+        self.assertIn(f"lane_capture_failed: {config}: {collision}", result.stderr.splitlines())
+        self.assertEqual(config.read_bytes(), b"competing\n")
+        marker = (root / "live-0.capture").lstat()
+        self.assertTrue(stat.S_ISREG(marker.st_mode))
+        self.assertEqual(marker.st_nlink, 1)
+        self.assertFalse((root / "live-0.json").exists())
+        self.assertFalse((root / "live-0.events.jsonl").exists())
+        self.assertEqual((root / "WK1-review-r1.done").read_bytes(), b"2\n")
 
     def test_a_launch_refused_at_the_lane_root_registration_leaves_no_launch_note(self) -> None:
         # A directory stands in for the lane-roots registry, so the real register
@@ -459,15 +485,8 @@ class LauncherPickTests(LauncherPickHarness, unittest.TestCase):
         blocker.unlink()
         self.assert_a_retry_notes_one_launch_with_its_record()
 
-    def test_a_launch_whose_old_output_cannot_be_removed_leaves_no_launch_note(self) -> None:
-        # A directory stands in for the lane's result path, so clearing the
-        # previous result fails for whoever runs the test.
-        blocker = self.lane.root / f"live-{self.lane.runs}.json"
-        blocker.mkdir()
-        result = self.live("--work-kind", "mechanical_build")
-        self.assert_refused_without_a_launch_note(result, "lane_launch_output_unremovable",
-                                                  empty_handback=True)
-        blocker.rmdir()
+    def test_result_directory_refused_at_preflight_leaves_no_launch_note(self) -> None:
+        self.assert_directory_refused_at_preflight(".json")
         self.assert_a_retry_notes_one_launch_with_its_record()
 
     def test_a_failed_pick_append_with_a_written_receipt_does_not_stop_the_launch(self) -> None:

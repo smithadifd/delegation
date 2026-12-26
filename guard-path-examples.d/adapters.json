@@ -1,6 +1,7 @@
 {
   "version": 1,
   "examples": [
+    ["integrations/question-herald/**", "integrations/question-herald/transport.py"],
     ["integrations/question-herald/**", "integrations/question-herald/tests/test_transport.py"],
     ["integrations/notion/config.json", "integrations/notion/config.json"],
     ["scripts/unattended/**", "scripts/unattended/omp.sb"],

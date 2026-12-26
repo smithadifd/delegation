@@ -789,6 +789,7 @@ def dispatch_fixture(tmp_path: Path, with_helper: bool = True) -> Path:
     ):
         (tmp_path / "toolkit" / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / name, tmp_path / "toolkit" / name)
+    shutil.copytree(ROOT / "guard-paths.d", tmp_path / "toolkit" / "guard-paths.d")
     # The runner stub recreates skills/launch-seat, so design_block.py still
     # refuses without a registration beside it. One fixture file; the names
     # are labels and the named files need not exist.
@@ -1027,6 +1028,7 @@ class ConfigLockRig:
         for name in CONFIG_LOCK_TREE_FILES:
             (self.toolkit / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / name, self.toolkit / name)
+        shutil.copytree(ROOT / "guard-paths.d", self.toolkit / "guard-paths.d")
         self.script = self.toolkit / "scripts" / "roll-dispatch.sh"
         self.write("toolkit/scripts/mk-builder-brief.py", CONFIG_LOCK_STUB_BRIEF)
         self.write("toolkit/scripts/row-item.sh", "#!/bin/bash\nexit 97\n")

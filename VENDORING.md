@@ -31,10 +31,13 @@ mode 100755, each one sorted path per line. The exact export is P union R
 plus lanes.manifest. In a joint export R also holds the loop and seats
 workflow, that part's member list, and the list of the members with mode
 100755. The export's member list named only test files and fixtures; the part's
-code, skills and cards joined it here. Six more shell files were added here and
+code, skills and cards joined it here. Nine more shell files were added here and
 are in no export: delegation-source.pin, package-changes.txt,
-scripts/release-source.py, scripts/tests/test_draft_round_required_jobs.py,
-scripts/tests/test_release_source.py and .github/workflows/release-source.yml.
+scripts/check-loop-prereqs.py, scripts/release-source.py,
+scripts/tests/test_check_loop_prereqs.py,
+scripts/tests/test_draft_round_required_jobs.py,
+scripts/tests/test_release_source.py, .github/workflows/release-source.yml and
+templates/harness-root/standards/trust-grants.md.
 
 `core-vendor.pin` owns only the core set C within P, not the complete
 upstream core repository. Core-owned bytes change upstream first, then arrive
@@ -123,9 +126,11 @@ Both commands refuse, naming each path:
 
 The `adapters` and `jobs` files in the package, as the `parts` map in
 `layers.json` names them, are still edited in claude-toolkit, except the ones a
-pin names, which change in their own repository. Both reviews of a release check
-its diff for the others because neither command refuses new bytes in them. Adding
-or removing one takes a declaration, like any other package file.
+pin names, which change in their own repository. The guard pattern files and their
+examples are the exception: `guard-paths.json`, `guard-path-examples.json` and the
+two folders beside them change here first, whatever part owns them. Both reviews of
+a release check its diff for the others because neither command refuses new bytes in
+them. Adding or removing one takes a declaration, like any other package file.
 Every release change gets two independent reviews, by two different AI model
 families, neither of which wrote the change.
 

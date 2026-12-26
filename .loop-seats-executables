@@ -43,6 +43,7 @@ scripts/seat-open.sh
 scripts/seat-ping.sh
 scripts/seat_attrib.py
 scripts/seat_holder.py
+scripts/session-launch.sh
 scripts/summarize-handback
 scripts/tests/test-roll-land.sh
 scripts/tests/test-roll-post-fix-reviewed-base.sh

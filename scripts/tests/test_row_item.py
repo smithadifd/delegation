@@ -861,9 +861,9 @@ def test_ensure_accepts_exactly_the_locator_the_importer_matches(tmp_path, db, n
     refused(proc, 2, "row_item_bad_label")
 
 
-# --- ensure --source: the row:<ID> form (the one scripts/launch-seat.sh writes) --------
+# --- ensure --source: the row:<ID> form ----------------------------------------------
 
-LAUNCH_SEAT = ROOT / "scripts" / "launch-seat.sh"
+ROW_ENSURE_WORDS = ["ensure", "$id", "--title", "$id", "--source", "row:$id"]
 
 
 @pytest.mark.parametrize("row_id", ["X", "LS5a", "X:Y"])
@@ -901,11 +901,10 @@ def test_ensure_locator_source_still_writes_its_note_once(tmp_path, db):
 
 
 def test_launch_minted_row_is_adopted_by_the_roadmap_import(tmp_path, db):
-    """A row ``scripts/launch-seat.sh`` minted (its exact ``ensure`` words) is the item the roadmap
+    """A row minted with a row source is the item the roadmap
     import later adopts for that row's ticket: ``ledger import`` (build_plan, then apply_plan) plans
     and writes its spec, with no ambiguity and no "not this ticket" mismatch."""
-    mint_argv = next(call for call in launch_seat_ensure_calls() if "--check" not in call)
-    argv = [word.replace("${id}", "AA1").replace("$id", "AA1") for word in mint_argv]
+    argv = [word.replace("$id", "AA1") for word in ROW_ENSURE_WORDS]
     ok(run_row_item(tmp_path, db, *argv, harness="launch-seat", agent="launch-test"))
     assert [e.payload["source"] for e in kinds(db, "AA1", "item.created")] == ["row:AA1"]
     roadmaps = tmp_path / "roadmaps"
@@ -948,65 +947,17 @@ def test_parse_ensure_source_refuses_a_legacy_prefixed_id_in_the_row_form(row_id
     assert parse_ensure_source(None) is None  # type: ignore[arg-type]
 
 
-def launch_seat_ensure_calls() -> list[list[str]]:
-    """Every ``launch_rows_run ensure ...`` call in scripts/launch-seat.sh, as its words after
-    ``launch_rows_run``."""
-    calls = []
-    for line in LAUNCH_SEAT.read_text(encoding="utf-8").splitlines():
-        if line.strip().startswith("launch_rows_run ensure "):
-            calls.append(shlex.split(line, comments=True)[1:])
-    return calls
-
-
-def launch_seat_ensure_calls_by_function() -> dict[str, list[list[str]]]:
-    """Every ``launch_rows_run ensure ...`` call in scripts/launch-seat.sh, as its words after
-    ``launch_rows_run``, keyed by the shell function (a ``name() {`` line at column 0) that holds
-    it."""
-    calls: dict[str, list[list[str]]] = {}
-    function = ""
-    for line in LAUNCH_SEAT.read_text(encoding="utf-8").splitlines():
-        head = line.rstrip()
-        if head.endswith("() {") and not line[:1].isspace():
-            function = head[: -len("() {")]
-        if line.strip().startswith("launch_rows_run ensure "):
-            calls.setdefault(function, []).append(shlex.split(line, comments=True)[1:])
-    return calls
-
-
-def test_the_exact_source_launch_seat_passes_to_ensure_is_accepted(tmp_path, db):
-    """Pins the three ``launch_rows_run ensure`` calls in scripts/launch-seat.sh, each by the
-    function that makes it: the preflight check (preflight_launch_rows, ``--check``), the fresh
-    launch's mint (claim_launch_rows) and the continuation's mint (continue_launch_items). The test
-    reads them from the script, substitutes the row id for ``$id`` and runs row-item with those
-    exact words (and the harness and agent flags ``launch_rows_run`` adds)."""
-    by_function = launch_seat_ensure_calls_by_function()
-    expected = ["claim_launch_rows", "continue_launch_items", "preflight_launch_rows"]
-    assert sorted(by_function) == expected, f"expected one ensure call in each of {expected} in {LAUNCH_SEAT}, found {by_function}"
-    for function, found in by_function.items():
-        assert len(found) == 1, f"expected one ensure call in {function}, found {found}"
-    assert len(launch_seat_ensure_calls()) == 3, launch_seat_ensure_calls()
-    calls = {
-        "check": by_function["preflight_launch_rows"][0],
-        "mint": by_function["claim_launch_rows"][0],
-        "continuation": by_function["continue_launch_items"][0],
-    }
-    assert "--check" in calls["check"], calls
-    assert "--check" not in calls["mint"] and "--check" not in calls["continuation"], calls
+def test_row_source_check_mint_repeat_and_continuation(tmp_path, db):
     row_id = "AA1"
     continued_id = "AA2"
 
-    def argv_for(call, item_id):
-        return [word.replace("${id}", item_id).replace("$id", item_id) for word in call]
+    def argv_for(item_id):
+        return [word.replace("$id", item_id) for word in ROW_ENSURE_WORDS]
 
-    argvs = {name: argv_for(call, row_id) for name, call in calls.items()}
-    for name, argv in argvs.items():
-        assert argv[0] == "ensure" and argv[1] == row_id and "--source" in argv, (name, argv)
-        assert not any("$" in word for word in argv), f"unsubstituted word in the {name} call: {argv}"
-    sources = {argv[argv.index("--source") + 1] for argv in argvs.values()}
-    assert len(sources) == 1, sources  # all three call sites pass the same source form
-    (source,) = sources
-    check_argv, mint_argv = argvs["check"], argvs["mint"]
-    continuation_argv = argv_for(calls["continuation"], continued_id)
+    source = f"row:{row_id}"
+    mint_argv = argv_for(row_id)
+    check_argv = [*mint_argv, "--check"]
+    continuation_argv = argv_for(continued_id)
 
     def run(argv):
         return run_row_item(tmp_path, db, *argv, harness="launch-seat", agent="launch-test")

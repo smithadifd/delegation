@@ -69,9 +69,10 @@ def test_cross_queue_rails_use_capped_match_lists_before_section_pages():
 
 
 def test_default_close_shape_is_one_close_process():
-    expected = "scripts/launch-seat.sh launch --kind CLOSE"
+    expected = "scripts/session-launch.sh close <ITEM>"
     text = re.sub(r"\s+", " ", SKILL.read_text(encoding="utf-8"))
-    assert expected in text, f"{SKILL.name} must launch the default close with --kind CLOSE"
+    assert expected in text, f"{SKILL.name} must use the close socket for worked rows"
+    assert "scripts/session-launch.sh close --no-worked-rows" in text
     assert "/session-handoff --write" in text
     assert "own delivery" in text
     receipt = re.sub(r"\s+", " ", (REFERENCES / "close-receipt.md").read_text(encoding="utf-8"))

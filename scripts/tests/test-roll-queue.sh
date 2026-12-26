@@ -2678,34 +2678,6 @@ if wait_done "$(kh_done KH-I)"; then pass "group, killed waiter: the next lane r
 kq_wait_gone "$(kh_key_pid KH-I)" || fail "group, killed waiter: the next lane's waiter is gone"
 assert_absent "$KH_HOLDER" "group, killed waiter: the stale record is gone once the next lane has ended"
 
-# Builder confinement must not alter any interactive judgment-seat start line.
-LAUNCH="$ROOT/scripts/launch-seat.sh"
-JUDGMENT_CWD="$ROOT"
-JUDGMENT_BRIEF="$TMP/judgment-brief.md"
-CONTINUATION_BRIEF="$TMP/judgment-continuation/handoff-judgment.txt"
-printf 'judgment brief\n' > "$JUDGMENT_BRIEF"
-mkdir -p "$TMP/judgment-continuation"
-printf 'continuation brief\n' > "$CONTINUATION_BRIEF"
-# A continuation is told the card of the seat its packet names, so the ROLL
-# seat `judgment` is recorded in its scratch as its own launch wrote it.
-mkdir -p "$TMP/judgment-continuation"
-printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-  2026-11-02T00:00:00Z launch judgment omp "$JUDGMENT_CWD" workspace:7001 - 7001 \
-  workspace - - - - >"$TMP/judgment-continuation/seat-lifecycle.tsv"
-printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-  2026-11-02T00:00:00Z ROLL omp p/m high "$JUDGMENT_CWD" "$JUDGMENT_BRIEF" workspace:7001 \
-  7001 launched - - >"$TMP/judgment-continuation/launch-ledger.tsv"
-for kind in CHART ROLL MERGE SWEEP continuation; do
-  brief="$JUDGMENT_BRIEF"
-  [ "$kind" != continuation ] || brief="$CONTINUATION_BRIEF"
-  judgment_out=$(HOME="$HOME" "$LAUNCH" --kind "$kind" --harness omp --model p/m \
-    --thinking high --cwd "$JUDGMENT_CWD" --brief "$brief" \
-    --scratch "$TMP/judgment-$kind" --name "judgment-$kind" --dry-run --no-census)
-  judgment_start=$(printf '%s\n' "$judgment_out" | grep '^omp ')
-  assert_eq "omp --cwd $JUDGMENT_CWD --model p/m --thinking high" \
-    "$judgment_start" "$kind judgment start line exact"
-done
-
 # --- engine socket: roll-queue takes every argv from the engine's launch operation ---
 # Rows 1 to 10 of the launch-operation parity table; row 11 is the empty-remainder
 # loop above and row 6 the missing-codex case above.

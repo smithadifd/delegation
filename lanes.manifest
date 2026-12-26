@@ -1,8 +1,9 @@
-sha d163552973df7b20f6c5f2f1b80518b86a536bf6
+sha ed0d06a7644e973c9d43654a315ae94d89143947
 9c6a1074821af7e3231a3540aacf6c7b97c6b8e6 .github/scripts/check_agent_frontmatter.py
 5043a29b6ac8990fa4172830b85e63042e1b4d0e .github/scripts/check_effort_pins.py
 fa87ed2e93d07274e0b19957445f14b3b9f13f21 .github/scripts/check_skill_descriptions.py
 8eff92f89d8607257c76723c3f44bd791a26b53e .github/skills-suite-inventory.txt
+9be4eb8d2419511f7c01b9b354aebc3ecaef7ebb agents/close-escalation-reviewer.md
 6f19ab85ecde6f3f4edc1984da44d51eee10933d agents/contract-lint.md
 e69de29bb2d1d6434b8b29ae775ad8c2e48c5391 guard-path-examples.d/.keep
 02dd157b75967302124e4acee1f2985e458565f0 guard-path-examples.d/adapters.json
@@ -281,7 +282,7 @@ b7181c21b9de98f7854e9ac78bec70b8df2d98af scripts/tests/parity_record_base.py
 16accf1f04b35fffb6e4ea233b660e0b8cdcde2d scripts/tests/test-lane-gitdir-envelope.sh
 42b3b0cbaea216a4f8dad3ca9be2e9d188f38a9f scripts/tests/test-lane-launch.sh
 ff357fbd64b6d1c8146ff04124d77bab748a2319 scripts/tests/test-pool-gate-sandbox-tree.sh
-e3a24484b916a83261278d0ea9b686e9e5829ca0 scripts/tests/test-roll-land.sh
+e4a82f5f172cda561b82946ce4a3e8059bde9c44 scripts/tests/test-roll-land.sh
 f30acf7a56bd1edbf085bb649a60e31f46ad7806 scripts/tests/test-roll-post-fix-reviewed-base.sh
 54fd287ce1e2000a15b4b54a019d7345e5bc6bee scripts/tests/test-roll-post-fix.sh
 923e886f411d55b44781d70d717fff9fa5089276 scripts/tests/test-roll-queue-gitdir-envelope.sh
@@ -815,7 +816,7 @@ ba5d76f87abe099d2270e9156951574f88cb5201 skills/chart-wave/chart_brief_lint.py
 c84913bc5ceef958b8bf00c8bad5afcd94242598 skills/chart-wave/config.json
 3d60f279fa209ce98bdb3352eac265a349d353e3 skills/chart-wave/defaults.json
 d9f8cce7f8212affaa215cd73f73eb86b039b10e skills/chart-wave/ledger_survey.py
-7c9ee86049132c339236e013b7c453e9da6b6ba1 skills/chart-wave/mirror_gap.py
+556686157565c01d2eddf2a50a3bbf779461fd2f skills/chart-wave/mirror_gap.py
 72f3b335479b1d3840caeb956879769c2d8a4c1f skills/chart-wave/references/00-ceremony-and-merge-class.md
 8936c6e737e0b1cca3883e72622f2cc7340f5471 skills/chart-wave/references/01-intent-contracts.md
 f4a7359d566fbfbadb1ce9025c70560cbc53cebe skills/chart-wave/references/02-elicitation-demarcation.md
@@ -835,7 +836,7 @@ fd938fab662583495fa15fec82622458057133d3 skills/chart-wave/references/15-step-5-
 3add0001241531d0c5b96e9410caf05a51480e55 skills/chart-wave/references/90-when-to-run-and-model-selection.md
 771724366b7f21b9ba965d3f7a77f59f5f3d13cc skills/chart-wave/references/91-safety-rails.md
 0693c2832b963f4a8b2270cf143a8b3f871c4cdf skills/chart-wave/references/92-gotchas.md
-169122b7f131549f1cf631b3fb27b6cf26413aa0 skills/chart-wave/references/93-files.md
+c1748bda67cd1ddda2fd32b2b7364eaec92e0e76 skills/chart-wave/references/93-files.md
 02579b528ef99513e72deb25403711d221d93b3e skills/chart-wave/sot-caller-allowlist.txt
 a2ac511a3d4ab02ace89ed20def111f4dff1b559 skills/chart-wave/tests/conftest.py
 8f2ab207c4d53da56223dad2678a483248787082 skills/chart-wave/tests/fixtures/queue_no_slice.md
@@ -845,10 +846,10 @@ a97b8b4c216eb742e8c9393b225a071ac8350e85 skills/chart-wave/tests/fixtures/queue_
 83a26ed9eb46a7f91f720669d1baabbb6665884d skills/chart-wave/tests/fixtures/queue_tail_rules.md
 2624da66b2dbf080850d86103e9c880fcae03280 skills/chart-wave/tests/fixtures/sot_fixture.md
 9a54360bd1f850464715fbfff6aaf3fed21d2653 skills/chart-wave/tests/test_chart_brief_template.py
-b5ee925227ff34a5b19ae6e47043e8c009814c8f skills/chart-wave/tests/test_chart_wave_harness_root_resolution.py
+519d98a2a3aef94ac076a4f627cee0aae0de7291 skills/chart-wave/tests/test_chart_wave_harness_root_resolution.py
 84a719e88019e9bfe7c54962ffa4614cfa354541 skills/chart-wave/tests/test_kickoff_read_budget.py
 aa8848cf1228ad115e982c8ac4c4fcabe0782d1e skills/chart-wave/tests/test_ledger_survey.py
-24eaaea90c3a3572bf9c10bad756e62723e3cec6 skills/chart-wave/tests/test_mirror_gap.py
+e0d40c75a6fae901ae8aea8aa0913c35bd03c9a6 skills/chart-wave/tests/test_mirror_gap.py
 5736e73f3130b268155f1bb97c5cda97e73ab074 skills/chart-wave/tests/test_origin_doc_contract.py
 67d6bdb4f6f45989f2e80193f7d60325962f0826 skills/chart-wave/tests/test_size_l_decomposition.py
 1cc412fb67c941e7218b62b6c419d0f05366a57f skills/chart-wave/tests/test_skill_chapter_parity.py
@@ -974,7 +975,7 @@ d4f53545c9771db3b5dbf90d5c2ff51f0fcf32fb skills/orchestrate/tests/test_ci_invoca
 96630fbd6fcd103648786492a9ba6d466fc82e07 skills/orchestrate/tests/test_codex_exec_form_model_pin.py
 d71d0088a973651f1fd11cab90c433803ac17945 skills/orchestrate/tests/test_codex_smoke_scope.py
 755ce8a3d03189a0b99f367d4c5cf1041fc4f47c skills/orchestrate/tests/test_confinement_probe.py
-1723fff72a1ca4e180cdb837eb04f6f6adfc59f8 skills/orchestrate/tests/test_design_tier.py
+5f497ba706cc689c60554d502c73eeedc88b57e0 skills/orchestrate/tests/test_design_tier.py
 a2995c31321aa189d975a378d5c10e57599843f1 skills/orchestrate/tests/test_design_tier_rerecord.py
 8c8c2d3e6b7de36cc807ddacc64922c78f339242 skills/orchestrate/tests/test_envelope_preflight.py
 df9f251d42af9fd53e0fe465c3b17f6a526eb95c skills/orchestrate/tests/test_fix_brief.py
@@ -1176,7 +1177,7 @@ f0cd7c0da5906978c0932a921a7fd31a40b0d062 skills/session-handoff/tests/test_needs
 8a96a57870319e355e4243f77625f290fd771de9 skills/session-handoff/tests/test_next_wave_offer.py
 57e0b5420a37193501bd3cce58d1021b69e0cbf7 skills/session-handoff/tests/test_omp_error_ledger.py
 03b0bffad69d3c5c2074e95bbdb61d16acf05041 skills/session-handoff/tests/test_origin_write_rail.py
-b19c1d173fc9c3d7701fe16f5b067f88d0ad5fbb skills/session-handoff/tests/test_owed_design_passes.py
+147aaafd633b72f129f83071d1c149464ade188e skills/session-handoff/tests/test_owed_design_passes.py
 5fa69d0b381c7e7df3d9ea6f0de92595bb55134d skills/session-handoff/tests/test_pr_count_autodiff.py
 c6f0ac5eb65d7c2a8b807562fd5e19bf5d062a6b skills/session-handoff/tests/test_pr_head_sha_check.py
 a8ba248eb6922889d5a156126503d74a05d4f077 skills/session-handoff/tests/test_primary_clean_from_worktree.py

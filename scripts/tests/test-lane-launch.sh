@@ -210,7 +210,7 @@ printf '%s\t%s\t%s\n' "\${1:-}" "\${2:-}" "\${3:-}" >> "$MV_LOG"
 exec "$REAL_MV" "\$@"
 EOF
 chmod +x "$BIN/mv"
-REAL_MKTEMP=$(command -v mktemp)
+REAL_MKTEMP=$(type -P mktemp)
 cat > "$BIN/mktemp" <<EOF
 #!/usr/bin/env bash
 # LANE_TEST_MKTEMP_MODE plants what the launcher's start-directory mktemp
@@ -260,11 +260,16 @@ cat > "$BIN/python3" <<EOF
 #!/usr/bin/env bash
 # LANE_TEST_UNVERIFIED_STATUS makes only the lane_process "unverified" call exit
 # with that status; every other call runs the real interpreter.
-case "\$*" in
-  *lane_process.py*unverified*)
-    [ -z "\${LANE_TEST_UNVERIFIED_STATUS:-}" ] || exit "\$LANE_TEST_UNVERIFIED_STATUS"
-    ;;
-esac
+inject_unverified() {
+  # Shift only the launcher's interpreter flags, not the argv passed to exec.
+  while [ "\${1:-}" = -I ] || [ "\${1:-}" = -B ]; do shift; done
+  if [ "\${1##*/}" = lane_process.py ] && [ "\${2:-}" = unverified ]; then
+    exit "\$LANE_TEST_UNVERIFIED_STATUS"
+  fi
+}
+if [ -n "\${LANE_TEST_UNVERIFIED_STATUS:-}" ]; then
+  inject_unverified "\$@"
+fi
 exec "$REAL_PYTHON3" -B "\$@"
 EOF
 chmod +x "$BIN/python3"

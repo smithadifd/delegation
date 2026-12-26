@@ -1516,7 +1516,8 @@ KQ_LOCK_TAG=$(python3 -c 'import hashlib, os, sys; print(hashlib.sha256(os.fsenc
 KQ_LOCK="$KQ_SCRATCH_ABS/locks/worktree-$KQ_LOCK_TAG.lock"
 KQ_HOLDER="$KQ_SCRATCH_ABS/locks/worktree-$KQ_LOCK_TAG.holder"
 kq_job() { # scratch id: a job whose worktree is this repository, with a valid base record
-  mkdir -p "$1/$2" "$1/dispatch"
+  mkdir -p "$1/dispatch"
+  mkdir "$1/$2" || exit 1
   ln -s "$ROOT" "$1/$2/worktree"
   printf 'brief body\n' > "$1/$2/brief-1.md"
   printf '%s\n' "$FIXTURE_BASE" > "$1/dispatch/$2.base"
@@ -1723,7 +1724,7 @@ assert_eq 3 "$(kq_gate_lines)" "key: the finished refusals start no lane"
 
 # A stale key alone cannot authorize replacing evidence of uncertain ownership.
 for collision in split bad-id gap ordinal hardlink symlink legacy output changed missing-id; do
-  job="KQ-$collision"
+  job="KQ-capture-$collision"
   kq_job "$KQ_SCRATCH" "$job"
   stem="$KQ_SCRATCH/$job/run-r1"
   kq_record "$job" "$kq_a_pid" > "$KQ_SCRATCH/$job/lane-r1.key"
@@ -1744,6 +1745,8 @@ for collision in split bad-id gap ordinal hardlink symlink legacy output changed
     missing-id) mv "$stem.q1/id" "$stem.saved" ;;
   esac
   kq_queue "$collision" "$GATE_SUCCESS_STUB" "$KQ_SCRATCH" "$job" --replace-stale
+  assert_rc 0 "$KQ_RC" "capture $collision: submission queues (exit 0)"
+  [ "$KQ_RC" -eq 0 ] || exit 1
   wait_done "$KQ_SCRATCH/$job/$job-build-r1.done" || fail "capture $collision: missing completion"
   assert_eq 2 "$(cat "$KQ_SCRATCH/$job/$job-build-r1.done" 2>/dev/null || :)" "capture $collision: refusal"
   assert_eq held "$(cat "$stem.events.jsonl" 2>/dev/null || :)" "capture $collision: preserves raw"
@@ -2812,7 +2815,7 @@ sk_expect_dry() { # model pool cap
   local model="$1" pool="$2" cap="$3" fs json
   fs="{ \"$COMMON_DIR_ABS\"=\"write\", \"$HOME/.omp\"=\"write\", \"$SCRATCH_ABS/handback/$JOB-r$ROUND\"=\"write\", \"$SCRATCH_ABS/dispatch\"=\"read\" }"
   local agent=(omp -p --model "$model" --thinking high --no-session --cwd "$ROOT" --mode json
-    --config "$SCRATCH/$JOB/run-r$ROUND.omp-config.yml" --hook "$SK_HOOK"
+    --config "$SCRATCH_ABS/$JOB/run-r$ROUND.omp-config.yml" --hook "$SK_HOOK"
     --tools=bash,edit,glob,grep,read,write "$SCRATCH/$JOB/brief-$ROUND.md")
   local wrapper=(codex sandbox -C "$ROOT" --permission-profile lane -c 'permissions.lane.extends=":workspace"'
     -c "permissions.lane.filesystem=$fs" -c 'permissions.lane.network={ enabled=true }' --)

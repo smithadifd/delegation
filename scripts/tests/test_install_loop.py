@@ -1155,6 +1155,8 @@ def test_the_loop_works_in_a_release_without_the_seats_files(
     denied = lane_dry_run(tmp_path, tree, account)["permissions"]["deny"]
     assert any(re.fullmatch(rf"Edit\(/?{re.escape(str(tree))}/\*\*\)", rule) for rule in denied), denied
     run_python(tree, account, "import sys; sys.path.insert(0, sys.argv[1] + '/skills/orchestrate'); import design_block")
+    # Loading it checks that every part with files in the tree has its guard patterns file.
+    run_python(tree, account, "import sys; sys.path.insert(0, sys.argv[1] + '/scripts'); import review_receipts")
     review = run_python(
         tree, account,
         "import importlib.machinery as m, importlib.util as u, sys; from pathlib import Path\n"

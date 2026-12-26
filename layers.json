@@ -999,7 +999,7 @@
     "guard-paths.d/.keep": "loop",
     "guard-paths.d/adapters.json": "adapters",
     "guard-paths.d/jobs.json": "jobs",
-    "guard-paths.d/seats.json": "seats",
+    "guard-paths.d/seats.json": "loop",
     "guard-paths.json": "loop",
     "hooks": "plumbing",
     "install-profiles": "plumbing",

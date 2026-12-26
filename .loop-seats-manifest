@@ -1,4 +1,5 @@
 .loop-seats-executables
+agents/close-escalation-reviewer.md
 agents/contract-lint.md
 guard-paths.d/.keep
 guard-paths.d/seats.json

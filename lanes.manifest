@@ -3,6 +3,7 @@ sha 2e5c2ddef49851a43fe69bb2563d078a1ec2eb0f
 5043a29b6ac8990fa4172830b85e63042e1b4d0e .github/scripts/check_effort_pins.py
 fa87ed2e93d07274e0b19957445f14b3b9f13f21 .github/scripts/check_skill_descriptions.py
 8eff92f89d8607257c76723c3f44bd791a26b53e .github/skills-suite-inventory.txt
+9be4eb8d2419511f7c01b9b354aebc3ecaef7ebb agents/close-escalation-reviewer.md
 6f19ab85ecde6f3f4edc1984da44d51eee10933d agents/contract-lint.md
 e69de29bb2d1d6434b8b29ae775ad8c2e48c5391 guard-path-examples.d/.keep
 8c3f1bd00339ab49eec46011d020eb32dec89ea6 guard-path-examples.d/adapters.json

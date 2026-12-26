@@ -1698,15 +1698,16 @@ def test_main_pin_applicability(tmp_path, number, fix):
 # --- the sandboxed Claude lane launch ---------------------------------------------
 #
 # roll-dispatch.sh --claude-lane starts the builder itself. Every test runs a copy
-# of the scripts with no seats file but the two a dispatch needs, on a throwaway
+# of the scripts with no seats file but the three a dispatch needs, on a throwaway
 # clone, with the real renderer and launcher unless it says otherwise. `gh`,
 # `claude`, the ledger helper and the managed hook check are stubs.
 
 LANE_MODEL = "claude-sonnet-5-5"
 # Every dispatch claims through the first; design_block.py asks for the second
-# while the folder of the first exists.
-LANE_KEPT_SEATS_FILES = ("skills/launch-seat/launch_rows.py", "skills/orchestrate/design-triggers.d/seats.json")
-LANE_TREE_FOLDERS = ("scripts", "skills/_lib", "skills/orchestrate", "skills/launch-seat")
+# and review_receipts.py for the third while the folder of the first exists.
+LANE_KEPT_SEATS_FILES = ("skills/launch-seat/launch_rows.py", "skills/orchestrate/design-triggers.d/seats.json",
+                         "guard-paths.d/seats.json")
+LANE_TREE_FOLDERS = ("scripts", "skills/_lib", "skills/orchestrate", "skills/launch-seat", "guard-paths.d")
 
 LANE_STUB_CLAUDE = """#!/bin/bash
 { printf 'cwd=%s\\n' "$PWD"; printf 'arg=%s\\n' "$@"; } >> "$LANE_LOGS/claude"
@@ -1776,6 +1777,7 @@ class LaneRig:
         self.root = root = root.resolve()
         self.tree = root / "toolkit"
         lane_tree(self.tree)
+        self.script = self.tree / "scripts/roll-dispatch.sh"
         self.logs = root / "logs"
         self.logs.mkdir()
         self.stub("toolkit/scripts/row-item.sh", LANE_STUB_ROW_ITEM)
@@ -1793,7 +1795,10 @@ class LaneRig:
         self.scratch = root / "scr"
         self.dispatch = self.scratch / "dispatch"
         self.wt = root / "wt" / "L5"
+        self.config_lock = self.clone / ".git" / CONFIG_LOCK_NAME
         self.extra: tuple[str, ...] = ()
+
+    shorten_wait = ConfigLockRig.shorten_wait
 
     def stub(self, name: str, text: str) -> Path:
         MainPinRow.stub(self.root / name, text)
@@ -1808,15 +1813,16 @@ class LaneRig:
         (scripts / "mk-builder-brief.py").rename(scripts / "real-renderer.py")
         self.stub("toolkit/scripts/mk-builder-brief.py", LANE_RENDERER_WRAPPER)
 
-    def argv(self, number: str, mode: tuple[str, ...] = ("--claude-lane", LANE_MODEL)) -> list[str]:
+    def argv(self, number: str, mode: tuple[str, ...] = ("--claude-lane", LANE_MODEL), row: str = "L5") -> list[str]:
         fix = ("--fix",) if number not in ("1", "01") else ()
-        return ["bash", str(self.tree / "scripts/roll-dispatch.sh"), "--scratch", str(self.scratch), "--row", "L5",
-                "--round", number, "--repo-path", str(self.clone), "--branch", "roll/l5", "--wt", str(self.wt),
+        return ["bash", str(self.script), "--scratch", str(self.scratch), "--row", row,
+                "--round", number, "--repo-path", str(self.clone), "--branch", "roll/" + row.lower(),
+                "--wt", str(self.wt.with_name(row)),
                 "--row-lines", str(self.rows), "--seat", "tester", *fix, *self.extra, *mode]
 
-    def run(self, number: str = "1", *, mode: tuple[str, ...] = ("--claude-lane", LANE_MODEL),
+    def run(self, number: str = "1", *, mode: tuple[str, ...] = ("--claude-lane", LANE_MODEL), row: str = "L5",
             **env: str) -> subprocess.CompletedProcess:
-        return subprocess.run(self.argv(number, mode), capture_output=True, text=True,
+        return subprocess.run(self.argv(number, mode, row), capture_output=True, text=True,
                               env={**self.env, **env}, check=False, timeout=60)
 
     def brief(self, number: str = "1") -> Path:
@@ -1829,8 +1835,8 @@ class LaneRig:
         tag = hashlib.sha256(os.fsencode(self.wt)).hexdigest()[:24]
         return self.scratch / "locks" / ("worktree-%s.lock" % tag)
 
-    def lock_is_free(self) -> bool:
-        with open(self.lock(), "a") as handle:
+    def lock_is_free(self, lock: Path | None = None) -> bool:
+        with open(lock or self.lock(), "a") as handle:
             try:
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
@@ -2268,3 +2274,80 @@ def test_lane_worktree_path_that_changes_once_it_exists(lane_rig):
     assert lane_rig.lock_is_free()
     lane_rig.assert_launched(lane_rig.run())
     assert lane_rig.log("claude")[0] == "cwd=%s" % (real / "L5")
+
+
+# --- the clone's config lock ---
+#
+# The worktree add and the identity writes take turns at the clone's .git/config
+# in this mode too, and the builder starts after the last of them.
+
+
+def lane_public(rig: LaneRig) -> None:
+    """A public repository, whose dispatch also writes the committer identity."""
+    rig.stub("bin/gh", CONFIG_LOCK_STUB_GH)
+    # An identity in the environment would outrank the one the dispatch writes.
+    rig.env = {name: value for name, value in rig.env.items()
+               if not name.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_"))}
+    rig.env["FIXTURE_VISIBILITY"] = "PUBLIC"
+
+
+@pytest.mark.parametrize("step", ["worktree", "identity"])
+def test_lane_config_lock_not_taken_starts_nothing(lane_rig, step):
+    lane_rig.shorten_wait()
+    lane_public(lane_rig)
+    lock = lane_rig.config_lock
+    if step == "worktree":
+        with open(lock, "w") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            done = lane_rig.run()
+    else:
+        # The account is read between the add and the identity writes.
+        done = lane_rig.run(FIXTURE_AT_API="mv '%s' '%s.old'; mkdir '%s'" % (lock, lock, lock))
+    lane_rig.assert_refused(done)
+    assert done.stderr.splitlines().count("roll_dispatch_config_busy: L5 %s" % lock) == 1, done.stderr
+    assert not lane_rig.wt.exists() and not lane_rig.brief().exists()
+    assert (lane_rig.git("branch", "--list", "roll/l5") == "") == (step == "worktree")
+    assert lane_rig.git("config", "--local", "user.email") == "t@example.invalid"
+    assert lane_rig.lock_is_free()
+    if step == "identity":
+        lock.rmdir()
+    lane_rig.assert_launched(lane_rig.run())
+
+
+def test_three_lanes_started_together_never_overlap_in_a_config_write(lane_rig):
+    lane_public(lane_rig)
+    shim = lane_rig.root / "shim"
+    shim.mkdir()
+    lane_rig.env.update(SHIM_GIT=shutil.which("git", path=lane_rig.env["PATH"]), SHIM_DIR=str(shim))
+    lane_rig.stub("bin/git", CONFIG_LOCK_SHIM)
+    started = [subprocess.Popen(lane_rig.argv("1", row=row), env=lane_rig.env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                                start_new_session=True) for row in CONFIG_LOCK_ROWS]
+    results = [config_lock_finish(proc) for proc in started]
+    assert [rc for rc, _ in results] == [0, 0, 0], results
+    assert sorted((shim / "log").read_text().splitlines()) == ["enter identity"] * 6 + ["enter worktree"] * 3
+    assert lane_rig.launches() == 3
+
+
+def test_lane_builder_does_not_hold_the_config_lock(lane_rig):
+    pid_file = lane_rig.logs / "claude.pid"
+    launcher = subprocess.Popen(lane_rig.argv("1"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                env={**lane_rig.env, "LANE_CLAUDE_SLEEPS": "1"})
+    claude = None
+    try:
+        config_lock_until("the lane", lambda: pid_file.exists() and pid_file.read_text().strip())
+        claude = int(pid_file.read_text())
+        assert not lane_rig.lock_is_free(), "the lane holds its worktree lock"
+        assert lane_rig.config_lock.is_file(), "the dispatch never took the config lock"
+        assert lane_rig.lock_is_free(lane_rig.config_lock), "the config lock is held while the builder runs"
+        # So another row's dispatch on the clone goes through meanwhile.
+        lane_rig.shorten_wait()
+        lane_rig.assert_launched(lane_rig.run(row="L6"), 2)
+        os.kill(claude, 0)
+        assert launcher.poll() is None
+    finally:
+        launcher.kill()
+        launcher.wait()
+        if claude is not None:
+            os.kill(claude, signal.SIGKILL)
+    assert lane_rig.lock_is_free(lane_rig.config_lock)

@@ -125,23 +125,59 @@ environment and the exact claude argv, and writes nothing.
 full model id, refuses claude_lane_model_unpinned for anything else, and
 writes nothing.
 
---lock-fd N passes the caller's open descriptor N (3 or more, a regular file) on
-to claude, so a lock the caller took on it lasts while the launcher or claude
-lives, even when the launcher is killed. Without it claude inherits only the
-three standard descriptors. scripts/roll-dispatch.sh --claude-lane holds the
-worktree's lock this way.
+--lock-fd N hands the launcher the caller's lock on the worktree: descriptor N
+(3 or more) must be the regular file <lane-scratch>/locks/worktree-<first 24 hex
+of the sha256 of the worktree's real path>.lock. The launcher keeps it until it
+has written the done file. claude never gets it, so it cannot release the lock:
+claude inherits only the three standard descriptors. A build lane only.
+scripts/roll-dispatch.sh --claude-lane passes its worktree lock this way.
+
+With --lock-fd the launcher also keeps a holder record beside the lock, the same
+name ending .holder, so the worktree stays busy when the launcher is killed and
+the lock goes with it. Exactly seven lines:
+  roll-queue-holder/v1
+  waiter=<the launcher's pid>
+  gate=<claude's pid, or starting>
+  pgid=<claude's process group, which is its pid, or starting>
+  row=<id>
+  round=<n>
+  result=<the result path>
+"starting" stands in both places from just before claude is started until its
+pid is written. A launcher killed in between leaves that record, and it never
+clears itself, because nothing says whether a claude was started: check that no
+builder is working in the worktree, then remove the record by hand. Only the
+launcher removes its own record, once claude's process group is gone. If that
+group outlives claude by 10 seconds the record stays, stderr names the group, and
+the worktree is busy until the group is gone. --dry-run writes no record.
+Known limit: a process that left claude's group, such as a command in a session
+of its own, is not counted, and can still write in the worktree when the next
+lane starts there.
+
+claude runs in a process group and session of its own, with or without
+--lock-fd, so Ctrl-C reaches the launcher alone. On SIGTERM, SIGHUP, SIGINT or
+SIGQUIT (the last two unless they were ignored when it started) the launcher
+sends the group SIGTERM, then SIGKILL if it is still there after 10 seconds, and
+exits 128 plus the signal's number. A signal that comes before claude is started
+starts no claude.
 
 Exit codes:
   0     the lane exited 0
+  1     claude could not be started, or its pid could not be recorded and it
+        was stopped
   2     usage or a named refusal (printed on stderr); nothing was launched
   69    the claude executable is missing
+  128+N the launcher got signal N
   other the lane's own exit status
 
 Refusals:
-  claude_lane_usage                     wrong argument count or an unknown flag
+  claude_lane_usage                     wrong argument count, an unknown flag, or
+                                        --lock-fd with --kind review
   claude_lane_model_unpinned            empty model, an alias, or not a full id
-  claude_lane_lock_fd_invalid           --lock-fd names no open regular file, or a
-                                        standard descriptor
+  claude_lane_lock_fd_invalid           --lock-fd is not the worktree's lock file, open
+                                        on a descriptor of 3 or more
+  claude_lane_holder_unwritable         the holder record could not be written: exit 2
+                                        and nothing launched, or exit 1 when claude
+                                        was started and its pid could not be recorded
   claude_lane_worktree_relative         worktree is not an absolute path
   claude_lane_worktree_missing          worktree is not an existing directory
   claude_lane_worktree_not_linked       not the toplevel of a linked worktree
@@ -178,6 +214,7 @@ Refusals:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -188,6 +225,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 SCRIPT_DIR = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, SCRIPT_DIR)
@@ -201,6 +239,11 @@ import overrides  # noqa: E402
 
 KINDS = ("build", "review")
 WAIT_DEADLINE_SECONDS = 3600
+# How long a stopped group has to end after SIGTERM, and then after SIGKILL.
+GROUP_TERM_SECONDS = 10
+GROUP_KILL_SECONDS = 5
+# How long the group may outlive a claude that ended by itself.
+GROUP_LINGER_SECONDS = 10
 MODEL_RE = re.compile(r"\Aclaude-[a-z]+(?:-[0-9][0-9a-z.]*)+\Z")
 HANDBACK_RE = re.compile(r"\A([A-Za-z0-9_.-]+)-r([1-9][0-9]*)\Z")
 # Characters a permission rule path can carry literally: no glob, quote,
@@ -469,19 +512,31 @@ def claude_argv(model: str, settings_path: str, brief: str) -> list[str]:
 
 
 def _lock_fd(value: str) -> int:
-    """The caller's lock descriptor, only while it is an open regular file.
+    """The caller's descriptor number; _holder_path says whether it is the lock.
 
-    A standard descriptor is refused: claude's own stdin, stdout and stderr
-    replace those, so a lock on one would never reach it.
+    A standard descriptor is refused: those are the launcher's own input and output.
     """
     try:
         if not re.fullmatch(r"[0-9]+", value) or int(value) < 3:
             raise ValueError("not a descriptor number of 3 or more")
-        if not stat.S_ISREG(os.fstat(int(value)).st_mode):
-            raise ValueError("not a regular file")
-    except (OSError, OverflowError, ValueError) as exc:
+        return int(value)
+    except ValueError as exc:
         raise Refused("claude_lane_lock_fd_invalid", "%r: %s" % (value, exc)) from None
-    return int(value)
+
+
+def _holder_path(lock_fd: int, scratch: str, worktree: str) -> str:
+    """The holder record's path, once lock_fd is the worktree's own lock file.
+
+    The names are those scripts/roll-dispatch.sh and scripts/roll-queue.sh use.
+    """
+    stem = os.path.join(scratch, "locks", "worktree-" + hashlib.sha256(os.fsencode(worktree)).hexdigest()[:24])
+    try:
+        held, at = os.fstat(lock_fd), os.lstat(stem + ".lock")
+        if not stat.S_ISREG(at.st_mode) or (held.st_dev, held.st_ino) != (at.st_dev, at.st_ino):
+            raise ValueError("not the regular file at that path")
+    except (OSError, OverflowError, ValueError) as exc:
+        raise Refused("claude_lane_lock_fd_invalid", "%d, for %s.lock: %s" % (lock_fd, stem, exc)) from None
+    return stem + ".holder"
 
 
 def _parse(argv: list[str]) -> tuple[bool, str, int | None, list[str]]:
@@ -513,7 +568,8 @@ def _parse(argv: list[str]) -> tuple[bool, str, int | None, list[str]]:
         else:
             pos.append(arg)
             i += 1
-    if len(pos) != 5:
+    # A review lane is not denied the locks folder, so it never runs under a lock there.
+    if len(pos) != 5 or (lock_fd is not None and kind == "review"):
         raise Refused("claude_lane_usage")
     return dry_run, kind, lock_fd, pos
 
@@ -561,6 +617,7 @@ def plan(argv: list[str]) -> dict:
         raise Refused("claude_lane_handback_shape")
     row, round_n = match.group(1), match.group(2)
     scratch = os.path.dirname(parent)
+    holder_path = None if lock_fd is None else _holder_path(lock_fd, scratch, worktree)
 
     if not os.path.isabs(brief):
         raise Refused("claude_lane_brief_relative")
@@ -632,7 +689,10 @@ def plan(argv: list[str]) -> dict:
     return {
         "dry_run": dry_run,
         "kind": kind,
+        "row": row,
+        "round": round_n,
         "lock_fd": lock_fd,
+        "holder_path": holder_path,
         "worktree": worktree,
         "git_common": git_common,
         "handback": handback,
@@ -683,6 +743,91 @@ def _publish_done(done_path: str, rc: int) -> None:
             pass
 
 
+def _write_holder(p: dict, builder: int | None) -> tuple[int, int]:
+    """Put this launch's holder record in place; returns its device and inode.
+
+    builder is claude's pid, or None before the start, when both its places read
+    "starting": no reader accepts that word, so an unfinished record means busy.
+    """
+    gate = "starting" if builder is None else str(builder)
+    tmp = None
+    try:
+        text = "roll-queue-holder/v1\nwaiter=%d\ngate=%s\npgid=%s\nrow=%s\nround=%s\nresult=%s\n" % (
+            os.getpid(), gate, gate, p["row"], p["round"], p["result"])
+        data = text.encode("utf-8")
+        if data.count(b"\n") != 7 or b"\r" in data or len(data) > 65536:
+            raise ValueError("a field holds a line break, or the record is too long")
+        fd, tmp = tempfile.mkstemp(prefix=".holder.", dir=os.path.dirname(p["holder_path"]))
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            made = os.fstat(stream.fileno())
+        os.replace(tmp, p["holder_path"])
+    except (OSError, ValueError) as exc:
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        raise Refused("claude_lane_holder_unwritable", "%s: %s" % (p["holder_path"], exc)) from None
+    return made.st_dev, made.st_ino
+
+
+def _drop_holder(p: dict, made: tuple[int, int] | None) -> None:
+    """Remove the holder record, only while its path holds the file this launch wrote."""
+    if made is None:
+        return
+    try:
+        at = os.lstat(p["holder_path"])
+        if (at.st_dev, at.st_ino) == made:
+            os.unlink(p["holder_path"])
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        print("claude-lane: the holder record could not be removed: %s" % exc, file=sys.stderr)
+
+
+def _group_gone(proc: subprocess.Popen, seconds: float, noted: list[int] | None = None) -> bool:
+    """Whether claude's process group is gone within that time; a noted signal ends the wait.
+
+    Only "no such process" means gone. The launcher reaps claude meanwhile: an
+    unreaped child keeps its group from reading as gone.
+    """
+    deadline = time.monotonic() + seconds
+    while True:
+        proc.poll()
+        try:
+            os.killpg(proc.pid, 0)
+        except ProcessLookupError:
+            return True
+        except OSError:
+            pass
+        if noted or time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+
+
+def _end_group(proc: subprocess.Popen) -> bool:
+    """End claude's process group; whether it is gone. Later signals do not cut it short."""
+    for signum, seconds in ((signal.SIGTERM, GROUP_TERM_SECONDS), (signal.SIGKILL, GROUP_KILL_SECONDS)):
+        if _group_gone(proc, 0):
+            return True
+        try:
+            os.killpg(proc.pid, signum)
+        except OSError:
+            pass
+        if _group_gone(proc, seconds):
+            return True
+    return False
+
+
+def _no_child() -> bool:
+    try:
+        os.waitpid(-1, os.WNOHANG)
+    except ChildProcessError:
+        return True
+    return False
+
+
 def _print_receipt(p: dict) -> None:
     print("HANDBACK_DIR=%s" % p["handback"])
     print("LANE_DONE_PATH=%s" % p["done_path"])
@@ -724,7 +869,10 @@ def run(argv: list[str]) -> int:
         lane_roots.register(p["scratch"], p["worktree"], branch)
     except (ValueError, OSError) as exc:
         raise Refused("claude_lane_lane_root_unregistered", str(exc)) from None
+    return _launch(p)
 
+
+def _create_outputs(p: dict) -> tuple:
     os.makedirs(os.path.dirname(p["result"]), exist_ok=True)
     # Create both outputs exclusively: an existing file is refused, never truncated.
     out = err = None
@@ -740,36 +888,80 @@ def run(argv: list[str]) -> int:
         os.unlink(p["done_path"])
     except FileNotFoundError:
         pass
-    _print_receipt(p)
-    sys.stdout.flush()
+    return out, err
+
+
+def _launch(p: dict) -> int:
+    """Start claude, wait for it, and account for it in the holder record.
+
+    The lock descriptor stays open until this process ends, after the done file.
+    """
+    # A handler only notes its signal, so none interrupts the start or a write of
+    # the record. Blocking them instead would hand claude the blocked mask.
+    noted: list[int] = []
+    for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT, signal.SIGQUIT):
+        if signum in (signal.SIGTERM, signal.SIGHUP) or signal.getsignal(signum) != signal.SIG_IGN:
+            signal.signal(signum, lambda number, _frame: noted.append(number))
+    made = None
+    if p["lock_fd"] is not None:
+        os.set_inheritable(p["lock_fd"], False)
+        made = _write_holder(p, None)
+    try:
+        out, err = _create_outputs(p)
+        _print_receipt(p)
+        sys.stdout.flush()
+    except BaseException:
+        _drop_holder(p, made)
+        raise
 
     rc = 1
-    proc = None
-
-    def _stop(signum, _frame):
-        if proc is not None and proc.poll() is None:
-            proc.terminate()
-        raise SystemExit(128 + signum)
-
-    signal.signal(signal.SIGTERM, _stop)
-    signal.signal(signal.SIGHUP, _stop)
     try:
         with out, err:
+            if noted:
+                _drop_holder(p, made)
+                rc = 128 + noted[0]
+                return rc
             # The seat's environment, plus the git identity read for the worktree:
             # these variables override every config file, so the lane commits as
             # the seat without a read the sandbox denies.
-            proc = subprocess.Popen(
-                p["argv"],
-                cwd=p["worktree"],
-                env={**os.environ, **p["env"]},
-                stdin=subprocess.DEVNULL,
-                stdout=out,
-                stderr=err,
-                pass_fds=() if p["lock_fd"] is None else (p["lock_fd"],),
-            )
-            rc = proc.wait()
-    except SystemExit as exc:
-        rc = exc.code if isinstance(exc.code, int) else 1
+            try:
+                proc = subprocess.Popen(
+                    p["argv"],
+                    cwd=p["worktree"],
+                    env={**os.environ, **p["env"]},
+                    stdin=subprocess.DEVNULL,
+                    stdout=out,
+                    stderr=err,
+                    start_new_session=True,
+                )
+            except BaseException as exc:
+                # An OSError means no claude runs. After anything else the record
+                # goes only when no process was made.
+                if isinstance(exc, OSError) or _no_child():
+                    _drop_holder(p, made)
+                raise
+        unrecorded = None
+        if made is not None:
+            try:
+                made = _write_holder(p, proc.pid)
+            except Refused as exc:
+                unrecorded = exc
+        while unrecorded is None and not noted and proc.poll() is None:
+            time.sleep(0.1)
+        gone = made is None
+        if unrecorded is None and not noted and made is not None:
+            gone = _group_gone(proc, GROUP_LINGER_SECONDS, noted)
+        if unrecorded is not None or noted:
+            gone = _end_group(proc)
+        if unrecorded is None:
+            rc = 128 + noted[0] if noted else proc.returncode
+        if gone:
+            _drop_holder(p, made)
+        else:
+            print("claude-lane: process group %d is still there after claude ended or was stopped%s" % (
+                proc.pid, "" if made is None else "; the holder record stays: " + p["holder_path"]), file=sys.stderr)
+        if unrecorded is not None:
+            print("%s\n  %s" % unrecorded.args, file=sys.stderr)
     finally:
         _publish_done(p["done_path"], rc)
     return rc

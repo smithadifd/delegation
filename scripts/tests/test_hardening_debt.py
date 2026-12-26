@@ -2159,37 +2159,340 @@ def lane_queue(rig: LaneRig) -> subprocess.CompletedProcess:
         env={**rig.env, "XDG_CONFIG_HOME": str(xdg), "ROLL_MODEL": "xai-oauth/grok-4.7"})
 
 
+LANE_SLEEP_LINE = '[ -z "${LANE_CLAUDE_SLEEPS:-}" ] || exec sleep 120\n'
+# Two places in the launcher where a test puts a line of its own: just before
+# claude is started, and just after, before its pid is recorded.
+LANE_AT_START = "            try:\n                proc = subprocess.Popen(\n"
+LANE_STARTED = "        unrecorded = None\n"
+LANE_KILL = "os.kill(os.getpid(), signal.SIGKILL)\n"
+LANE_CHILD = 'sleep 120 & echo "$!" > "$LANE_LOGS/child.pid"\n'
+
+
+def lane_builder(rig: LaneRig, body: str) -> None:
+    """The stub claude, with `body` where it would sleep."""
+    assert LANE_STUB_CLAUDE.count(LANE_SLEEP_LINE) == 1
+    rig.stub("bin/claude", LANE_STUB_CLAUDE.replace(LANE_SLEEP_LINE, body))
+
+
+def lane_patch(rig: LaneRig, old: str, new: str) -> None:
+    """Change one place in the rig's own copy of the launcher."""
+    path = rig.tree / "scripts/claude_lane.py"
+    text = path.read_text()
+    assert text.count(old) == 1, "the launcher has %d of %r" % (text.count(old), old)
+    path.write_text(text.replace(old, new))
+
+
+def lane_seconds(rig: LaneRig, name: str, was: int, seconds: int) -> None:
+    lane_patch(rig, "\nGROUP_%s_SECONDS = %d\n" % (name, was), "\nGROUP_%s_SECONDS = %d\n" % (name, seconds))
+
+
+def lane_start(rig: LaneRig, interrupts=signal.SIG_DFL, **env: str) -> subprocess.Popen:
+    """Round 1, left running. bash, the launcher's shell and the launcher are one process, by exec."""
+    def set_signals() -> None:
+        signal.signal(signal.SIGINT, interrupts)
+        signal.signal(signal.SIGQUIT, interrupts)
+    return subprocess.Popen(rig.argv("1"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            env={**rig.env, **env}, preexec_fn=set_signals)
+
+
+def lane_pid(rig: LaneRig, name: str = "claude") -> int:
+    path = rig.logs / (name + ".pid")
+    config_lock_until(str(path), lambda: path.exists() and path.read_text().strip())
+    return int(path.read_text())
+
+
+def lane_holder(rig: LaneRig) -> Path:
+    return rig.lock().with_suffix(".holder")
+
+
+def lane_record(rig: LaneRig, waiter: int, gate: object) -> str:
+    return "roll-queue-holder/v1\nwaiter=%d\ngate=%s\npgid=%s\nrow=L5\nround=1\nresult=%s\n" % (
+        waiter, gate, gate, rig.result())
+
+
+def lane_recorded(rig: LaneRig, launcher: subprocess.Popen) -> int:
+    """The builder's pid, once the holder record names it."""
+    claude = lane_pid(rig)
+    config_lock_until("the complete record", lambda: lane_holder(rig).read_text() == lane_record(
+        rig, launcher.pid, claude))
+    return claude
+
+
+def lane_group_gone(pid: int) -> bool:
+    try:
+        os.killpg(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        pass
+    return False
+
+
+def lane_clean(rig: LaneRig, launcher: subprocess.Popen | None = None) -> None:
+    """Kill what a test left running, by the pids it recorded."""
+    if launcher is not None:
+        launcher.kill()
+        launcher.wait()
+    path = rig.logs / "claude.pid"
+    if path.exists():
+        try:
+            os.killpg(int(path.read_text()), signal.SIGKILL)
+        except OSError:
+            pass
+
+
+def lane_assert_busy(rig: LaneRig, launches: int = 1) -> str:
+    done = rig.run("2")
+    rig.assert_refused(done, "roll_dispatch_worktree_locked: %s (lock %s; " % (rig.wt, rig.lock()), launches=launches)
+    return done.stderr
+
+
+def lane_assert_ended(rig: LaneRig, status: int, launches: int = 1) -> None:
+    """The lane left its done file and no record, and the next round gets in."""
+    assert (rig.scratch / "results/L5-build-r1.done").read_text() == "%d\n" % status
+    assert not lane_holder(rig).exists() and rig.lock_is_free()
+    rig.stub("bin/claude", LANE_STUB_CLAUDE)
+    rig.assert_launched(rig.run("2"), launches + 1)
+
+
 def test_lane_keeps_the_worktree_while_claude_runs(lane_rig_outside_tmp):
     rig = lane_rig_outside_tmp
-    pid_file = rig.logs / "claude.pid"
-    # bash, the launcher's shell and the launcher are one process, by exec.
-    launcher = subprocess.Popen(rig.argv("1"), stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL, env={**rig.env, "LANE_CLAUDE_SLEEPS": "1"})
-    claude = None
+    launcher = lane_start(rig, LANE_CLAUDE_SLEEPS="1")
 
-    def assert_busy() -> None:
-        done = rig.run("2")
-        rig.assert_refused(done, "roll_dispatch_worktree_locked: %s (lock %s; " % (rig.wt, rig.lock()), launches=1)
+    def assert_busy(holder: str) -> None:
+        lane_assert_busy(rig)
         queued = lane_queue(rig)
         assert queued.returncode == 2 and "roll_queue_worktree_locked: " in queued.stderr, queued.stderr
-        assert "holder: unrecorded" in queued.stderr
+        assert "holder: %s row=L5 round=1 " % holder in queued.stderr
 
     try:
-        config_lock_until("the lane", lambda: pid_file.exists() and pid_file.read_text().strip())
-        claude = int(pid_file.read_text())
-        assert claude != launcher.pid
-        assert_busy()
+        claude = lane_recorded(rig, launcher)
+        assert claude != launcher.pid and not rig.lock_is_free()
+        named = "gate pid=%d gate pgid=%d" % (claude, claude)
+        assert_busy("waiter pid=%d %s" % (launcher.pid, named))
         launcher.kill()
         launcher.wait()
+        assert rig.lock_is_free(), "something besides the launcher holds the lock"
         os.kill(claude, 0)
-        assert_busy()
+        assert_busy(named)
     finally:
-        launcher.kill()
-        launcher.wait()
-        if claude is not None:
-            os.kill(claude, signal.SIGKILL)
-    config_lock_until("the lock to be freed", rig.lock_is_free)
+        lane_clean(rig, launcher)
+    config_lock_until("the group to end", lambda: lane_group_gone(claude))
     rig.assert_launched(rig.run("2"), 2)
+
+
+def test_lane_builder_cannot_release_the_lock(lane_rig):
+    lane_rig.stub("bin/claude", "#!%s\n" % sys.executable + """import fcntl, os
+for fd in range(3, 256):
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass
+open(os.environ["LANE_LOGS"] + "/claude", "a").write("cwd=\\n")
+open(os.environ["LANE_LOGS"] + "/claude.pid", "w").write(str(os.getpid()))
+os.execvp("sleep", ["sleep", "120"])
+""")
+    launcher = lane_start(lane_rig)
+    try:
+        lane_recorded(lane_rig, launcher)
+        assert not lane_rig.lock_is_free(), "the builder released the lock"
+        lane_assert_busy(lane_rig)
+    finally:
+        lane_clean(lane_rig, launcher)
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_lane_launcher_killed_around_the_start(lane_rig_outside_tmp, when):
+    rig = lane_rig_outside_tmp
+    launcher_file = rig.tree / "scripts/claude_lane.py"
+    good = launcher_file.read_text()
+    if when == "before":
+        lane_patch(rig, LANE_AT_START, "            " + LANE_KILL + LANE_AT_START)
+    else:
+        lane_patch(rig, LANE_STARTED, "        " + LANE_KILL + LANE_STARTED)
+    launches = 1 if when == "after" else 0
+    try:
+        done = rig.run(LANE_CLAUDE_SLEEPS="1")
+        assert done.returncode == -signal.SIGKILL, done.stderr
+        if launches:
+            os.kill(lane_pid(rig), 0)
+        assert rig.lock_is_free()
+        waiter = int(lane_holder(rig).read_text().splitlines()[1].partition("=")[2])
+        assert lane_holder(rig).read_text() == lane_record(rig, waiter, "starting")
+        said = lane_assert_busy(rig, launches)
+        assert "check that no builder is working in %s, then remove that record by hand: %s\n" % (
+            rig.wt, lane_holder(rig)) in said
+        queued = lane_queue(rig)
+        assert queued.returncode == 2 and "roll_queue_worktree_holder_malformed: " in queued.stderr, queued.stderr
+    finally:
+        lane_clean(rig)
+    # Even then nothing says that no builder was started: the record is a person's to remove.
+    lane_assert_busy(rig, launches)
+    lane_holder(rig).unlink()
+    launcher_file.write_text(good)
+    rig.assert_launched(rig.run("2"), launches + 1)
+
+
+def test_lane_record_names_the_builder_and_goes_when_it_ends(lane_rig):
+    lane_builder(lane_rig, 'until [ -e "$LANE_LOGS/go" ]; do sleep 0.05; done\n')
+    launcher = lane_start(lane_rig)
+    try:
+        lane_recorded(lane_rig, launcher)
+        (lane_rig.logs / "go").touch()
+        assert launcher.wait(timeout=30) == 0
+        lane_assert_ended(lane_rig, 0)
+    finally:
+        lane_clean(lane_rig, launcher)
+
+
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP", "SIGINT", "SIGQUIT"])
+def test_lane_signal_to_the_launcher_ends_the_builders_group(lane_rig, name):
+    lane_builder(lane_rig, LANE_CHILD + "wait\n")
+    launcher = lane_start(lane_rig)
+    signum = getattr(signal, name)
+    try:
+        claude = lane_recorded(lane_rig, launcher)
+        assert os.getpgid(lane_pid(lane_rig, "child")) == claude != os.getpgid(launcher.pid)
+        launcher.send_signal(signum)
+        assert launcher.wait(timeout=30) == 128 + signum
+        assert lane_group_gone(claude), "the builder's child was left running"
+        lane_assert_ended(lane_rig, 128 + signum)
+    finally:
+        lane_clean(lane_rig, launcher)
+
+
+@pytest.mark.parametrize("name", ["SIGINT", "SIGQUIT"])
+def test_lane_signal_ignored_at_the_start_stays_ignored(lane_rig, name):
+    launcher = lane_start(lane_rig, signal.SIG_IGN, LANE_CLAUDE_SLEEPS="1")
+    try:
+        lane_recorded(lane_rig, launcher)
+        launcher.send_signal(getattr(signal, name))
+        time.sleep(0.3)
+        launcher.send_signal(signal.SIGTERM)
+        assert launcher.wait(timeout=30) == 128 + signal.SIGTERM
+    finally:
+        lane_clean(lane_rig, launcher)
+
+
+def test_lane_builder_may_finish_after_a_signal(lane_rig):
+    # The second signal does not shorten the time the first one gives.
+    lane_builder(lane_rig, """trap 'sleep 1; echo yes > "$LANE_LOGS/finished"; exit 0' TERM\n""" + LANE_CHILD + "wait\n")
+    launcher = lane_start(lane_rig)
+    try:
+        lane_recorded(lane_rig, launcher)
+        lane_pid(lane_rig, "child")
+        launcher.send_signal(signal.SIGTERM)
+        time.sleep(0.4)
+        launcher.send_signal(signal.SIGTERM)
+        assert launcher.wait(timeout=30) == 128 + signal.SIGTERM
+        assert (lane_rig.logs / "finished").exists(), "the builder was killed before its time was up"
+        assert not lane_holder(lane_rig).exists()
+    finally:
+        lane_clean(lane_rig, launcher)
+
+
+def test_lane_builder_that_ignores_the_signal_is_killed(lane_rig):
+    lane_seconds(lane_rig, "TERM", 10, 1)
+    lane_builder(lane_rig, "trap '' TERM\necho yes > \"$LANE_LOGS/ignoring\"\nexec sleep 120\n")
+    launcher = lane_start(lane_rig)
+    try:
+        claude = lane_recorded(lane_rig, launcher)
+        config_lock_until("the trap", (lane_rig.logs / "ignoring").exists)
+        launcher.send_signal(signal.SIGTERM)
+        assert launcher.wait(timeout=30) == 128 + signal.SIGTERM
+        assert lane_group_gone(claude)
+        lane_assert_ended(lane_rig, 128 + signal.SIGTERM)
+    finally:
+        lane_clean(lane_rig, launcher)
+
+
+def test_lane_signal_before_the_start_starts_nothing(lane_rig):
+    # The patch sends the signal once the record is there, and reports any later start.
+    flush = "        sys.stdout.flush()\n"
+    lane_patch(lane_rig, flush, flush + """        os.kill(os.getpid(), signal.SIGTERM)
+        real = subprocess.Popen
+        subprocess.Popen = lambda *a, **k: (print("a builder was started", file=sys.stderr), real(*a, **k))[1]
+""")
+    done = lane_rig.run()
+    assert "a builder was started" not in done.stderr
+    assert done.returncode == 128 + signal.SIGTERM, done.stderr
+    assert lane_rig.launches() == 0
+    shutil.copy2(SCRIPTS / "claude_lane.py", lane_rig.tree / "scripts/claude_lane.py")
+    lane_assert_ended(lane_rig, 128 + signal.SIGTERM, launches=0)
+
+
+def test_lane_group_that_outlives_the_builder_keeps_the_worktree(lane_rig):
+    lane_seconds(lane_rig, "LINGER", 10, 1)
+    lane_builder(lane_rig, LANE_CHILD)
+    try:
+        done = lane_rig.run()
+        claude = lane_pid(lane_rig)
+        assert done.returncode == 0, done.stderr
+        assert "process group %d is still there" % claude in done.stderr
+        assert (lane_rig.scratch / "results/L5-build-r1.done").read_text() == "0\n"
+        os.kill(lane_pid(lane_rig, "child"), 0)
+        assert lane_rig.lock_is_free()
+        lane_assert_busy(lane_rig)
+    finally:
+        lane_clean(lane_rig)
+    config_lock_until("the group to end", lambda: lane_group_gone(claude))
+    lane_rig.stub("bin/claude", LANE_STUB_CLAUDE)
+    lane_rig.assert_launched(lane_rig.run("2"), 2)
+
+
+def test_lane_waits_for_a_group_that_ends_soon_after_the_builder(lane_rig):
+    lane_builder(lane_rig, LANE_CHILD.replace("120", "1"))
+    lane_rig.assert_launched(lane_rig.run())
+    lane_assert_ended(lane_rig, 0)
+
+
+@pytest.mark.parametrize("failure", ["os-error", "other"])
+def test_lane_start_that_fails_leaves_no_record(lane_rig, failure):
+    # With its folder gone the start itself fails.
+    line = 'p["worktree"] += "-gone"' if failure == "os-error" else 'raise RuntimeError("no start")'
+    lane_patch(lane_rig, LANE_AT_START, LANE_AT_START.replace("proc =", line + "\n                proc ="))
+    done = lane_rig.run()
+    assert done.returncode == 1 and lane_rig.launches() == 0, done.stderr
+    assert ("no start" if failure == "other" else "FileNotFoundError") in done.stderr
+    shutil.copy2(SCRIPTS / "claude_lane.py", lane_rig.tree / "scripts/claude_lane.py")
+    lane_assert_ended(lane_rig, 1, launches=0)
+
+
+def test_lane_start_that_fails_after_a_process_was_made_keeps_the_record(lane_rig):
+    lane_patch(lane_rig, LANE_AT_START, """            def fail_late(*args, **options):
+                subprocess.Popen(*args, **options)
+                raise RuntimeError("late")
+""" + LANE_AT_START.replace("subprocess.Popen", "fail_late"))
+    try:
+        done = lane_rig.run(LANE_CLAUDE_SLEEPS="1")
+        assert done.returncode == 1 and "late" in done.stderr, done.stderr
+        os.kill(lane_pid(lane_rig), 0)
+        assert "\ngate=starting\npgid=starting\n" in lane_holder(lane_rig).read_text()
+        lane_assert_busy(lane_rig)
+    finally:
+        lane_clean(lane_rig)
+
+
+@pytest.mark.parametrize("group", ["gone", "unclear"])
+def test_lane_builder_that_cannot_be_recorded_is_stopped(lane_rig, group):
+    # A line break in a field makes the second write, and only that one, fail.
+    lane_patch(lane_rig, LANE_STARTED, LANE_STARTED + '        p["result"] += "\\n"\n')
+    if group == "unclear":
+        lane_seconds(lane_rig, "TERM", 10, 1)
+        lane_seconds(lane_rig, "KILL", 5, 1)
+        lane_patch(lane_rig, "        except ProcessLookupError:\n            return True\n        except OSError:\n",
+                   "        except OSError:\n")
+    lane_builder(lane_rig, 'echo "$$" > "$LANE_LOGS/claude.pid"\nexec sleep 120\n')
+    try:
+        done = lane_rig.run()
+        assert done.returncode == 1 and "claude_lane_holder_unwritable\n" in done.stderr, done.stderr
+        assert (lane_rig.scratch / "results/L5-build-r1.done").read_text() == "1\n"
+        assert lane_rig.lock_is_free()
+        assert not (lane_rig.logs / "claude.pid").exists() or lane_group_gone(lane_pid(lane_rig))
+        assert lane_holder(lane_rig).exists() == (group == "unclear")
+        assert ("; the holder record stays: %s\n" % lane_holder(lane_rig) in done.stderr) == (group == "unclear")
+    finally:
+        lane_clean(lane_rig)
 
 
 def lane_dead_pid() -> int:
@@ -2198,7 +2501,7 @@ def lane_dead_pid() -> int:
     return process.pid
 
 
-@pytest.mark.parametrize("live", ["waiter", "gate", "pgid", None, "malformed", "unreadable"])
+@pytest.mark.parametrize("live", ["waiter", "gate", "pgid", None, "malformed", "unreadable", "starting"])
 def test_lane_holder_record(lane_rig, live):
     lane_rig.lock().parent.mkdir(parents=True)
     holder = lane_rig.lock().with_suffix(".holder")
@@ -2211,10 +2514,15 @@ def test_lane_holder_record(lane_rig, live):
     if live == "unreadable":
         holder.unlink()
         holder.mkdir()
+    if live == "starting":
+        holder.write_text(lane_record(lane_rig, dead, "starting"))
     done = lane_rig.run()
+    # The whole way out is said there, and only for the record a person has to remove.
+    help_line = "check that no builder is working in %s, then remove that record by hand: %s\n" % (lane_rig.wt, holder)
+    assert (help_line in done.stderr) == (live == "starting"), done.stderr
     if live is None:
         lane_rig.assert_launched(done)
-        assert holder.is_file()
+        assert not holder.exists(), "the launcher replaces the dead record and removes its own"
     else:
         lane_rig.assert_refused(done, "roll_dispatch_worktree_locked: %s " % lane_rig.wt)
         assert not lane_rig.wt.exists() and lane_rig.lock_is_free()

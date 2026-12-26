@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shlex
@@ -700,14 +701,22 @@ def _run_with_fd(lane: Lane, args: list[str], fd: int) -> subprocess.CompletedPr
                           timeout=60, pass_fds=(fd,))
 
 
+def _lock_path(lane: Lane) -> Path:
+    """The worktree's lock file, where the dispatcher and the queue keep it."""
+    path = lane.scratch / "locks" / (
+        "worktree-%s.lock" % hashlib.sha256(os.fsencode(lane.wt)).hexdigest()[:24])
+    path.parent.mkdir(exist_ok=True)
+    return path
+
+
 @pytest.mark.parametrize("given", [True, False])
-def test_lock_fd_reaches_claude_only_when_it_is_given(tmp_path: Path, given: bool) -> None:
+def test_lock_fd_never_reaches_claude(tmp_path: Path, given: bool) -> None:
     lane = Lane(tmp_path)
     lane._write_stub(["#!%s" % sys.executable, "import os, sys", "try:",
                       "    state = '%d:%d' % (os.fstat(int(os.environ['LANE_TEST_FD'])).st_dev,"
                       " os.fstat(int(os.environ['LANE_TEST_FD'])).st_ino)", "except OSError:",
                       "    state = 'closed'", "open(%r, 'w').write(state)" % str(lane.record)])
-    with open(tmp_path / "lock", "w") as lock:
+    with open(_lock_path(lane), "w") as lock:
         os.environ["LANE_TEST_FD"] = str(lock.fileno())
         try:
             result = _run_with_fd(lane, [*(["--lock-fd", str(lock.fileno())] if given else []), *lane.args()],
@@ -715,8 +724,84 @@ def test_lock_fd_reaches_claude_only_when_it_is_given(tmp_path: Path, given: boo
         finally:
             del os.environ["LANE_TEST_FD"]
         assert result.returncode == 0, result.stderr
-        held = os.fstat(lock.fileno())
-    assert lane.record.read_text() == ("%d:%d" % (held.st_dev, held.st_ino) if given else "closed")
+    assert lane.record.read_text() == "closed"
+    assert os.listdir(lane.scratch / "locks") == [_lock_path(lane).name], "a holder record or a temporary file stayed"
+
+
+@pytest.mark.parametrize("dry", [False, True])
+@pytest.mark.parametrize("kind", ["other", "missing", "symlink", "directory"])
+def test_refuses_a_lock_fd_that_is_not_the_worktrees_lock(tmp_path: Path, kind: str, dry: bool) -> None:
+    lane = Lane(tmp_path)
+    path, opened = _lock_path(lane), tmp_path / "opened"
+    opened.touch()
+    if kind == "other":
+        path.touch()
+    elif kind == "symlink":
+        path.symlink_to(opened)
+    elif kind == "directory":
+        path.mkdir()
+        opened = path
+    before = os.listdir(path.parent)
+    fd = os.open(opened, os.O_RDONLY)
+    try:
+        result = _run_with_fd(lane, [*(["--dry-run"] if dry else []), "--lock-fd", str(fd), *lane.args()], fd)
+    finally:
+        os.close(fd)
+    _assert_refused(lane, result, "claude_lane_lock_fd_invalid")
+    assert not lane.settings.exists() and os.listdir(path.parent) == before
+
+
+@pytest.mark.parametrize("dry", [False, True])
+def test_refuses_a_lock_fd_for_a_review_lane(tmp_path: Path, dry: bool) -> None:
+    lane = Lane(tmp_path)
+    with open(_lock_path(lane), "w") as lock:
+        args = [*(["--dry-run"] if dry else []), "--lock-fd", str(lock.fileno()), *_review_args(lane)]
+        _assert_refused(lane, _run_with_fd(lane, args, lock.fileno()), "claude_lane_usage")
+
+
+def test_a_dry_run_with_the_lock_writes_no_record(tmp_path: Path) -> None:
+    lane = Lane(tmp_path)
+    with open(_lock_path(lane), "w") as lock:
+        result = _run_with_fd(lane, ["--dry-run", "--lock-fd", str(lock.fileno()), *lane.args()], lock.fileno())
+    assert result.returncode == 0, result.stderr
+    assert os.listdir(lane.scratch / "locks") == [_lock_path(lane).name]
+
+
+@pytest.mark.parametrize("kind", ["directory", "newline", "return", "not-utf-8"])
+def test_a_holder_record_that_cannot_be_written_starts_nothing(tmp_path: Path, kind: str) -> None:
+    lane = Lane(tmp_path)
+    lock_path = _lock_path(lane)
+    if kind == "directory":
+        lock_path.with_suffix(".holder").mkdir()
+    before = sorted(os.listdir(lock_path.parent))
+    name = {"newline": "a\nb.json", "return": "a\rb.json", "not-utf-8": "a\udcffb.json"}.get(kind, lane.result.name)
+    with open(lock_path, "w") as lock:
+        args = ["--lock-fd", str(lock.fileno()), *lane.args(result=str(lane.result.with_name(name)))]
+        result = _run_with_fd(lane, args, lock.fileno())
+    _assert_refused(lane, result, "claude_lane_holder_unwritable")
+    assert sorted(os.listdir(lock_path.parent)) == sorted({*before, lock_path.name})
+
+
+def test_a_launch_that_stops_before_the_start_removes_its_record(tmp_path: Path) -> None:
+    lane = Lane(tmp_path)
+    # A folder where the done file goes: the old one cannot be cleared.
+    (lane.result.parent / "R7-build-r2.done").mkdir(parents=True)
+    with open(_lock_path(lane), "w") as lock:
+        result = _run_with_fd(lane, ["--lock-fd", str(lock.fileno()), *lane.args()], lock.fileno())
+    assert result.returncode == 1 and not lane.record.exists(), result.stderr
+    assert os.listdir(lane.scratch / "locks") == [_lock_path(lane).name]
+
+
+def test_a_holder_record_someone_else_put_there_stays(tmp_path: Path) -> None:
+    lane = Lane(tmp_path)
+    holder = _lock_path(lane).with_suffix(".holder")
+    # Until the record is complete the launcher itself replaces it.
+    lane._write_stub(["#!/bin/sh", "until grep -q -x \"gate=$$\" %s; do sleep 0.05; done" % holder,
+                      "mv %s %s.first" % (holder, holder), "echo other > %s" % holder])
+    with open(_lock_path(lane), "w") as lock:
+        result = _run_with_fd(lane, ["--lock-fd", str(lock.fileno()), *lane.args()], lock.fileno())
+    assert result.returncode == 0, result.stderr
+    assert holder.read_text() == "other\n"
 
 
 @pytest.mark.parametrize("dry", [False, True])

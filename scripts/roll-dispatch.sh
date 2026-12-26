@@ -171,7 +171,12 @@ waiting, and holds it until the lane has ended or the rollback is done. Refused,
 exit 2, with nothing created but the lock files:
   roll_dispatch_worktree_locked: WT      another lane or dispatch holds the lock,
                                          or the holder record beside it names a
-                                         live process or does not read
+                                         live process or does not read. A record
+                                         that says gate=starting was left by a
+                                         launcher killed while it started the
+                                         builder, and never clears itself: check
+                                         that no builder is working in WT, then
+                                         remove the record by hand (stderr names it)
   roll_dispatch_worktree_lock_unavailable: LOCK
                                          the lock file cannot be opened or locked,
                                          or was replaced meanwhile
@@ -206,8 +211,13 @@ dir stay. When a later stop leaves the brief but no result: with a head record o
 snapshot, start a new round; with neither, check that no builder was started from
 that brief, then move it (and the findings record) aside by hand. A lane that
 started and died keeps its result: start a new round, and do not relaunch it with
-claude-lane.sh, which runs no hook check and takes no worktree lock. The lock does
-not cover a builder started another way, or a dispatch from another DIR.
+claude-lane.sh, which runs no hook check and takes no worktree lock. The launcher
+keeps the lock and the builder never gets it; when the launcher alone is killed,
+its holder record keeps the worktree busy until the builder's process group is
+gone. The lock and the record do not cover a builder started another way, a
+dispatch from another DIR, or a process that left the builder's group, such as a
+command in a session of its own: that one can still write in the worktree when
+the next dispatch gets in.
 
 --row-history TEXT is the row's own history instruction. It needs --fix and
 cannot be used with --attended; it is passed to mk-builder-brief.py and, for
@@ -1131,7 +1141,13 @@ if [ -n "$lane_model" ]; then
     case "$wt_lock_rc" in
       3|4)
         echo "roll_dispatch_worktree_locked: $wt_locked (lock $wt_lock; find the holder with lsof $wt_lock)" >&2
-        [ "$wt_lock_rc" -eq 3 ] || echo "  the lock is free, but the holder record $wt_holder names a process that is not gone, or does not read" >&2 ;;
+        [ "$wt_lock_rc" -eq 3 ] || echo "  the lock is free, but the holder record $wt_holder names a process that is not gone, or does not read" >&2
+        # Words only: the refusal is made. A FIFO or a link is not opened.
+        if [ "$wt_lock_rc" -eq 4 ] && [ ! -L "$wt_holder" ] && [ -f "$wt_holder" ] \
+          && grep -q -x 'gate=starting' "$wt_holder"; then
+          echo "  its launcher was killed while it started the builder, so nothing says whether one runs, and the record never clears itself" >&2
+          echo "  check that no builder is working in $wt_locked, then remove that record by hand: $wt_holder" >&2
+        fi ;;
       *) echo "roll_dispatch_worktree_lock_unavailable: $wt_lock" >&2 ;;
     esac
     exit 2
@@ -1691,7 +1707,7 @@ if [ "$claude" -eq 1 ] && [[ "$round" =~ ^0*([2-9]|[1-9][0-9]+)$ ]]; then
 fi
 
 # Both locks are still this run's, or nothing starts. The row lock ends here; the
-# lane inherits the worktree lock and holds it until it has ended.
+# launcher gets the worktree lock and holds it until the lane has ended.
 [ -z "$lane_model" ] || finish_dispatch
 
 printf 'DISPATCH %s r%s wt=%s brief=%s\n' "$row" "$round" "$wt_abs" "$brief"

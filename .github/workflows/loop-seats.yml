@@ -14,6 +14,7 @@ name: Loop and seats
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
 # A new round of a pull request cancels its older one. A round on main has a group
 # of its own, so nothing cancels it: GitHub drops a waiting run of a shared group
 # even when cancel-in-progress is false.
@@ -29,10 +30,60 @@ env:
   PIN_XDIST: pytest-xdist==3.9.0
 
 jobs:
+  # Every other job waits for this one. On a push to main it says whether both
+  # workflows already passed in full, on the pull request, on the very tree that was
+  # pushed. If so they are skipped. If not, or if this job fails or writes nothing,
+  # they run. Only a push is ever proven: a pull request round and a run started by
+  # hand are never skipped by it. scripts/ci/hosted_tree_proof.py has the rule.
+  main-tree-proof:
+    name: main tree proof
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      skip_long: ${{ steps.decide.outputs.skip_long }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      # -I on every Python call here: nothing in the checkout can stand in for a module.
+      - name: PyYAML for the job names (push only)
+        if: ${{ github.event_name == 'push' }}
+        continue-on-error: true
+        run: python3 -I -m pip install pyyaml==6.0.3
+      - name: Decide whether the pushed tree already passed in full
+        id: decide
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/ci/hosted_tree_proof.py .github/workflows/loop-seats.yml
+      - name: "Main tree proof: head ${{ steps.decide.outputs.head }} run ${{ steps.decide.outputs.run }}"
+        if: ${{ steps.decide.outputs.skip_long == 'true' }}
+        run: echo "Every other job is skipped on this push. The run named above passed them on the same tree."
+      # Pull request only, and last: the two steps that record which base this round
+      # tested. The proof of a later push reads the second one's name.
+      - name: Record the tested merge commit (pull request only)
+        id: record
+        if: ${{ github.event_name == 'pull_request' }}
+        continue-on-error: true
+        run: python3 -I scripts/ci/main_tree_proof.py --record
+      - name: "Main tree proof tested base ${{ steps.record.outputs.base }} head ${{ steps.record.outputs.head }} pr ${{ steps.record.outputs.pr }}"
+        if: ${{ steps.record.outputs.base != '' && steps.record.outputs.head != '' && steps.record.outputs.pr != '' }}
+        run: echo "This step's name records the tested merge commit's base and head and the pull request number."
   # On both systems. No case of either file is skipped on one system only, so each
   # step has one floor for both.
   loop-merge:
-    if: ${{ !github.event.repository.private }}
+    needs: main-tree-proof
+    if: ${{ !cancelled() && !github.event.repository.private && (needs.main-tree-proof.result != 'success' || needs.main-tree-proof.outputs.skip_long != 'true') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
     strategy:
@@ -124,7 +175,8 @@ jobs:
   # either workflow that runs the Post-READY file: its cases bound how long the
   # landing script may take. Each report keeps the name it had in loop-state.
   loop-post-ready:
-    if: ${{ !github.event.repository.private }}
+    needs: main-tree-proof
+    if: ${{ !cancelled() && !github.event.repository.private && (needs.main-tree-proof.result != 'success' || needs.main-tree-proof.outputs.skip_long != 'true') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
     strategy:
@@ -215,7 +267,8 @@ jobs:
 
   # On both systems; every suite here passed the same number of checks on each.
   loop-state:
-    if: ${{ !github.event.repository.private }}
+    needs: main-tree-proof
+    if: ${{ !cancelled() && !github.event.repository.private && (needs.main-tree-proof.result != 'success' || needs.main-tree-proof.outputs.skip_long != 'true') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
     strategy:
@@ -416,7 +469,8 @@ jobs:
   # On Ubuntu only: these three suites fail on macOS (https://github.com/smithadifd/delegation/issues/8).
   # Each moves to loop-state, which has the same setup, once it passes there.
   loop-roll:
-    if: ${{ !github.event.repository.private }}
+    needs: main-tree-proof
+    if: ${{ !cancelled() && !github.event.repository.private && (needs.main-tree-proof.result != 'success' || needs.main-tree-proof.outputs.skip_long != 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -541,7 +595,8 @@ jobs:
 
   # On both systems; every suite here passed the same number of checks on each.
   loop-seats-skills:
-    if: ${{ !github.event.repository.private }}
+    needs: main-tree-proof
+    if: ${{ !cancelled() && !github.event.repository.private && (needs.main-tree-proof.result != 'success' || needs.main-tree-proof.outputs.skip_long != 'true') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -842,7 +897,8 @@ jobs:
   # nested pass of seats-nested runs test-watcher-process-matches.sh and
   # test-quote-word.sh a second time: it-f32349c7bf40, https://github.com/smithadifd/delegation/issues/10.
   seats-shared:
-    if: ${{ !github.event.repository.private }}
+    needs: main-tree-proof
+    if: ${{ !cancelled() && !github.event.repository.private && (needs.main-tree-proof.result != 'success' || needs.main-tree-proof.outputs.skip_long != 'true') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -994,7 +1050,8 @@ jobs:
           if-no-files-found: error
 
   seats-nested:
-    if: ${{ !github.event.repository.private && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    needs: main-tree-proof
+    if: ${{ !cancelled() && !github.event.repository.private && (needs.main-tree-proof.result != 'success' || needs.main-tree-proof.outputs.skip_long != 'true') && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     # On macOS only: both suites failed on Ubuntu in the hosted trial (it-b8e6168b489c,
     # https://github.com/smithadifd/delegation/issues/9). There test-launch-seat.sh
     # passed 1 check and failed 2, and launch-rows-cases.sh passed 983 and failed 2.
@@ -1121,9 +1178,11 @@ jobs:
 
   # Skipped on a draft pull request. A round with a skipped job never counts for a
   # merge, so a draft round, which leaves macOS out, never does.
+  # Skipped with the other jobs on a push to main whose tree is proven.
   full-tier:
     name: full tier
-    if: ${{ !github.event.repository.private && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    needs: main-tree-proof
+    if: ${{ !cancelled() && !github.event.repository.private && (needs.main-tree-proof.result != 'success' || needs.main-tree-proof.outputs.skip_long != 'true') && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -79,6 +79,7 @@ scripts/check_patched_tree.py
 scripts/checkin.sh
 scripts/ci/check-commit-identity.sh
 scripts/ci/check-suite-inventory.py
+scripts/ci/hosted_tree_proof.py
 scripts/ci/main_tree_proof.py
 scripts/ci/min-tests.sh
 scripts/ci/part-suite-state.json
@@ -333,6 +334,7 @@ scripts/tests/test_director_tools.py
 scripts/tests/test_draft_round_required_jobs.py
 scripts/tests/test_ff_push.py
 scripts/tests/test_hardening_debt.py
+scripts/tests/test_hosted_tree_proof.py
 scripts/tests/test_lane_engine.py
 scripts/tests/test_lane_engine_counterfactual.py
 scripts/tests/test_lane_engine_identity.py

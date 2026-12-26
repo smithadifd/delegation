@@ -4,6 +4,7 @@ name: Tests
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
 # A new round of a pull request cancels its older one. A round on main has a group
 # of its own, so nothing cancels it: GitHub drops a waiting run of a shared group
 # even when cancel-in-progress is false.
@@ -17,9 +18,10 @@ env:
   PIN_PYTEST: pytest==9.1.1
   PIN_TIMEOUT: pytest-timeout==2.4.0
   PIN_XDIST: pytest-xdist==3.9.0
-# Each job but full-tier runs one plain command on both systems, in parallel, or on
-# Ubuntu alone while the pull request is a draft; launch-kind runs one more suite
-# before its own. Marking the pull request ready starts the round on both systems.
+# Each job but main-tree-proof and full-tier runs one plain command on both systems,
+# in parallel, or on Ubuntu alone while the pull request is a draft; launch-kind runs
+# one more suite before its own. Marking the pull request ready starts the round on
+# both systems.
 # Test jobs run through scripts/ci/min-tests.sh, so a run that passed fewer tests
 # than its pinned floor (none at all included) fails.
 # The copied ledger's own tests run in the seats-shared job of
@@ -32,8 +34,58 @@ env:
 # file runs in both workflows: a job that runs a folder leaves out, by name, each
 # file of it a step of that workflow names.
 jobs:
-  ownership:
+  # Every other job waits for this one. On a push to main it says whether both
+  # workflows already passed in full, on the pull request, on the very tree that was
+  # pushed. If so they are skipped. If not, or if this job fails or writes nothing,
+  # they run. Only a push is ever proven: a pull request round and a run started by
+  # hand are never skipped by it. scripts/ci/hosted_tree_proof.py has the rule.
+  main-tree-proof:
+    name: main tree proof
     if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      skip_long: ${{ steps.decide.outputs.skip_long }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      # -I on every Python call here: nothing in the checkout can stand in for a module.
+      - name: PyYAML for the job names (push only)
+        if: ${{ github.event_name == 'push' }}
+        continue-on-error: true
+        run: python3 -I -m pip install pyyaml==6.0.3
+      - name: Decide whether the pushed tree already passed in full
+        id: decide
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/ci/hosted_tree_proof.py .github/workflows/ci.yml
+      - name: "Main tree proof: head ${{ steps.decide.outputs.head }} run ${{ steps.decide.outputs.run }}"
+        if: ${{ steps.decide.outputs.skip_long == 'true' }}
+        run: echo "Every other job is skipped on this push. The run named above passed them on the same tree."
+      # Pull request only, and last: the two steps that record which base this round
+      # tested. The proof of a later push reads the second one's name.
+      - name: Record the tested merge commit (pull request only)
+        id: record
+        if: ${{ github.event_name == 'pull_request' }}
+        continue-on-error: true
+        run: python3 -I scripts/ci/main_tree_proof.py --record
+      - name: "Main tree proof tested base ${{ steps.record.outputs.base }} head ${{ steps.record.outputs.head }} pr ${{ steps.record.outputs.pr }}"
+        if: ${{ steps.record.outputs.base != '' && steps.record.outputs.head != '' && steps.record.outputs.pr != '' }}
+        run: echo "This step's name records the tested merge commit's base and head and the pull request number."
+  ownership:
+    needs: main-tree-proof
+    if: ${{ !cancelled() && !github.event.repository.private && (needs.main-tree-proof.result != 'success' || needs.main-tree-proof.outputs.skip_long != 'true') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
@@ -53,7 +105,8 @@ jobs:
       - name: Byte check against the pin
         run: python3 -B scripts/check-lanes-core.py
   launch-kind:
-    if: ${{ !github.event.repository.private }}
+    needs: main-tree-proof
+    if: ${{ !cancelled() && !github.event.repository.private && (needs.main-tree-proof.result != 'success' || needs.main-tree-proof.outputs.skip_long != 'true') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -125,7 +178,8 @@ jobs:
       - name: Test
         run: bash scripts/ci/min-tests.sh --pytest 83 -- python3 -m pytest -q -p no:cacheprovider scripts/tests/test_lane_launch_work_kind.py
   scripts-tests:
-    if: ${{ !github.event.repository.private }}
+    needs: main-tree-proof
+    if: ${{ !cancelled() && !github.event.repository.private && (needs.main-tree-proof.result != 'success' || needs.main-tree-proof.outputs.skip_long != 'true') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
     strategy:
@@ -255,7 +309,8 @@ jobs:
           path: ${{ runner.temp }}/evidence/
           if-no-files-found: error
   lanes-tests:
-    if: ${{ !github.event.repository.private }}
+    needs: main-tree-proof
+    if: ${{ !cancelled() && !github.event.repository.private && (needs.main-tree-proof.result != 'success' || needs.main-tree-proof.outputs.skip_long != 'true') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -290,7 +345,8 @@ jobs:
           python3 -m pytest -q -p no:cacheprovider scripts/lanes/tests
           --ignore=scripts/lanes/tests/test_spawn_ledger_loop.py
   lib-tests:
-    if: ${{ !github.event.repository.private }}
+    needs: main-tree-proof
+    if: ${{ !cancelled() && !github.event.repository.private && (needs.main-tree-proof.result != 'success' || needs.main-tree-proof.outputs.skip_long != 'true') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -354,7 +410,8 @@ jobs:
           --ignore=skills/_lib/tests/test_stamp_lint.py
           --ignore=skills/_lib/tests/test_terminal_markers.py
   orchestrate-tests:
-    if: ${{ !github.event.repository.private }}
+    needs: main-tree-proof
+    if: ${{ !cancelled() && !github.event.repository.private && (needs.main-tree-proof.result != 'success' || needs.main-tree-proof.outputs.skip_long != 'true') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -435,7 +492,8 @@ jobs:
           --ignore=skills/orchestrate/tests/test_sot_rows_cross_consumer.py
           --ignore=skills/orchestrate/tests/test_watched_seat_successor_rule.py
   launch-suite:
-    if: ${{ !github.event.repository.private }}
+    needs: main-tree-proof
+    if: ${{ !cancelled() && !github.event.repository.private && (needs.main-tree-proof.result != 'success' || needs.main-tree-proof.outputs.skip_long != 'true') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -467,7 +525,8 @@ jobs:
       - name: Test
         run: bash scripts/ci/min-tests.sh --shell 826 -- bash scripts/tests/test-lane-launch.sh
   gitdir-suite:
-    if: ${{ !github.event.repository.private }}
+    needs: main-tree-proof
+    if: ${{ !cancelled() && !github.event.repository.private && (needs.main-tree-proof.result != 'success' || needs.main-tree-proof.outputs.skip_long != 'true') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -518,7 +577,8 @@ jobs:
       - name: Test
         run: bash scripts/ci/min-tests.sh --shell 22 -- bash scripts/tests/test-lane-gitdir-envelope.sh
   sandbox-suite:
-    if: ${{ !github.event.repository.private }}
+    needs: main-tree-proof
+    if: ${{ !cancelled() && !github.event.repository.private && (needs.main-tree-proof.result != 'success' || needs.main-tree-proof.outputs.skip_long != 'true') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -550,7 +610,8 @@ jobs:
       - name: Test
         run: bash scripts/ci/min-tests.sh --shell 72 -- bash scripts/tests/test-sandbox-envelope.sh
   pool-sandbox-suite:
-    if: ${{ !github.event.repository.private }}
+    needs: main-tree-proof
+    if: ${{ !cancelled() && !github.event.repository.private && (needs.main-tree-proof.result != 'success' || needs.main-tree-proof.outputs.skip_long != 'true') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -585,7 +646,8 @@ jobs:
       - name: Test
         run: bash scripts/ci/min-tests.sh --shell 148 -- bash scripts/tests/test-pool-gate-sandbox-tree.sh
   pool-gate-suite:
-    if: ${{ !github.event.repository.private }}
+    needs: main-tree-proof
+    if: ${{ !cancelled() && !github.event.repository.private && (needs.main-tree-proof.result != 'success' || needs.main-tree-proof.outputs.skip_long != 'true') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -621,9 +683,11 @@ jobs:
         run: bash scripts/ci/min-tests.sh --shell 142 -- bash test-pool-gate.sh
   # Skipped on a draft pull request. A round with a skipped job never counts for a
   # merge, so a draft round, which leaves macOS out, never does.
+  # Skipped with the other jobs on a push to main whose tree is proven.
   full-tier:
     name: full tier
-    if: ${{ !github.event.repository.private && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    needs: main-tree-proof
+    if: ${{ !cancelled() && !github.event.repository.private && (needs.main-tree-proof.result != 'success' || needs.main-tree-proof.outputs.skip_long != 'true') && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

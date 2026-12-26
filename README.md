@@ -384,15 +384,15 @@ The first command checks the copied core and ledger files byte for byte against
 This repository has five GitHub Actions workflows.
 
 - `.github/workflows/ci.yml` (`Tests`) runs on pull requests, when one is
-  opened, updated, reopened or marked ready, and on pushes to `main`. Its jobs
-  run the byte check and the test commands above on Ubuntu 24.04 and macOS 15.
-  They are all skipped while the repository is private, and a skipped job is
-  not a pass. It reads no repository secret. Its `scripts-tests` job also runs
+  opened, updated, reopened or marked ready, on pushes to `main`, and when
+  started by hand. Its jobs run the byte check and the test commands above on
+  Ubuntu 24.04 and macOS 15. They are all skipped while the repository is
+  private, and a skipped job is not a pass. It reads no repository secret. Its `scripts-tests` job also runs
   the loop and seats suites that `.github/workflows/loop-seats.yml` does not
   name, and saves an evidence artifact as described below.
 - `.github/workflows/loop-seats.yml` (`Loop and seats`) runs on the same pull
-  request events and on pushes to `main`. Its seven jobs run the loop and seats
-  suites: `loop-roll` on Ubuntu 24.04, `seats-nested` on macOS 15, and the
+  request events, on pushes to `main`, and when started by hand. Its seven jobs
+  run the loop and seats suites: `loop-roll` on Ubuntu 24.04, `seats-nested` on macOS 15, and the
   other five on both, so six jobs run on each system. The three suites of
   `loop-roll`, `scripts/tests/test-roll-post-fix.sh`,
   `scripts/tests/test-roll-post-fix-reviewed-base.sh` and
@@ -434,6 +434,35 @@ This repository has five GitHub Actions workflows.
 
 The last two run on the `ubuntu-latest` runner, or on the runner the
 repository variable `CORE_CI_RUNNER` names.
+
+A push to `main` does not run the first two workflows again on a tree that
+already passed both in full on its pull request. Each of them starts with a short
+job, `main tree proof`, and every other job waits for it. When the proof holds,
+all the other jobs of both workflows are skipped, `full tier` included, and the
+proof job has a step that names the pull request's head and the run that passed.
+Green on `main` then means that the same tree passed on the pull request, not
+that it ran again here. The proof holds only when all of this is true:
+
+- The push is one squash commit on top of the previous `main`, its tree is the
+  tree of the pull request's head, and that head already held the previous `main`.
+- On that head each workflow had a round with every job on each of its systems,
+  all green, and every other run of the two workflows on it ended green too. Only
+  first attempts count, so a head with a re-run never proves anything.
+- The pull request changes nothing under `.github/` or `scripts/ci/`.
+
+In every other case the push runs every job: an error while reading any of this,
+a re-run on `main`, or a cancelled run on the head.
+`scripts/ci/hosted_tree_proof.py` states the whole rule.
+
+A run started by hand is always a full run. A release commit gets one of each
+workflow, while it is still the tip of `main`:
+
+```sh
+gh workflow run ci.yml --ref main
+gh workflow run loop-seats.yml --ref main
+```
+
+If `main` has moved on, give the release tag to `--ref` instead.
 
 Some test files run twice on each system, once in each of the first two
 workflows: a `Tests` job runs a whole folder on both systems, and a

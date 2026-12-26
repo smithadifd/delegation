@@ -5,12 +5,16 @@ has lanes and loop-seats members, one file that no list but the ownership list
 names, one file for each of the core, review-gate and job-host pins, with the
 last two pins themselves, the parts map, and three files that a part names but
 no member list does. Releases are checked in a fresh clone of it, made over
-file:// so that it holds only what a branch or tag still reaches.
+file:// so that it holds only what a branch or tag still reaches. `gated` adds a
+release whose review-gate pin and files come from a second repository, `upstream`.
 """
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -162,9 +166,7 @@ def clone(hub, name='clone', *options):
     return target
 
 
-@pytest.fixture
-def hub(tmp_path):
-    repo = tmp_path / 'hub'
+def make_hub(repo):
     repo.mkdir()
     git(repo, 'init', '-q', '-b', 'main')
     # Automatic maintenance can pack the loose blob that one test removes.
@@ -189,6 +191,11 @@ def hub(tmp_path):
     git(repo, 'tag', 'v0.1.0')
     assert run(repo, 'scripts/check-lanes-core.py') == (0, 'lanes ownership: ok\n', '')
     return repo
+
+
+@pytest.fixture
+def hub(tmp_path):
+    return make_hub(tmp_path / 'hub')
 
 
 @pytest.fixture
@@ -1151,10 +1158,548 @@ def test_the_tag_workflow_fetches_the_full_history():
 
 @pytest.mark.parametrize('passed_over', [None, 'v1', 'v0.1.1.1', 'v0.01.1', 'v0.1.1+build'])
 def test_the_tag_workflow_checks_against_the_release_before(released, passed_over):
-    script = textwrap.dedent((ROOT / WORKFLOW).read_text().partition('        run: |\n')[2])
     if passed_over:
         git(released, 'tag', passed_over, 'HEAD^')
     git(released, 'tag', 'v0.2.0')
-    copy = clone(released)
-    done = subprocess.run(['bash', '-e', '-c', script], cwd=copy, env=env(), capture_output=True, text=True)
+    done = check_step(clone(released), released.parent)
+    verified((done.returncode, done.stdout, done.stderr))
+
+
+GATE_DIR = 'skills/_lib/review_gate/'
+GATE_URL = 'https://github.com/smithadifd/review-gate.git'
+VERSION = GATE_DIR + '__init__.py'
+NEW = GATE_DIR + 'data/new.txt'
+GONE = GATE_DIR + 'gone.py'
+# What a move from v0.0.1 to v0.0.2 is without a source.
+UNVERIFIED = [f'added {NEW}', f'control {GATE_PIN}', f'mode {GATE}', f'pinned {VERSION}', f'pinned {GATE}',
+              f'removed {GONE}']
+
+
+def gate_release(upstream, tag, init=None, **files):
+    """Commit and tag one upstream release: a text for each changed file, None for one that goes."""
+    write(upstream, 'review_gate/__init__.py', f'"""Gate."""\n\n__version__ = "{tag[1:]}"\n' if init is None else init)
+    for name, text in files.items():
+        path = 'review_gate/' + {'new': 'data/new.txt', 'run': 'run.sh'}.get(name, f'{name}.py')
+        if text is None:
+            (upstream / path).unlink()
+        else:
+            write(upstream, path, text, 0o755 if name == 'run' else None)
+    commit(upstream, tag)
+    git(upstream, 'tag', tag)
+
+
+def move(repo, upstream, tag, files=True):
+    """Move the pin, and the files unless told not to, with the commands of VENDORING.md."""
+    block, = [text for text in re.findall(r'```sh\n(.*?)```', (ROOT / 'VENDORING.md').read_text(), re.S)
+              if 'git rm' in text]
+    done = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', textwrap.dedent(block).replace('NEW', tag)], cwd=repo,
+                          env=env() | {'GATE_SOURCE': str(upstream)}, check=True, capture_output=True, text=True)
+    sha, _, lines = done.stdout.partition('\n')
+    write(repo, GATE_PIN, f'# note\n\nrepo smithadifd/review-gate\ntag {tag}\nsha {sha}\n{lines}')
+    if not files:
+        git(repo, 'checkout', '-q', 'HEAD', '--', GATE_DIR)
+        (repo / NEW).unlink()
+
+
+@pytest.fixture(scope='module')
+def gated_once(tmp_path_factory):
+    base = tmp_path_factory.mktemp('gated')
+    upstream = base / 'upstream'
+    upstream.mkdir()
+    git(upstream, 'init', '-q', '-b', 'main')
+    write(upstream, 'README.md', 'gate\n')
+    commit(upstream, 'root')
+    gate_release(upstream, 'v0.0.0', gate='zero\n')
+    gate_release(upstream, 'v0.0.1', gate='one\n', gone='gone\n', run='run\n')
+    (upstream / 'review_gate/gate.py').chmod(0o755)
+    gate_release(upstream, 'v0.0.2', gate='two\n', gone=None, new='new\n')
+    # The tag is neither the tip of main nor its parent.
+    for text in ('later\n', 'latest\n'):
+        write(upstream, 'review_gate/gate.py', text)
+        commit(upstream, text)
+    repo = make_hub(base / 'hub')
+    parts(repo, **{GATE_DIR[:-1]: 'review-runner'})
+    move(repo, upstream, 'v0.0.1')
+    write(repo, '.loop-seats-manifest', ''.join(f'{p}\n' for p in [*LISTS['.loop-seats-manifest'], GONE]))
+    commit(repo, 'gate')
+    gate = {path for path in git(repo, 'ls-files').split('\n') if path.startswith(GATE_DIR)}
+    assert gate == {VERSION, GATE, GONE, GATE_DIR + 'run.sh'}
+    record_by_hand(repo, TOOLKIT, FILES.keys() | gate)
+    own(repo, *gate)
+    commit(repo, 'records')
+    git(repo, 'tag', 'v0.2.0')
+    assert run(repo, SCRIPTS[0]) == (0, 'lanes ownership: ok\n', '')
+    return base
+
+
+@pytest.fixture
+def gated(gated_once, tmp_path):
+    """A release v0.2.0 with the gate at v0.0.1, beside its upstream; the last member of a list is a gate file."""
+    shutil.copytree(gated_once, tmp_path / 'gated')
+    return tmp_path / 'gated/hub'
+
+
+@pytest.fixture
+def upstream(gated):
+    return gated.parent / 'upstream'
+
+
+def checkout(upstream, name='source', url=GATE_URL):
+    source = clone(upstream, name)
+    git(source, 'config', 'remote.origin.url', url)
+    return source
+
+
+def with_source(repo, source, command='refresh', previous='v0.2.0'):
+    return release_source(repo, command, '--gate-source', str(source), previous=previous)
+
+
+def moved(repo, upstream, tag='v0.0.2'):
+    move(repo, upstream, tag)
+    return commit(repo, 'move')
+
+
+def refused(repo, source, *expected, previous='v0.2.0'):
+    """Every finding that the move has without a source stays, beside the expected ones."""
+    today = findings(release_source(repo, 'refresh', previous=previous))
+    assert f'control {GATE_PIN}' in today
+    assert sorted(findings(with_source(repo, source, previous=previous))) == sorted({*today, *expected})
+    assert git(repo, 'status', '--porcelain') == ''
+
+
+def release_again(repo, *owned):
+    own(repo, *owned)
+    commit(repo, 'released again')
+    git(repo, 'tag', 'v0.3.0')
+
+
+def test_a_moved_gate_pin_that_matches_its_repository_is_released(gated, upstream):
+    before = {name: set(listed(gated, name)) for name in (*LISTS, PKG, OWN)}
+    moved(gated, upstream)
+    source = checkout(upstream)
+    verified(with_source(gated, source))
+    stage_as_documented(gated)
+    commit(gated, 'records')
+    # The parts map gives the folder to review-runner, but the new file joins no member list.
+    changed = {'.loop-seats-manifest': (set(), {GONE}), PKG: ({NEW}, {GONE}), OWN: ({NEW}, {GONE})}
+    for name, paths in before.items():
+        new, lost = changed.get(name, (set(), set()))
+        assert listed(gated, name) == sorted((paths | new) - lost), name
+    assert not any((gated / name).exists() for name in RUNNER)
+    copy = clone(gated)
+    assert run(copy, SCRIPTS[0]) == (0, 'lanes ownership: ok\n', '')
+    verified(with_source(copy, source, 'check'))
+    assert f'control {GATE_PIN}' in findings(release_source(copy, 'check', previous='v0.2.0'))
+
+
+@pytest.mark.parametrize('command', ['refresh', 'check'])
+def test_both_commands_compare_a_moved_pin_with_its_source(gated, upstream, command):
+    moved(gated, upstream)
+    swap(gated, GATE_PIN, blob(gated, GATE), blob(gated, NEW))
+    head = commit(gated, 'wrong blob')
+    repo = gated
+    if command == 'check':
+        record_by_hand(gated, head, {p for p in git(gated, 'ls-files').split('\n') if p.startswith(GATE_DIR)}
+                       | FILES.keys())
+        swap(gated, OWN, GONE + '\n', '')
+        own(gated, NEW)
+        swap(gated, '.loop-seats-manifest', GONE + '\n', '')
+        commit(gated, 'records by hand')
+        repo = clone(gated)
+    result = findings(with_source(repo, checkout(upstream), command))
+    assert {f'gate-list {GATE}', f'control {GATE_PIN}', f'pinned {GATE}'} <= set(result)
+
+
+def test_a_changed_gate_pin_without_a_source_is_refused(gated, upstream):
+    moved(gated, upstream)
+    assert findings(release_source(gated, 'refresh', previous='v0.2.0')) == UNVERIFIED
+    assert git(gated, 'status', '--porcelain') == ''
+
+
+@pytest.mark.parametrize('source', [(), ('--gate-source', 'no/such/folder')], ids=['none', 'missing'])
+def test_a_release_with_the_same_gate_pin_reads_no_source(gated, source):
+    edit(gated)
+    verified(release_source(gated, 'refresh', *source, previous='v0.2.0'))
+    commit(gated, 'records')
+    verified(release_source(clone(gated), 'check', *source, previous='v0.2.0'))
+
+
+def test_a_gate_file_changed_without_its_pin_is_refused(gated, upstream):
+    edit(gated, GATE)
+    assert findings(with_source(gated, checkout(upstream))) == [f'pinned {GATE}']
+
+
+def test_a_gate_pin_changed_without_its_files_is_refused(gated, upstream):
+    move(gated, upstream, 'v0.0.2', files=False)
+    commit(gated, 'pin only')
+    refused(gated, checkout(upstream), f'gate-files {NEW}', f'gate-files {GONE}', f'gate-differs {GATE}',
+            f'gate-differs {VERSION}', f'gate-version {VERSION} does not give v0.0.2 once')
+
+
+def test_a_gate_pin_that_names_another_repository_is_refused(gated, upstream):
+    move(gated, upstream, 'v0.0.2')
+    swap(gated, GATE_PIN, 'smithadifd/review-gate', 'someone/review-gate')
+    commit(gated, 'foreign')
+    assert refusal(with_source(gated, checkout(upstream, url='https://github.com/someone/review-gate'))) == 'pin_malformed'
+    assert git(gated, 'status', '--porcelain') == ''
+
+
+def _missing(repo, upstream):
+    (repo / NEW).unlink()
+    return f'gate-files {NEW}'
+
+
+def _wrong_blob(repo, upstream):
+    swap(repo, GATE_PIN, git(upstream, 'rev-parse', 'v0.0.2:review_gate/gate.py'), 'b' * 40)
+    return f'gate-list {GATE}'
+
+
+def _wrong_bytes(repo, upstream):
+    write(repo, GATE, 'other\n')
+    return f'gate-differs {GATE}'
+
+
+def _wrong_mode(repo, upstream):
+    (repo / GATE).chmod(0o644)
+    return f'gate-differs {GATE}'
+
+
+def _undeclared(repo, upstream):
+    write(repo, GATE_DIR + 'extra.py', 'extra\n')
+    return f'gate-files {GATE_DIR}extra.py'
+
+
+def _declared(repo, upstream):
+    declare(repo, f'shell {GATE_DIR}extra.py', previous='v0.2.0')
+    return _undeclared(repo, upstream)
+
+
+def _invented(repo, upstream):
+    # The pin and the commit agree, on a file that upstream does not have.
+    write(repo, GATE_DIR + 'extra.py', 'extra\n')
+    line = git(upstream, 'rev-parse', 'v0.0.2:review_gate/gate.py') + ' gate.py\n'
+    swap(repo, GATE_PIN, line, f'{git(repo, "hash-object", GATE_DIR + "extra.py")} extra.py\n{line}')
+    return f'gate-list {GATE_DIR}extra.py'
+
+
+def _left_out(repo, upstream):
+    (repo / NEW).unlink()
+    swap(repo, GATE_PIN, git(upstream, 'rev-parse', 'v0.0.2:review_gate/data/new.txt') + ' data/new.txt\n', '')
+    return f'gate-list {NEW}'
+
+
+def _kept(repo, upstream):
+    write(repo, GONE, 'gone\n')
+    return f'gate-files {GONE}'
+
+
+@pytest.mark.parametrize('change', [_missing, _wrong_blob, _wrong_bytes, _wrong_mode, _undeclared, _declared,
+                                    _invented, _left_out, _kept])
+def test_a_moved_gate_pin_out_of_step_is_refused_by_name(gated, upstream, change):
+    move(gated, upstream, 'v0.0.2')
+    expected = change(gated, upstream)
+    commit(gated, 'out of step')
+    refused(gated, checkout(upstream), expected)
+
+
+def test_an_unlisted_gate_file_of_the_previous_release_is_refused(gated, upstream):
+    write(gated, GATE_DIR + 'extra.py', 'extra\n')
+    release_again(gated, GATE_DIR + 'extra.py')
+    move(gated, upstream, 'v0.0.2')
+    write(gated, GATE_DIR + 'extra.py', 'extra\n')
+    commit(gated, 'move')
+    refused(gated, checkout(upstream), f'gate-files {GATE_DIR}extra.py', previous='v0.3.0')
+
+
+@pytest.mark.parametrize('change', ['removed', 'mode'])
+def test_a_gate_pin_that_is_no_plain_file_is_refused(gated, upstream, change):
+    move(gated, upstream, 'v0.0.2')
+    if change == 'mode':
+        (gated / GATE_PIN).chmod(0o755)
+    else:
+        (gated / GATE_PIN).unlink()
+    commit(gated, change)
+    assert f'{change} {GATE_PIN}' in findings(release_source(gated, 'refresh', previous='v0.2.0'))
+    refused(gated, checkout(upstream))
+
+
+def test_a_gate_pin_that_the_previous_release_lacks_is_refused(gated, upstream):
+    (gated / GATE_PIN).unlink()
+    release_again(gated)
+    moved(gated, upstream)
+    assert refusal(with_source(gated, checkout(upstream), previous='v0.3.0')) == 'control_missing'
+
+
+def test_a_link_in_the_gate_folder_is_refused_even_when_upstream_has_it(gated, upstream):
+    (upstream / 'review_gate/link').symlink_to('gate.py')
+    gate_release(upstream, 'v0.0.3')
+    moved(gated, upstream, 'v0.0.3')
+    assert git(gated, 'ls-tree', 'HEAD', GATE_DIR + 'link').startswith('120000 ')
+    refused(gated, checkout(upstream), f'gate-differs {GATE_DIR}link')
+
+
+def test_a_gate_tag_that_is_another_commit_is_refused(gated, upstream):
+    # The files and the list are the ones of the pinned commit, which is on main.
+    gate_release(upstream, 'v0.0.3')
+    tagged = git(upstream, 'rev-parse', 'v0.0.3')
+    commit_empty(upstream)
+    head = git(upstream, 'rev-parse', 'HEAD')
+    move(gated, upstream, 'v0.0.3')
+    swap(gated, GATE_PIN, f'sha {tagged}', f'sha {head}')
+    commit(gated, 'other commit')
+    refused(gated, checkout(upstream), f'gate-tag v0.0.3 is {tagged}, pinned as {head}')
+
+
+def side_release(repo, upstream):
+    """Pin a release that is on no branch of main; return a source, that release and main's last three commits."""
+    git(upstream, 'switch', '-q', '-c', 'side', 'v0.0.1')
+    gate_release(upstream, 'v0.0.3')
+    git(upstream, 'switch', '-q', 'main')
+    moved(repo, upstream, 'v0.0.3')
+    source = checkout(upstream)
+    return source, git(source, 'rev-parse', 'v0.0.3'), git(source, 'rev-list', '-3', 'origin/main').split('\n')
+
+
+def _graft(source, side, main):
+    write(source, '.git/info/grafts', f'{main[0]} {side}\n')
+
+
+def _replace(source, side, main):
+    git(source, 'replace', '--graft', main[0], side)
+
+
+def _forge_graph(source, side, main):
+    """Write a commit-graph in which the parent of main's second commit is SIDE."""
+    # The older generation numbers count parents; the newer ones hold dates, which would give the forgery away.
+    git(source, '-c', 'commitGraph.generationVersion=1', 'commit-graph', 'write', '--reachable')
+    path = source / '.git/objects/info/commit-graph'
+    data = bytearray(path.read_bytes())
+    chunks = {bytes(data[at:at + 4]): int.from_bytes(data[at + 4:at + 12]) for at in range(8, 8 + 12 * data[6], 12)}
+    ids = [bytes(data[at:at + 20]).hex() for at in range(chunks[b'OIDL'], chunks[b'CDAT'], 20)]
+    # A row is a tree id, two parent positions, and the generation with the date.
+    row = chunks[b'CDAT'] + 36 * ids.index(main[1])
+    assert ids[int.from_bytes(data[row + 20:row + 24])] == main[2]
+    data[row + 20:row + 24] = ids.index(side).to_bytes(4)
+    data[-20:] = hashlib.sha1(data[:-20]).digest()
+    path.unlink()
+    path.write_bytes(data)
+
+
+@pytest.mark.parametrize('forge', [None, _graft, _replace, _forge_graph], ids=['plain', 'graft', 'replace', 'graph'])
+def test_a_gate_commit_that_is_not_on_main_is_refused(gated, upstream, forge):
+    source, side, main = side_release(gated, upstream)
+    if forge:
+        forge(source, side, main)
+        # Git itself believes the forgery.
+        git(source, 'merge-base', '--is-ancestor', side, 'origin/main')
+    refused(gated, source, f'not-ancestor v0.0.3 {side} of origin/main {main[0]}')
+
+
+def test_an_older_gate_release_is_refused(gated, upstream):
+    moved(gated, upstream, 'v0.0.0')
+    old, new = (git(upstream, 'rev-parse', tag) for tag in ('v0.0.1', 'v0.0.0'))
+    refused(gated, checkout(upstream), f'not-ancestor v0.0.1 {old} of v0.0.0 {new}')
+
+
+def test_a_previous_gate_commit_that_the_source_lacks_is_refused(gated, upstream):
+    swap(gated, GATE_PIN, git(upstream, 'rev-parse', 'v0.0.1'), 'c' * 40)
+    release_again(gated)
+    moved(gated, upstream)
+    refused(gated, checkout(upstream), f'gate-absent v0.0.1 {"c" * 40}', previous='v0.3.0')
+
+
+@pytest.mark.parametrize('url', [
+    GATE_URL.removesuffix('.git'), GATE_URL, 'git@github.com:smithadifd/review-gate.git',
+    'ssh://git@github.com/smithadifd/review-gate.git'])
+def test_each_address_of_the_gate_repository_is_accepted(gated, upstream, url):
+    moved(gated, upstream)
+    verified(with_source(gated, checkout(upstream, url=url)))
+
+
+@pytest.mark.parametrize('urls', [
+    ['https://github.com/smithadifd/review-gate-old.git'], ['https://github.com/smithadifd/review-gate-old'],
+    ['https://github.com.example.invalid/smithadifd/review-gate.git'],
+    ['https://example.invalid/smithadifd/review-gate.git'], ['http://github.com/smithadifd/review-gate.git'],
+    ['https://user:secret@github.com/smithadifd/review-gate.git'], ['git@github.com:smithadifd/review-gate'],
+    ['https://github.com/smithadifd/review-gate/'], ['https://github.com/Smithadifd/review-gate.git'], [''],
+    [GATE_URL, GATE_URL], [GATE_URL, 'https://example.invalid/x.git'], ['https://example.invalid/x.git', GATE_URL],
+])
+def test_another_origin_of_the_source_is_refused(gated, upstream, urls):
+    moved(gated, upstream)
+    source = checkout(upstream, url=urls[0])
+    for url in urls[1:]:
+        git(source, 'config', '--add', 'remote.origin.url', url)
+    # The whole text: an address can hold a password, so none is printed.
+    refused(gated, source, 'gate-origin the origin of the source is not smithadifd/review-gate on github.com alone')
+
+
+def _no_tag(source):
+    git(source, 'tag', '-d', 'v0.0.2')
+    return 'ref_missing: refs/tags/v0.0.2\n'
+
+
+def _branch_for_tag(source):
+    git(source, 'branch', 'refs/tags/v0.0.2', 'v0.0.2')
+    return _no_tag(source)
+
+
+def _no_main(source):
+    git(source, 'update-ref', '-d', 'refs/remotes/origin/main')
+    return 'ref_missing: refs/remotes/origin/main\n'
+
+
+def _no_origin(source):
+    git(source, 'config', '--unset', 'remote.origin.url')
+    return f'gate_origin_missing: {source}\n'
+
+
+@pytest.mark.parametrize('spoil', [_no_tag, _branch_for_tag, _no_main, _no_origin])
+def test_a_source_without_what_the_check_reads_exits_2(gated, upstream, spoil):
+    moved(gated, upstream)
+    source = checkout(upstream)
+    expected = spoil(source)
+    assert with_source(gated, source) == (2, '', expected)
+    assert git(gated, 'status', '--porcelain') == ''
+
+
+@pytest.mark.parametrize('kind', ['missing', 'unreadable', 'shallow', 'folder inside', 'no checkout', 'file'])
+def test_a_source_that_is_no_full_checkout_exits_2(gated, upstream, kind):
+    moved(gated, upstream)
+    source = checkout(upstream)
+    if kind == 'missing':
+        source = gated.parent / 'absent'
+    elif kind == 'shallow':
+        # Deep enough to hold both tags and main: only the cut history is wrong.
+        source = clone(upstream, 'shallow', '--depth', '4')
+        git(source, 'config', 'remote.origin.url', GATE_URL)
+        assert git(source, 'tag').split('\n') == ['v0.0.1', 'v0.0.2']
+    elif kind == 'folder inside':
+        source = source / 'review_gate'
+    elif kind == 'no checkout':
+        source = gated.parent / 'empty'
+        source.mkdir()
+    elif kind == 'file':
+        source = source / 'README.md'
+    elif kind == 'unreadable':
+        source.chmod(0)
+    try:
+        reason = refusal(with_source(gated, source))
+    finally:
+        if kind == 'unreadable':
+            source.chmod(0o755)
+    assert reason.startswith({'shallow': 'shallow_clone', 'folder inside': 'not repository root'}.get(kind, 'git '))
+    assert git(gated, 'status', '--porcelain') == ''
+
+
+def test_two_gate_sources_are_refused(gated, upstream):
+    moved(gated, upstream)
+    source = str(checkout(upstream))
+    code, out, err = release_source(gated, 'refresh', '--gate-source', source, '--gate-source', source,
+                                    previous='v0.2.0')
+    assert (code, out) == (2, '') and err.endswith('error: --gate-source is given more than once\n')
+    assert git(gated, 'status', '--porcelain') == ''
+
+
+def test_a_moved_gate_pin_with_a_path_outside_its_folder_exits_2(gated, upstream):
+    move(gated, upstream, 'v0.0.2')
+    write(gated, GATE_PIN, (gated / GATE_PIN).read_text() + f'{"b" * 40} x/../../store.py\n')
+    commit(gated, 'path')
+    assert with_source(gated, checkout(upstream)) == (2, '', f"{GATE_PIN}: invalid path 'x/../../store.py'\n")
+    assert git(gated, 'status', '--porcelain') == ''
+
+
+@pytest.mark.parametrize('pin', [CORE_PIN, HOST_PIN], ids=['core', 'host'])
+def test_another_pin_inside_the_gate_folder_is_refused(gated, upstream, pin):
+    path = GATE_DIR + 'shared.py'
+    write(gated, pin, (gated / pin).read_text() + f'{"b" * 40} {path}\n')
+    release_again(gated)
+    moved(gated, upstream)
+    refused(gated, checkout(upstream), f'gate-overlap {pin} {path}', previous='v0.3.0')
+
+
+def test_a_newly_pinned_file_that_was_there_unpinned_is_refused(gated, upstream):
+    write(gated, NEW, 'new\n')
+    release_again(gated, NEW)
+    moved(gated, upstream)
+    refused(gated, checkout(upstream), f'gate-not-new {NEW}', previous='v0.3.0')
+
+
+@pytest.mark.parametrize('line, path', [
+    (f'add {NEW} jobs', NEW), (f'shell {NEW}', NEW), (f'remove {GONE}', GONE)], ids=['add', 'shell', 'remove'])
+def test_a_declaration_names_no_file_of_a_moved_gate_pin(gated, upstream, line, path):
+    move(gated, upstream, 'v0.0.2')
+    # A part without a member list, so that nothing but the line is wrong.
+    parts(gated, **{GATE_DIR[:-1]: 'jobs'})
+    declare(gated, line, previous='v0.2.0')
+    commit(gated, 'declared')
+    assert findings(with_source(gated, checkout(upstream))) == [f'pinned {path}']
+    assert git(gated, 'status', '--porcelain') == ''
+
+
+@pytest.mark.parametrize('tag, init', [
+    ('v0.0.3', '__version__ = "0.0.4"\n'), ('v0.0.3', '__version__ = "0.0.3"\n__version__ = "0.0.3"\n'),
+    ('v0.0.3', '__version__ = "0.0.3"\n__version__ = "0.0.4"\n'), ('v0.0.3', '"""Gate."""\n'),
+    ('v0.0.3', "__version__ = '0.0.3'\n"), ('v0.0.3', '__version__ = "0.0.3" \n'),
+    ('v0.0.3-rc1', '__version__ = "0.0.3-rc1"\n'), ('v0.0.3-rc1', '__version__ = "0.0.3"\n'),
+], ids=['other', 'twice', 'two', 'none', 'quotes', 'space', 'pre-release', 'pre-release-tag'])
+def test_a_gate_version_that_is_not_the_tag_is_refused(gated, upstream, tag, init):
+    gate_release(upstream, tag, init=init)
+    moved(gated, upstream, tag)
+    refused(gated, checkout(upstream), f'gate-version {VERSION} does not give {tag} once')
+
+
+@pytest.mark.parametrize('pin, path', [(CORE_PIN, CORE), (HOST_PIN, HOST)], ids=['core', 'host'])
+@pytest.mark.parametrize('kind', ['pin', 'pin-and-file', 'file'])
+def test_a_verified_gate_pin_frees_nothing_of_another_pin(gated, upstream, pin, path, kind):
+    move(gated, upstream, 'v0.0.2')
+    expected = []
+    if kind != 'file':
+        swap(gated, pin, f' {path}\n', f' {path}.moved\n')
+        expected.append(f'control {pin}')
+    if kind != 'pin':
+        write(gated, path, 'changed\n')
+        expected.append(f'pinned {path}')
+    commit(gated, 'both')
+    assert findings(with_source(gated, checkout(upstream))) == expected
+    assert git(gated, 'status', '--porcelain') == ''
+
+
+def test_the_documented_gate_clone_reads_no_settings():
+    text = (ROOT / 'VENDORING.md').read_text()
+    line, = re.findall(r'^ *(.*\bgit clone\b.*)$', text, re.M)
+    *options, target = shlex.split(line)
+    assert options == ['GIT_CONFIG_GLOBAL=/dev/null', 'GIT_CONFIG_NOSYSTEM=1', 'git', 'clone', '--template=', GATE_URL]
+    assert target == '$GATE_SOURCE'
+
+
+def workflow_steps():
+    """Return each named step of the workflow: its text, without the indent of the step."""
+    first, *steps = re.split(r'^      - name: (.*)\n', (ROOT / WORKFLOW).read_text(), flags=re.M)
+    return {name: textwrap.dedent(text) for name, text in zip(steps[::2], steps[1::2])}
+
+
+CHECK_STEP, CLONE_STEP = 'Check the recorded source', 'Clone the review-gate repository'
+
+
+def check_step(repo, runner_temp):
+    script = textwrap.dedent(workflow_steps()[CHECK_STEP].partition('run: |\n')[2])
+    return subprocess.run(['bash', '-e', '-c', script], cwd=repo, env=env() | {'RUNNER_TEMP': str(runner_temp)},
+                          capture_output=True, text=True)
+
+
+def test_the_tag_workflow_clones_the_whole_gate_repository_first():
+    steps = workflow_steps()
+    assert list(steps)[-2:] == [CLONE_STEP, CHECK_STEP]
+    settings, _, command = steps[CLONE_STEP].partition('run: ')
+    assert settings == "env:\n  GIT_CONFIG_GLOBAL: /dev/null\n  GIT_CONFIG_NOSYSTEM: '1'\n"
+    assert shlex.split(command) == ['git', 'clone', '--quiet', '--template=', GATE_URL, '$RUNNER_TEMP/review-gate']
+
+
+def test_the_tag_workflow_passes_its_gate_clone_to_the_check(gated, upstream):
+    moved(gated, upstream)
+    source = checkout(upstream, 'review-gate')
+    verified(with_source(gated, source))
+    commit(gated, 'records')
+    git(gated, 'tag', 'v0.3.0')
+    done = check_step(clone(gated), source.parent)
     verified((done.returncode, done.stdout, done.stderr))

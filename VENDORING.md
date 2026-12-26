@@ -122,7 +122,9 @@ Both commands refuse, naming each path:
 - a line of the declaration that is not carried out;
 - a change to `core-vendor.pin`, `review-gate-vendor.pin` or
   `job-host-vendor.pin`, or to a file that one of them names at TAG: those files
-  change in their own repository first, and no declaration frees them;
+  change in their own repository first, and no declaration frees them. Only
+  [a review-gate pin that matches its repository](#moving-the-review-gate-pin)
+  passes;
 - a member, executables or ownership list that differs from the rebuilt one
   (`refresh` lets a list lack changes that are declared, because it writes them);
 - a changed package file that is neither on a member list at TAG nor
@@ -140,6 +142,56 @@ a release check its diff for the others because neither command refuses new byte
 them. Adding or removing one takes a declaration, like any other package file.
 Every release change gets two independent reviews, by two different AI model
 families, neither of which wrote the change.
+
+### Moving the review-gate pin
+
+`review-gate-vendor.pin` and the files under `skills/_lib/review_gate/` move
+together, to a release tag of the review-gate repository. NEW below is that tag.
+The other two pins cannot move yet.
+
+1. Clone the review-gate repository into a new empty folder. First make sure that
+   `env` shows no variable whose name starts with `GIT_`, so that nothing but this
+   command decides where the clone comes from:
+
+   ```sh
+   GATE_SOURCE=$(mktemp -d)
+   GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git clone --template= https://github.com/smithadifd/review-gate.git "$GATE_SOURCE"
+   ```
+
+2. Replace the whole folder with that tag's, and rewrite the pin's `tag` line, its
+   `sha` line and its list of files:
+
+   ```sh
+   git rm -rq skills/_lib/review_gate
+   git -C "$GATE_SOURCE" archive --prefix=skills/_lib/ NEW review_gate | tar -xf -
+   git -C "$GATE_SOURCE" rev-parse 'NEW^{commit}'
+   git -C "$GATE_SOURCE" ls-tree -r --format='%(objectname) %(path)' NEW:review_gate
+   ```
+
+   The third command prints the commit for the `sha` line and the fourth the list.
+   Give none of these files a line in `package-changes.txt`: the pin declares them.
+   Commit the pin and the files.
+3. Go on with the steps of [Changing a package file](#changing-a-package-file),
+   with `--gate-source "$GATE_SOURCE"` added to `refresh`. A new file enters
+   `lanes.manifest` and the ownership list, and no member list.
+4. For the `check` before the tag, make another new clone with the first step's
+   commands, into another new empty folder, and pass that one:
+
+   ```sh
+   python3 -B scripts/release-source.py check --previous TAG --gate-source "$GATE_SOURCE" COMMIT
+   ```
+
+   Never pass a working checkout. The script fetches nothing and cannot tell
+   where a checkout's objects came from, so only a new clone of that address ties
+   the release to the published repository. The `Release source` workflow makes
+   its own clone.
+
+Both commands compare the pin, the committed files and the clone in every path,
+blob and mode. They refuse a tag that is not the pinned commit, a commit that is
+not on the clone's `origin/main` or does not descend from the one pinned before,
+and a `__version__` that differs from the tag, so also a pre-release tag. Without
+`--gate-source` a changed pin is refused. While the pin is unchanged,
+`--gate-source` is not read.
 
 ### Declaring a change of files
 

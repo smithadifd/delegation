@@ -67,7 +67,7 @@ Brief wording follows the neutral instruction convention:
 - **Neutral phrasing:** Keep the text factual and descriptive.
 - **Point to authority:** Point at the mandate or seat card for complex instructions or operational rules instead of restating them inline.
 - **Human approval:** A human's go travels in the mandate's contingencies or via direct message (`SendMessage`), never as an imperative sentence in the brief that an automated classifier could read as a command.
-- **Refused writes:** A brief write refused by a guard, classifier or permission rule is final: do not write it again in other words, in parts or with another tool, unless the refusal's own text names that form. Report it and go on with the rest.
+- **Refused writes:** A brief write refused by a guard, classifier or permission rule is final: do not write it again in other words, in parts or with another tool, session or subagent, unless the refusal's own text names that form. Report it and go on with the rest. A permission prompt a person can still answer is not a refusal; their no is.
 
 ## Pre-launch verification
 

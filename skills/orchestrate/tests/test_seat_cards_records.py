@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 CHECKIN_ABS = "/Users/andrew/claude-toolkit/scripts/checkin.sh"
+TOOLKIT_ABS = CHECKIN_ABS.removesuffix("/scripts/checkin.sh")
 CHART_QUEUE = ROOT / "skills" / "chart-wave" / "references" / "14-step-4-write-queue.md"
 CHART_CEREMONY = (
     ROOT / "skills" / "chart-wave" / "references" / "00-ceremony-and-merge-class.md"
@@ -30,6 +31,7 @@ DIRECTOR_CARD = Path(
     )
 )
 DIRECTOR_SEAT = ROOT / "skills" / "orchestrate" / "references" / "director-seat.md"
+BRIEF_CONVENTION = ROOT / "skills" / "orchestrate" / "references" / "brief-convention.md"
 
 
 BOUNDED_EXPERIMENT_CARD = (
@@ -112,6 +114,207 @@ ROLL_SPLIT_CAP = 33_649 + 550 + 118 + 59
 def _flat(text: str) -> str:
     return " ".join(text.split())
 
+
+# A paragraph is a run of lines up to a blank line, a heading or the next list
+# item, with whitespace folded.
+LIST_ITEM_RE = re.compile(r"(?:[-*+]|\d+[a-z]?[.)])\s")
+HEADING_RE = re.compile(r"#{1,6}\s")
+
+
+def _paragraphs(text: str) -> list[str]:
+    found: list[str] = []
+    is_open = False
+    for line in text.splitlines():
+        line = _flat(line)
+        if not line or HEADING_RE.match(line):
+            is_open = False
+        elif is_open and not LIST_ITEM_RE.match(line):
+            found[-1] += " " + line
+        else:
+            found.append(line)
+            is_open = True
+    return found
+
+
+def assert_paragraph(path: Path, paragraph: str, why: str) -> None:
+    """The file holds this exact paragraph, so any sentence added to it,
+    removed from it or changed in it fails."""
+    count = _paragraphs(path.read_text(encoding="utf-8")).count(paragraph)
+    assert count == 1, f"{path.name}: {why} (exact paragraph found {count} times)"
+
+
+# The paragraphs that hold the refusal, live checkout and refused probe rules.
+ROLL_OPENING = (
+    "`/orchestrate` driver. Throughput seat: Opus 5.5 `claude-opus-5-5`; Opus 5.5 is "
+    "natively 1M and never takes a `[1m]` suffix. Launch and watch with the same quoted "
+    "id. Open ritual: pull no live checkout; it moves only on the operator's or "
+    "director's word, after green main, old commit recorded, then checked. Print the seat "
+    "line first: model id + variant, worktree + branch, cmux ref, `hook loaded` evidence "
+    "from `managed_hook_prereq.py`'s `prereq_state` line. Writes briefs, launches "
+    "builders (`launch-seat.sh` is interactive-only by design — an unattended caller "
+    "never routes through it), runs review lanes, opens draft PRs, ledgers everything. "
+    "Never builds in-context. Cleanup: after `merge-pr.sh` succeeds, run the "
+    "`roll-land.sh` plan's non-force `git worktree remove` lines for the row's roots in "
+    "`<scratch>/lane-roots.tsv` (the only source; never a glob), one per call with the "
+    "literal path, skipping and naming any root that is dirty or has an open PR."
+)
+CHART_OPENING = (
+    "`chart-wave` judgment seat. A 1M-context id, never STANDARD: either an id ending in "
+    "the exact `[1m]` suffix (Fable 5.2 `claude-fable-5-2[1m]`) or one of the launcher's "
+    "natively-1M ids (`claude_context_window` / `claude_model_has_1m_window` in "
+    "`scripts/launch-seat.sh`, e.g. `claude-opus-5-5`, which never takes `[1m]`) if Fable "
+    "is unavailable — the 2026-09-28 one-seat election: a watched CHART runs end to end, "
+    "including its own close, in one seat. Open ritual: pull no live checkout. The "
+    "checkout that runs the seats moves only on the operator's or director's word, after "
+    "main is green on that commit, with the old commit recorded first and a check after. "
+    "Print the seat line first: model id + variant, worktree + branch, cmux ref, `hook "
+    "loaded` evidence from `managed_hook_prereq.py`'s `prereq_state` line (the hook is "
+    "per-tool-call, not a standing process). Propose rows; ROLL certifies. Live `gh` "
+    "census first; re-verify probes older than 48h. The survey reads open ledger tickets "
+    f"(`python3 {TOOLKIT_ABS}/scripts/ledger --json query --type ticket "
+    "--status open --all`) beside the roadmap files that still hold older markdown "
+    "tickets (replaces a roadmap-only survey)."
+)
+DIRECTOR_OPENING = (
+    "Interactive supervisory seat over CHART / ROLL / SWEEP / MERGE drivers. Does not "
+    "build, does not review, does not substitute for a driver's own delegations. Pinned "
+    "high-tier model (Opus 5 / Sol / Grok 4.6). Open ritual: pull no live checkout. The "
+    "checkout that runs the seats moves only on the operator's word, or under a grant "
+    "that the seat's packet names, after main is green on that commit, with the old "
+    "commit recorded first and a check after. Print the seat line first: model id + "
+    "variant, worktree + branch, cmux ref, `hook loaded` evidence from "
+    "`managed_hook_prereq.py`'s `prereq_state` line (the hook is per-tool-call, not a "
+    "standing process). Count live OMP builders with `pgrep -f 'omp -p' | wc -l` (never "
+    "print process args, which leak prompts). Never `pkill -f 'omp -p'` / `killall` — "
+    "sibling lanes share the command shape; kill only a pid you created."
+)
+MERGE_SWEEP_OPENING = (
+    "MERGE: attended sitting that merges already-READY PRs in binding order. SWEEP: "
+    "parking-lot reconciliation; it ships nothing. Open ritual: pull no live checkout. "
+    "The checkout that runs the seats moves only on the operator's or director's word, "
+    "after main is green on that commit, with the old commit recorded first and a check "
+    "after. Print the seat line first (model id + variant, worktree + branch, cmux ref, "
+    "`hook loaded` evidence from `managed_hook_prereq.py`'s `prereq_state` line). No "
+    "builders."
+)
+DIRECTOR_SEAT_OPENING = (
+    "- At seat open, pull no live checkout. The checkout that runs the seats moves only "
+    "on the operator's word, or under a grant that the seat's packet names, after main is "
+    "green on that commit, with the old commit recorded first and a check after."
+)
+REFUSED_BRIEF_WRITE = (
+    "- **Refused writes:** A brief write refused by a guard, classifier or permission "
+    "rule is final: do not write it again in other words, in parts or with another tool, "
+    "session or subagent, unless the refusal's own text names that form. Report it and go "
+    "on with the rest. A permission prompt a person can still answer is not a refusal; "
+    "their no is."
+)
+ROLL_REFUSED_PROBE = (
+    "A builder's mutation table stands in for a refused reviewer probe only when all "
+    "hold: a seat that did not build the change ran it red then green at the exact head, "
+    "before the refusal; the reviewer ran the covering tests; both families approve with "
+    "no open bug; CI is green; the director reads the table and agrees; PR body and merge "
+    "notice name the gap. Never for guard, closure, merge-path or review-tool code, or "
+    "live reach."
+)
+ROLL_EXECUTED_REVIEW = (
+    "**Executed-review floor.** The first round of every code row requires at least one "
+    "review that ran the suite covering the touched files and verified at least one "
+    "targeted mutation. Reviewer mutations MUST use a scratch copy. A Claude empirical "
+    "reviewer or a Codex lane with exec and workspace-write on a scratch copy can provide "
+    "that review; a read-only Codex review cannot. If the cross-family reviewer cannot "
+    "execute the suite, keep the Claude empirical review in the first round. Outside the "
+    "exception above do not merge a code row without a review that ran the suite and "
+    "verified a targeted mutation, including after review convergence or a correctness "
+    "waiver."
+)
+ROLL_REFUSAL = (
+    "**A guard, classifier or permission refusal is final**, reads too: no rerun as a "
+    "script, reworded, split or by another tool, session or subagent unless its text "
+    "names that form; report it and go on. A prompt a person can still answer is not a "
+    "refusal; their no is. Guards deny COMPOUND lines: one command per call. Probe "
+    "backups: session scratchpad, not `/tmp`."
+)
+ROLL_POST_MERGE = (
+    "After a merge exits 0 under `--match-head-commit`, run the confirming `gh pr view` "
+    "as a bare call. If the confirm is denied, still launch CLOSE; the successful merge "
+    "is authoritative and the denied read does not block close."
+)
+DIRECTOR_OWED_LOG = (
+    "2. Read each supervised seat's `<watch scratch>/owed.log` (the `watcher_scratch=` "
+    "its launch printed): an unattended seat's guard asks land there as denials, one line "
+    "each (time, reason, command). Keep a per-seat line count in "
+    "`<scratch>/owed-seen.tsv` (seat label, lines read); for each line past it, tell that "
+    "seat (`SendMessage`) that the denied step is final: it is not rerun as a script, "
+    "reworded, split or done with another tool, session or subagent unless the refusal's "
+    "own text names that form, and the seat reports it and goes on with the rest. A "
+    "permission prompt a person can still answer is not a refusal; their no is. Then "
+    "update the count. Name each nudge in this tick's log line. Then read each watched "
+    "seat's `<watch scratch>/pane-episodes.log`, attended or not: the launcher's watcher "
+    "writes it, and `owed.log` never holds its lines. Each line's second field is "
+    "`pane_blocked`, `pane_unknown` or `pane_clear`, and its third field is the "
+    "workspace, the reason name, a prompt key and a detail. A line whose workspace field "
+    "is `lineage` or `watcher` names the watcher's lineage scan (a successor pane may be "
+    "unscanned) or the watcher itself (it cannot read its own pane status), and is read "
+    "like a pane. The last such line per workspace is that pane's state: after "
+    "`pane_blocked` (a dialog waits on a human) or `pane_unknown` (the pane cannot be "
+    "read) the tick counts the seat as blocked, not idle, names it with the reason in "
+    "this tick's log line, and does not relaunch it. In unattended mode a `pane_blocked` "
+    "line whose reason is `permission_dialog` is answered in the same tick, never left "
+    "open. A `permission_auto_deny` line is never answered by key: its countdown can "
+    "expire between `read-screen` and `send-key`, and a key sent after that lands in the "
+    "seat's input, not the dialog, so the tick lets the countdown deny it, names it in "
+    "this tick's log line, and handles its `pane_clear` line as below. A keystroke goes "
+    "only to the surface the seat's launch recorded, addressed by UUID, never by a short "
+    "ref: cmux reuses short refs, so a stale record could otherwise answer another seat's "
+    "dialog. On any missing or mismatched identity at any step below, send nothing and "
+    "log it."
+)
+DIRECTOR_DECLINE = (
+    "- **Revalidate, then send.** Immediately before the keystroke, rerun the resolve "
+    "step's listings and check they give the same workspace UUID and surface UUID; if "
+    "anything changed, send nothing and log it. Accept a narrow in-scope command with "
+    "`cmux send-key --force --surface <surface UUID> 1`, never option 2 (\"don't ask "
+    "again\" saves a standing allow rule). Decline anything destructive, out of scope or "
+    "guard-bypassing with `cmux send-key --force --surface <surface UUID> escape`, then "
+    "tell the seat that the call is refused: it is not rerun as a script, reworded, split "
+    "or done with another tool, session or subagent unless the refusal's own text names "
+    "that form. A permission prompt a person can still answer is not a refusal; their no "
+    "is. A borderline call is declined, never held. Read the pane back and log the "
+    "command and the answer. `--force` is required, since cmux refuses to send into an "
+    "open dialog without it."
+)
+DIRECTOR_PANE_CLEAR = (
+    "Other reasons (`trust_dialog`, `ask_user_question`) are not answered by key: name "
+    "them in the log line and follow Stop rules. A `pane_clear` line means the dialog was "
+    "answered or went away. When it follows a `permission_auto_deny` line, or a dialog "
+    "this tick declined, the denial is final: tell the seat that the step is not done in "
+    "any form, unless the denial's own text names that form, to report it and to go on "
+    "with other work. Otherwise, if the seat has not moved since, nudge it to go on. "
+    "Never ask a seat to rerun a step for these lines. A line whose final tab-separated "
+    "field is `torn_line` is a write that was cut short, wherever the cut fell: skip it, "
+    "whatever its other fields say."
+)
+DIRECTOR_COMMANDS = (
+    "Any command that relies on a permission allow rule (`gh` writes, `cmux`, a `node "
+    "…codex-companion.mjs` dispatch, a merge) is issued bare: no `cd &&`, no "
+    "`env`/variable prefix, no pipe, one command per Bash call. An allow rule is matched "
+    "against every part of a compound line, so a chained prefix sends the whole line to a "
+    "permission prompt (observed 2026-09-20: a merge chained after `cd` was denied, the "
+    "same merge alone passed). One denial is the signal to hand the exact allow line up, "
+    "not to probe. Follow every declined seat prompt with a message to that seat: the "
+    "step is refused, so it is not rerun as a script, reworded, split or done with "
+    "another tool, session or subagent unless the refusal's own text names that form; the "
+    "seat reports it and goes on with the rest. A permission prompt a person can still "
+    "answer is not a refusal; their no is. From a foreign cwd the merge form is "
+    "`~/claude-toolkit/scripts/merge-pr.sh <PR URL> <full sha> --items ID[,ID]` (use the "
+    "absolute toolkit checkout path; use the live full 40-hex lowercase head SHA and the "
+    "PR's ledger item ids). Optional `--remediation=JOB[,JOB...]` requires a standing "
+    "grant; a dispatch uses `--cwd`, never `cd`. Read-only pipelines that need no allow "
+    "rule, such as the census `pgrep … | wc -l`, are unaffected."
+)
+
+
 def test_roll_card_and_second_harness_form_carry_probe_as_script_rule():
     for path in (ROLL_CARD, SECOND_HARNESS_FORM):
         text = path.read_text(encoding="utf-8")
@@ -146,37 +349,25 @@ def test_every_seat_card_requires_one_opening_pool_snapshot():
         )
 
 @pytest.mark.parametrize(
-    "path",
-    [ROLL_CARD, CHART_CARD, DIRECTOR_CARD, MERGE_SWEEP_CARD, DIRECTOR_SEAT],
-    ids=["roll", "chart", "director", "merge-sweep", "director-seat"],
+    ("path", "paragraph"),
+    [
+        pytest.param(ROLL_CARD, ROLL_OPENING, id="roll"),
+        pytest.param(CHART_CARD, CHART_OPENING, id="chart"),
+        pytest.param(DIRECTOR_CARD, DIRECTOR_OPENING, id="director"),
+        pytest.param(MERGE_SWEEP_CARD, MERGE_SWEEP_OPENING, id="merge-sweep"),
+        pytest.param(DIRECTOR_SEAT, DIRECTOR_SEAT_OPENING, id="director-seat"),
+    ],
 )
-def test_seat_open_leaves_live_checkout_alone(path):
-    text = _flat(path.read_text(encoding="utf-8"))
-    if path == ROLL_CARD:
-        rule = (
-            "Open ritual: pull no live checkout; it moves only on the operator's or "
-            "director's word, after green main, old commit recorded, then checked."
-        )
-    else:
-        opening = "At seat open," if path == DIRECTOR_SEAT else "Open ritual:"
-        rule = (
-            f"{opening} pull no live checkout. The checkout that runs the seats moves "
-            "only on the operator's or director's word, after main is green on that "
-            "commit, with the old commit recorded first and a check after."
-        )
-    if path != DIRECTOR_SEAT:
-        rule += " Print the seat line first"
-    assert rule in text, f"{path.name} must keep checkout updates out of seat open"
+def test_seat_open_leaves_live_checkout_alone(path, paragraph):
+    assert_paragraph(path, paragraph, "the opening must pull no live checkout")
 
 
 def test_refused_brief_write_is_final():
-    convention = ROOT / "skills" / "orchestrate" / "references" / "brief-convention.md"
-    assert (
-        "**Refused writes:** A brief write refused by a guard, classifier or permission "
-        "rule is final: do not write it again in other words, in parts or with another "
-        "tool, unless the refusal's own text names that form. Report it and go on with the rest."
-        in _flat(convention.read_text(encoding="utf-8"))
-    ), "a refused brief write must not be retried in another form"
+    assert_paragraph(
+        BRIEF_CONVENTION,
+        REFUSED_BRIEF_WRITE,
+        "a refused brief write must not be retried in another form",
+    )
 
 
 def test_gemini_concurrency_limit_recorded():
@@ -332,24 +523,19 @@ def test_roll_card_requires_executed_review_for_each_code_row():
     )
     assert "If the cross-family reviewer cannot execute the suite" in flat
     assert "keep the Claude empirical review in the first round" in flat
-    assert "Reviewer mutations MUST use a scratch copy." in flat, "reviewer mutations need scratch"
-    assert (
-        "Outside the exception above do not merge a code row without a review that "
-        "ran the suite and verified a targeted mutation, including after review "
-        "convergence or a correctness waiver." in flat
-    ), "only the refused-probe exception can qualify the executed-review floor"
+    assert_paragraph(
+        ROLL_CARD,
+        ROLL_EXECUTED_REVIEW,
+        "only the refused-probe exception can qualify the executed-review floor",
+    )
 
 
 def test_roll_card_limits_substitution_for_a_refused_probe():
-    flat = _flat(card_section(_roll(), "Verification rails"))
-    assert (
-        "A builder's mutation table stands in for a refused reviewer probe only when "
-        "all hold: a seat that did not build the change ran it red then green at the "
-        "exact head, before the refusal; the reviewer ran the covering tests; both "
-        "families approve with no open bug; CI is green; the director reads the table "
-        "and agrees; PR body and merge notice name the gap. Never for guard, closure, "
-        "merge-path or review-tool code, or live reach." in flat
-    ), "the refused-probe exception must retain all prerequisites and exclusions"
+    assert_paragraph(
+        ROLL_CARD,
+        ROLL_REFUSED_PROBE,
+        "the refused-probe exception must retain all prerequisites and exclusions",
+    )
 
 
 def assert_correctness_finding_rule(card_text: str) -> None:
@@ -482,23 +668,18 @@ def test_roll_card_runs_the_item_bound_line_roll_land_printed():
 
 
 def test_roll_card_refusals_are_final_even_for_reads():
-    assert (
-        "**A guard, classifier or permission refusal is final**, reads too: no rerun "
-        "as a script, reworded, split or by another tool unless its text names that "
-        "form; report it and go on. A prompt a person can answer is not one."
-        in _flat(_roll())
-    ), "ROLL must distinguish final refusals from answerable prompts"
+    assert_paragraph(
+        ROLL_CARD,
+        ROLL_REFUSAL,
+        "ROLL must distinguish final refusals from answerable prompts",
+    )
 
 
 def test_roll_card_records_bare_post_merge_steps():
-    flat = _flat(_roll())
-    assert (
-        "After a merge exits 0 under `--match-head-commit`, run the confirming "
-        "`gh pr view` as a bare call." in flat
-    ), "ROLL must confirm the merge without pulling the checkout"
-    assert (
-        "If the confirm is denied, still launch CLOSE; the successful merge is "
-        "authoritative and the denied read does not block close" in flat
+    assert_paragraph(
+        ROLL_CARD,
+        ROLL_POST_MERGE,
+        "ROLL must confirm the merge without pulling the checkout",
     )
 
 
@@ -998,12 +1179,11 @@ def test_director_card_tick_reads_each_seats_owed_log():
     assert "`<scratch>/owed-seen.tsv` (seat label, lines read)" in tick, (
         "director tick must name how new owed.log lines are tracked"
     )
-    assert (
-        "for each line past it, tell that seat (`SendMessage`) that the denied step "
-        "is final: it is not rerun as a script, reworded, split or done with another "
-        "tool unless the refusal's own text names that form, and the seat reports "
-        "it and goes on with the rest. Then update the count." in tick
-    ), "the director must report owed denials as final, not order a retry"
+    assert_paragraph(
+        DIRECTOR_CARD,
+        DIRECTOR_OWED_LOG,
+        "the director must report owed denials as final, not order a retry",
+    )
     assert "Name each nudge in this tick's log line." in tick, (
         "director tick must note each nudge in the tick-log line"
     )
@@ -1098,8 +1278,8 @@ DIRECTOR_PANE_CLAUSES = [
     pytest.param(
         "Decline anything destructive, out of scope or guard-bypassing with "
         "`cmux send-key --force --surface <surface UUID> escape`, then tell the seat that the "
-        "call is refused: it is not rerun as a script, reworded, split or done with another tool "
-        "unless the refusal's own text names that form.",
+        "call is refused: it is not rerun as a script, reworded, split or done with another tool, "
+        "session or subagent unless the refusal's own text names that form.",
         id="decline-by-uuid-then-report-refusal",
     ),
     pytest.param(
@@ -1120,8 +1300,7 @@ DIRECTOR_PANE_CLAUSES = [
         id="other-reasons-not-answered-by-key",
     ),
     pytest.param(
-        "A `pane_clear` line means the dialog was answered or went away, and if the seat has not moved "
-        "since, nudge it to go on.",
+        "Otherwise, if the seat has not moved since, nudge it to go on.",
         id="pane-clear-nudges-unmoved-seat",
     ),
 ]
@@ -1131,6 +1310,22 @@ DIRECTOR_PANE_CLAUSES = [
 def test_director_card_tick_pane_clause(clause):
     tick = _flat(_director_section("Tick protocol"))
     assert clause in tick, f"director tick must carry the whole clause: {clause}"
+
+
+def test_director_card_declined_dialog_is_final():
+    assert_paragraph(
+        DIRECTOR_CARD,
+        DIRECTOR_DECLINE,
+        "the director must tell the seat that a declined call is final",
+    )
+
+
+def test_director_card_pane_clear_after_a_denial_is_final():
+    assert_paragraph(
+        DIRECTOR_CARD,
+        DIRECTOR_PANE_CLEAR,
+        "a cleared dialog must not turn a denial into a nudge to go on",
+    )
 
 
 def test_director_card_tick_never_addresses_a_dialog_by_short_ref():
@@ -1154,8 +1349,8 @@ def test_director_card_tick_reads_lineage_and_watcher_records():
     assert "is read like a pane" in tick, (
         "director tick must read a lineage or watcher line like a pane's"
     )
-    assert "never ask a seat to rerun a step for them" in tick, (
-        "director tick must not treat pane records as denials"
+    assert "Never ask a seat to rerun a step for these lines." in tick, (
+        "director tick must never order a rerun for a pane record"
     )
     assert "A line whose final tab-separated field is `torn_line` is a write that was cut short" in tick, (
         "director tick must skip any line whose final field is torn_line"
@@ -1576,11 +1771,11 @@ def test_director_card_enforces_reply_number_matching():
 
 
 def test_director_card_reports_declined_seat_prompt_as_final():
-    assert (
-        "Follow every declined seat prompt with a message to that seat: the step "
-        "is refused, so report it and go on with the rest."
-        in _flat(_director_section("Commands"))
-    ), "the director must tell the seat to report the refusal and continue"
+    assert_paragraph(
+        DIRECTOR_CARD,
+        DIRECTOR_COMMANDS,
+        "the director must tell the seat to report the refusal and continue",
+    )
 
 
 def test_roll_card_requires_deduplicated_launch_count_in_checkins_and_packets():

@@ -144,7 +144,7 @@ JIT: when you observe the wave complete (its last row lands, or a handoff you ad
 ## Commands
 `gh` writes, `cmux`, `node …codex-companion.mjs` dispatches and merges run bare: one per Bash call; no `cd &&`, `env`/variable prefix or pipe. A compound rule mismatch prompts the whole line. On denial, hand up the exact allow line; never probe. Foreign-cwd merge: `<toolkit>/scripts/merge-pr.sh <PR URL> <full sha> --items ID[,ID]`; `<toolkit>` = absolute toolkit checkout path; SHA: live full lowercase 40-hex head; ids: PR's ledger items. Optional `--remediation=JOB[,JOB...]` needs a standing grant; dispatch: `--cwd`, never `cd`. Read-only pipelines needing no allow rule are unaffected.
 
-**A guard, classifier or permission refusal is final**, reads too: no rerun as a script, reworded, split or by another tool unless its text names that form; report it and go on. A prompt a person can answer is not one. The guard denies a COMPOUND line wholesale: one command per call. Probe backups go in the session scratchpad, never `/tmp`.
+**A guard, classifier or permission refusal is final**, reads too: no rerun as a script, reworded, split or by another tool, session or subagent unless its text names that form; report it and go on. A prompt a person can still answer is not a refusal; their no is. Guards deny COMPOUND lines: one command per call. Probe backups: session scratchpad, not `/tmp`.
 
 After a merge exits 0 under `--match-head-commit`, run the confirming `gh pr view` as a bare call. If the confirm is denied, still launch CLOSE; the successful merge is authoritative and the denied read does not block close.
 

@@ -1910,6 +1910,14 @@ def test_lane_hook_check_refusal_starts_nothing(lane_rig):
     assert lane_rig.lock_is_free()
 
 
+@pytest.mark.parametrize("mode, passed", [((), []), (("--attended",), []), (("--unattended",), ["--unattended"])])
+def test_lane_hook_check_is_unattended_only_when_the_dispatch_is(lane_rig, mode, passed):
+    lane_rig.extra = mode
+    lane_rig.assert_launched(lane_rig.run())
+    assert [json.loads(line) for line in lane_rig.log("check")] == [
+        ["--harness", "claude", "--project-dir", str(lane_rig.wt), *passed]]
+
+
 # --- a dispatch that did not finish ---
 
 

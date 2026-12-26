@@ -189,8 +189,10 @@ Then, exit 2 and rolled back:
                                          the rendered brief could not be linked
                                          to its place
 Once the brief is final, in this order: claude-lane.sh --dry-run, the managed hook
-check (managed_hook_prereq.py --harness claude, with no attended override), the
-head record of round 2 or more, the check of both locks, the launch. Exit 2:
+check (managed_hook_prereq.py --harness claude, with no attended override, and
+with --unattended when the dispatch has it, which also needs that check's
+unattended evidence), the head record of round 2 or more, the check of both
+locks, the launch. Exit 2:
   roll_dispatch_claude_lane_refused: ID  the dry run refused (its reason is above)
   roll_dispatch_claude_lane_prereq_refused: ID
                                          the hook check refused
@@ -1652,7 +1654,11 @@ if [ -n "$lane_model" ]; then
     echo "roll_dispatch_claude_lane_refused: $row" >&2
     exit 2
   }
-  python3 -I "$LANE_PREREQ" --harness claude --project-dir "$wt_abs" >&2 || {
+  # Only an unattended dispatch asks for the unattended evidence: a public
+  # install has none of those files, so any other mode must not need them.
+  prereq_args=(--harness claude --project-dir "$wt_abs")
+  [ "$mode" != "--unattended" ] || prereq_args+=(--unattended)
+  python3 -I "$LANE_PREREQ" "${prereq_args[@]}" >&2 || {
     echo "roll_dispatch_claude_lane_prereq_refused: $row" >&2
     exit 2
   }

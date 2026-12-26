@@ -16,6 +16,7 @@ every test, and every database named here is under tmp_path.
 from __future__ import annotations
 
 import base64
+import errno
 import hashlib
 import importlib.util
 import json
@@ -2073,6 +2074,150 @@ def test_recorded_slot_prints_one_line_of_its_grammar(tmp_path):
         assert (done.returncode, done.stdout) == (2, ""), (name, value, done.stdout)
 
 
+def launch_with_competitor(case, fault):
+    """Hold the fixture agent at its input until a competing writer has acted."""
+    from concurrent.futures import ThreadPoolExecutor
+    import time
+
+    raw = case.fixture.root / "result.events.jsonl"
+    case.completed.rename(case.completed.with_name("original-input"))
+    os.mkfifo(case.completed)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        launch = pool.submit(case.run_case, 0)
+        while not launch.done():
+            try:
+                fd = os.open(case.completed, os.O_WRONLY | os.O_NONBLOCK)
+            except OSError as exc:
+                if exc.errno != errno.ENXIO:
+                    raise
+                time.sleep(0.01)
+                continue
+            with os.fdopen(fd, "w") as stream:
+                if fault == "identity":
+                    raw.rename(raw.with_name("original-stream"))
+                    raw.write_bytes(b"competitor")
+                else:
+                    (raw.parent / "result.output.md").write_bytes(b"competitor")
+                stream.write(case.payload)
+            break
+        return launch.result()
+
+
+def direct_launch(text, fault=None):
+    # Keep the unittest fixture local: pytest must not collect its other cases.
+    import test_lane_launch_work_kind
+
+    class Launch(test_lane_launch_work_kind.CapacityRetryTests):
+        def runTest(self):
+            event = {"type": "agent_end", "isTerminal": True, "messages": [{
+                "role": "assistant", "stopReason": "stop", "provider": "openai-codex",
+                "model": "gpt-5.6-sol", "content": [{"type": "text", "text": text}],
+            }]}
+            self.payload = json.dumps(event) + "\n"
+            if fault:
+                result = launch_with_competitor(self, fault)
+            else:
+                self.completed.write_text(self.payload)
+                result = self.run_case(0)
+            self.result, self.count, self.delays = result
+            paths = dict(line.split("=", 1) for line in self.result.stdout.splitlines()
+                         if line.startswith("LANE_") and "=" in line)
+            self.raw = Path(paths["LANE_RAW_OUTPUT_PATH"])
+            self.result_path = paths["LANE_RESULT_PATH"]
+            self.published = Path(self.result_path).exists()
+            original = self.raw.with_name("original-stream") if fault == "identity" else self.raw
+            self.captured = original.read_bytes()
+            if fault:
+                other = self.raw if fault == "identity" else Path(paths["LANE_OUTPUT_PATH"])
+                self.competitor = other.read_bytes()
+            self.done = Path(paths["LANE_DONE_PATH"]).read_text().splitlines()
+            ledger = self.fixture.scratch / "spawns.tsv"
+            self.spawns = ledger.read_text().splitlines() if ledger.exists() else []
+
+    launch = Launch("runTest")
+    outcome = launch.run()
+    assert outcome.wasSuccessful(), outcome.errors + outcome.failures
+    return launch
+
+
+def test_unencodable_result_records_unverifiable_spawn():
+    launch = direct_launch("answer" + chr(0xD800))
+    assert launch.count == 1 and not launch.delays
+    assert launch.captured == launch.payload.encode()
+    assert launch.result.returncode == 85, launch.result.stderr
+    assert "lane_capture_failed" not in launch.result.stderr
+    assert "lane_return_unverifiable" in launch.result.stderr.splitlines()
+    assert launch.done == ["85", "lane_return_unverifiable"]
+    assert not launch.published
+    row, = launch.spawns
+    fields = row.split("\t")
+    assert "openai-codex/gpt-5.6-sol" in fields and launch.result_path in fields
+    assert "exit=lane_return_unverifiable" in fields and "retry=0" in fields
+
+
+@pytest.mark.parametrize("fault", ["identity", "publication"])
+def test_direct_capture_fault_preserves_evidence(fault):
+    launch = direct_launch("answer", fault)
+    assert launch.result.returncode == 2
+    assert launch.count == 1 and not launch.delays
+    assert launch.captured == launch.payload.encode() and launch.competitor == b"competitor"
+    assert launch.done[0] == "2" and not launch.spawns and not launch.published
+    diagnostics = launch.result.stderr.splitlines()
+    expected = f"lane_capture_failed: inspect {launch.raw}"
+    if fault == "identity":
+        expected += f" and {launch.raw.with_name('result.events.attempt-1.jsonl')}"
+        assert f"lane_capture_failed: {launch.raw}: unsafe or changed capture: {launch.raw.name}" in diagnostics
+    else:
+        assert any(line.startswith("lane_capture_failed: ") and
+                   line.endswith(": unsafe or changed capture: result.output.md") for line in diagnostics)
+    assert expected in diagnostics, "capture diagnostic must name every evidence path"
+
+
+def check_embedded_scan(tmp_path, index, event):
+    # Run the quoted Python command alone. A downstream verify or publish
+    # refusal must not mask a scanner that accepted another writer's bytes.
+    launcher = (ROOT / "scripts/lane-launch.sh").read_text()
+    fragments = launcher.split("""' "$raw_out" "$capture_id"; then""")
+    body = fragments[index].rsplit("python3 -I -c '", 1)[1]
+    raw = tmp_path / "result.events.jsonl"
+    payload = json.dumps(event) + "\n"
+    raw.write_text(payload)
+    info = raw.stat()
+    command = ["python3", "-B", "-I", "-c", body, str(raw), f"{info.st_dev}:{info.st_ino}"]
+    assert subprocess.run(command).returncode == 0
+    os.link(raw, tmp_path / "alias")
+    linked = subprocess.run(command).returncode
+    replacement = tmp_path / "replacement"
+    replacement.write_text(payload)
+    replacement.replace(raw)
+    replaced = subprocess.run(command).returncode
+    assert (linked, replaced) == (2, 2), "scanner must reject extra links and substituted inodes"
+
+
+def test_capacity_scan_checks_capture(tmp_path):
+    check_embedded_scan(tmp_path, 0, {"type": "error", "message": "model is at capacity"})
+
+
+def test_background_scan_checks_capture(tmp_path):
+    check_embedded_scan(tmp_path, 1, {"message": {
+        "role": "toolResult", "toolName": "bash", "details": {"async": True},
+        "content": [{"text": "Backgrounded as job 1"}],
+    }})
+
+
+def test_capture_rename_collision_keeps_errno_and_files(tmp_path):
+    capture = SimpleNamespace(**runpy.run_path(str(ROOT / "scripts/lane_process.py")))
+    src, dst = tmp_path / "raw", tmp_path / "archive"
+    src.write_bytes(b"first")
+    dst.write_bytes(b"second")
+    before = [(p.stat().st_ino, p.read_bytes()) for p in (src, dst)]
+    with capture.capture_parent(src) as folder:
+        with pytest.raises(OSError) as error:
+            capture.move_once(folder, src.name, folder, dst.name, capture.identity(src.stat()))
+    assert error.value.errno == errno.EEXIST
+    assert [(p.stat().st_ino, p.read_bytes()) for p in (src, dst)] == before
+
+
 @pytest.fixture
 def sol_runner(tmp_path, monkeypatch):
     """Real runner and capture, with a local executable in place of the lane."""
@@ -2149,6 +2294,19 @@ def sol_attempts(f, prompt):
     f.logs, f.rebuilds = [], []
     return f.r.run_sol_attempts(command, f.repo, f.scratch / "handback/pr-12-sol-r1", prompt,
                                 f.run, f.termination, f.logs, f.reader, lambda: f.rebuilds.append(True))
+
+
+def test_sol_refuses_derived_done_symlink_before_launch(sol_runner):
+    f = sol_runner
+    target = f.scratch / "target"
+    target.write_bytes(b"prior status")
+    done = f.scratch / "pr-12-sol-review-r1.done"
+    done.symlink_to(target)
+    with pytest.raises(f.r.ReviewRunError):
+        sol_attempts(f, "ok")
+    assert done.is_symlink() and target.read_bytes() == b"prior status"
+    assert not (f.scratch / "pr-12-sol-r1.brief.md").exists()
+    assert not list(f.scratch.glob("*.launcher.log"))
 
 
 def test_sol_malformed_retry_and_rephrase_keep_distinct_evidence(sol_runner):

@@ -560,6 +560,10 @@ def publish_result(helper, token, argv):
                     rc = 0
                 except reader["Refusal"] as exc:
                     rc = reader["_report_refusal"](exc, dest / sidecar)
+                except UnicodeEncodeError:
+                    # The captured JSON can escape text that has no UTF-8
+                    # representation. Fail the result, then recheck the capture.
+                    rc = 1
             else:
                 rc = subprocess.call([sys.executable, "-I", "-B", helper, *argv])
             verify_capture(parent, stem, token)

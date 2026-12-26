@@ -4075,6 +4075,7 @@ def _kit_check(tmp_path: Path, reader_body: str | None, *, loader: bool = True) 
     if reader_body is None:
         shutil.copy(ROOT / "scripts" / "review_receipts.py", kit / "scripts" / "review_receipts.py")
         shutil.copy(ROOT / "guard-paths.json", kit / "guard-paths.json")
+        shutil.copytree(ROOT / "guard-paths.d", kit / "guard-paths.d")
     else:
         (kit / "scripts" / "review_receipts.py").write_text(reader_body, encoding="utf-8")
     return check

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "patterns": [
+    "integrations/notion/config.json",
+    "scripts/unattended/**",
+    "scripts/adapters/telemetry/**",
+    "integrations/policy-tuner/registry_apply.py",
+    "integrations/notion/notion_tasks.py",
+    "integrations/question-herald/**",
+    "integrations/second-family/**"
+  ]
+}

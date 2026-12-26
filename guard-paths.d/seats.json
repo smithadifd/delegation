@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "patterns": [
+    "skills/launch-seat/config.json",
+    "skills/orchestrate/references/seat-cards/roll.md",
+    "skills/orchestrate/references/seat-cards/roll-wrap.md",
+    "skills/orchestrate/references/seat-cards/roll-retire.md",
+    "skills/orchestrate/references/seat-cards/roll-close.md",
+    "skills/orchestrate/references/seat-cards/merge-sweep.md",
+    "skills/orchestrate/references/seat-cards/director.md"
+  ]
+}

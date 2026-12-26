@@ -1,2 +1,6 @@
 previous v0.3.0
 add agents/close-escalation-reviewer.md loop
+add guard-paths.d/.keep loop
+add guard-paths.d/adapters.json adapters
+add guard-paths.d/jobs.json jobs
+add guard-paths.d/seats.json seats

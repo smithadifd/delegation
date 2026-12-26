@@ -123,9 +123,11 @@ Both commands refuse, naming each path:
 
 The `adapters` and `jobs` files in the package, as the `parts` map in
 `layers.json` names them, are still edited in claude-toolkit, except the ones a
-pin names, which change in their own repository. Both reviews of a release check
-its diff for the others because neither command refuses new bytes in them. Adding
-or removing one takes a declaration, like any other package file.
+pin names, which change in their own repository. The guard pattern files and their
+examples are the exception: `guard-paths.json`, `guard-path-examples.json` and the
+two folders beside them change here first, whatever part owns them. Both reviews of
+a release check its diff for the others because neither command refuses new bytes in
+them. Adding or removing one takes a declaration, like any other package file.
 Every release change gets two independent reviews, by two different AI model
 families, neither of which wrote the change.
 

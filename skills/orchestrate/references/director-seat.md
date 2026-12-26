@@ -21,7 +21,7 @@ A director seat is an interactive supervisory harness seat that oversees, unbloc
    - **Durable fallback:** if the cmux workspace a launcher created disappears from `cmux workspace list` while the seat's process stays alive, `read-screen`/`send` are gone for that seat entirely — there is no channel back to the workspace. Reach the seat instead over peer `SendMessage`, addressed by the name `ListAgents` reports for it (e.g. `chart-dc-89`): run `ListAgents` to find the seat's current name, then relay the same ask/reply pointer content through `SendMessage`. Recorded incident, root cause OPEN: `skills/launch-seat/references/08-known-failures.md`.
 
 3. **DUTIES:**
-   - At seat open, pull the primary clone (`git -C ~/claude-toolkit pull --ff-only`) to avoid stale reference drift.
+   - At seat open, pull no live checkout. The checkout that runs the seats moves only on the operator's or director's word, after main is green on that commit, with the old commit recorded first and a check after.
    - Answer driver questions strictly within Andrew's recorded consent and standing wave policies.
    - Direct fresh-workspace relaunches for continuation seats (never `omp -r`, which reloads stale context). Note that `launch-seat.sh` is interactive-only by design — an unattended caller never routes through it.
    - Count live OMP builders via `pgrep -f 'omp -p' | wc -l` (never print process args, which leak prompts). Never `pkill -f 'omp -p'` / `killall` — sibling lanes share the command shape; kill only a pid you created.

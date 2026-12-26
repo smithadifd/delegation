@@ -29,6 +29,9 @@ DIRECTOR_CARD = Path(
         str(ROOT / "skills" / "orchestrate" / "references" / "seat-cards" / "director.md"),
     )
 )
+DIRECTOR_SEAT = ROOT / "skills" / "orchestrate" / "references" / "director-seat.md"
+
+
 BOUNDED_EXPERIMENT_CARD = (
     ROOT
     / "skills"
@@ -142,18 +145,38 @@ def test_every_seat_card_requires_one_opening_pool_snapshot():
             f"{card.name} must keep the tight-runway heads-up non-blocking"
         )
 
-def test_primary_foundry_pull_and_guard_pass_recorded():
-    # The ROLL card keeps the rule; its why-note is a record, not card text.
-    roll = _flat(_roll())
-    assert "(`git -C ~/code/foundry pull --ff-only` FIRST, then `git -C ~/claude-toolkit pull --ff-only`) at seat open" in roll
-    flat = _flat(MERGE_SWEEP_CARD.read_text(encoding="utf-8"))
-    assert "git -C ~/code/foundry pull --ff-only" in flat
-    assert "FIRST" in flat
-    assert "finding (g)" in flat
-    assert "render.py" in flat
-    assert "harness_paths.py" in flat
-    assert "deploy guard's stale-primary refusal on CZ15 was a PASS of the guard" in flat
-    assert "finding (j)" in flat
+@pytest.mark.parametrize(
+    "path",
+    [ROLL_CARD, CHART_CARD, DIRECTOR_CARD, MERGE_SWEEP_CARD, DIRECTOR_SEAT],
+    ids=["roll", "chart", "director", "merge-sweep", "director-seat"],
+)
+def test_seat_open_leaves_live_checkout_alone(path):
+    text = _flat(path.read_text(encoding="utf-8"))
+    if path == ROLL_CARD:
+        rule = (
+            "Open ritual: pull no live checkout; it moves only on the operator's or "
+            "director's word, after green main, old commit recorded, then checked."
+        )
+    else:
+        opening = "At seat open," if path == DIRECTOR_SEAT else "Open ritual:"
+        rule = (
+            f"{opening} pull no live checkout. The checkout that runs the seats moves "
+            "only on the operator's or director's word, after main is green on that "
+            "commit, with the old commit recorded first and a check after."
+        )
+    if path != DIRECTOR_SEAT:
+        rule += " Print the seat line first"
+    assert rule in text, f"{path.name} must keep checkout updates out of seat open"
+
+
+def test_refused_brief_write_is_final():
+    convention = ROOT / "skills" / "orchestrate" / "references" / "brief-convention.md"
+    assert (
+        "**Refused writes:** A brief write refused by a guard, classifier or permission "
+        "rule is final: do not write it again in other words, in parts or with another "
+        "tool, unless the refusal's own text names that form. Report it and go on with the rest."
+        in _flat(convention.read_text(encoding="utf-8"))
+    ), "a refused brief write must not be retried in another form"
 
 
 def test_gemini_concurrency_limit_recorded():
@@ -302,8 +325,6 @@ def test_roll_card_requires_executed_review_for_each_code_row():
     assert "The first round of every code row requires at least one review" in flat
     assert "review that ran the suite covering the touched files" in flat
     assert "verified at least one targeted mutation" in flat
-    assert "only if the reviewer ran the suite covering the touched files" in flat
-    assert "the reviewer checks the builder's mutation table under the exception above" in flat
     assert (
         "A Claude empirical reviewer or a Codex lane with exec and "
         "workspace-write on a scratch copy can provide that review; a read-only "
@@ -311,8 +332,24 @@ def test_roll_card_requires_executed_review_for_each_code_row():
     )
     assert "If the cross-family reviewer cannot execute the suite" in flat
     assert "keep the Claude empirical review in the first round" in flat
-    assert "The reviewer runs the mutation on a scratch copy" in flat
-    assert "Do not merge a code row without a review that ran the suite and verified a targeted mutation" in flat
+    assert "Reviewer mutations MUST use a scratch copy." in flat, "reviewer mutations need scratch"
+    assert (
+        "Outside the exception above do not merge a code row without a review that "
+        "ran the suite and verified a targeted mutation, including after review "
+        "convergence or a correctness waiver." in flat
+    ), "only the refused-probe exception can qualify the executed-review floor"
+
+
+def test_roll_card_limits_substitution_for_a_refused_probe():
+    flat = _flat(card_section(_roll(), "Verification rails"))
+    assert (
+        "A builder's mutation table stands in for a refused reviewer probe only when "
+        "all hold: a seat that did not build the change ran it red then green at the "
+        "exact head, before the refusal; the reviewer ran the covering tests; both "
+        "families approve with no open bug; CI is green; the director reads the table "
+        "and agrees; PR body and merge notice name the gap. Never for guard, closure, "
+        "merge-path or review-tool code, or live reach." in flat
+    ), "the refused-probe exception must retain all prerequisites and exclusions"
 
 
 def assert_correctness_finding_rule(card_text: str) -> None:
@@ -444,12 +481,21 @@ def test_roll_card_runs_the_item_bound_line_roll_land_printed():
     assert "after a branch update replace only its SHA" in flat
 
 
+def test_roll_card_refusals_are_final_even_for_reads():
+    assert (
+        "**A guard, classifier or permission refusal is final**, reads too: no rerun "
+        "as a script, reworded, split or by another tool unless its text names that "
+        "form; report it and go on. A prompt a person can answer is not one."
+        in _flat(_roll())
+    ), "ROLL must distinguish final refusals from answerable prompts"
+
+
 def test_roll_card_records_bare_post_merge_steps():
     flat = _flat(_roll())
     assert (
-        "run the confirming `gh pr view` and `git pull` as separate bare calls"
-        in flat
-    )
+        "After a merge exits 0 under `--match-head-commit`, run the confirming "
+        "`gh pr view` as a bare call." in flat
+    ), "ROLL must confirm the merge without pulling the checkout"
     assert (
         "If the confirm is denied, still launch CLOSE; the successful merge is "
         "authoritative and the denied read does not block close" in flat
@@ -812,7 +858,6 @@ KICKOFF_REFERENCE = (
     / "references"
     / "23-step-05-next-session-kickoff.md"
 )
-DIRECTOR_SEAT = ROOT / "skills" / "orchestrate" / "references" / "director-seat.md"
 
 
 def test_kickoff_model_line_names_bare_id_for_natively_1m_models():
@@ -953,9 +998,12 @@ def test_director_card_tick_reads_each_seats_owed_log():
     assert "`<scratch>/owed-seen.tsv` (seat label, lines read)" in tick, (
         "director tick must name how new owed.log lines are tracked"
     )
-    assert "nudge that seat (`SendMessage`) to rerun the denied step as a script file" in tick, (
-        "director tick must nudge the seat to rerun the denied step as a script file"
-    )
+    assert (
+        "for each line past it, tell that seat (`SendMessage`) that the denied step "
+        "is final: it is not rerun as a script, reworded, split or done with another "
+        "tool unless the refusal's own text names that form, and the seat reports "
+        "it and goes on with the rest. Then update the count." in tick
+    ), "the director must report owed denials as final, not order a retry"
     assert "Name each nudge in this tick's log line." in tick, (
         "director tick must note each nudge in the tick-log line"
     )
@@ -1049,9 +1097,10 @@ DIRECTOR_PANE_CLAUSES = [
     ),
     pytest.param(
         "Decline anything destructive, out of scope or guard-bypassing with "
-        "`cmux send-key --force --surface <surface UUID> escape`, then nudge the seat to re-shape the "
-        "call.",
-        id="decline-by-uuid-then-nudge",
+        "`cmux send-key --force --surface <surface UUID> escape`, then tell the seat that the "
+        "call is refused: it is not rerun as a script, reworded, split or done with another tool "
+        "unless the refusal's own text names that form.",
+        id="decline-by-uuid-then-report-refusal",
     ),
     pytest.param(
         "A borderline call is declined, never held.",
@@ -1072,7 +1121,7 @@ DIRECTOR_PANE_CLAUSES = [
     ),
     pytest.param(
         "A `pane_clear` line means the dialog was answered or went away, and if the seat has not moved "
-        "since, nudge it as after a declined prompt.",
+        "since, nudge it to go on.",
         id="pane-clear-nudges-unmoved-seat",
     ),
 ]
@@ -1526,12 +1575,12 @@ def test_director_card_enforces_reply_number_matching():
     ), "director card must forbid advancing or desynchronizing reply indices"
 
 
-def test_director_card_follow_declined_seat_prompt_with_nudge():
-    flat = _flat(DIRECTOR_CARD.read_text(encoding="utf-8"))
+def test_director_card_reports_declined_seat_prompt_as_final():
     assert (
-        "Follow every declined seat prompt with a nudge message to that seat."
-        in flat
-    ), "director card must require following every declined seat prompt with a nudge message"
+        "Follow every declined seat prompt with a message to that seat: the step "
+        "is refused, so report it and go on with the rest."
+        in _flat(_director_section("Commands"))
+    ), "the director must tell the seat to report the refusal and continue"
 
 
 def test_roll_card_requires_deduplicated_launch_count_in_checkins_and_packets():

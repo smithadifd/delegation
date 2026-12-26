@@ -47,6 +47,9 @@ LINT = _load("design_tier_test_pre_seat_lint", ROOT / "skills" / "orchestrate" /
 # scripts/review writes.
 INDEX_RECEIPT = runpy.run_path(str(SCRIPTS / "review"))["index_receipt"]
 
+# The lane-folders list, by the name the receipt reader gives it.
+LANE_FOLDERS = f"scripts/{RECEIPTS.LANE_FOLDERS_FILE}"
+
 # The files the gate loads, copied into each rig's tree at the same paths.
 TREE_FILES = (
     "skills/orchestrate/design_tier.py",
@@ -57,7 +60,7 @@ TREE_FILES = (
     "scripts/hardening_debt.py",
     "scripts/row_base.py",
     "scripts/receipt-sandbox-roots.txt",
-    "scripts/receipt-lane-folders.txt",
+    LANE_FOLDERS,
 )
 
 BLOCK = (
@@ -190,7 +193,12 @@ def test_decisions_reader_row_declared_below_its_floor_refuses_as_merge_path() -
 
 
 def test_lane_folder_authority_requires_merge_path_design() -> None:
-    path = "scripts/receipt-lane-folders.txt"
+    """The path comes from the adapter registry; the reader and the tree must agree with it."""
+    registry = _load("design_tier_test_adapter_registry", SCRIPTS / "adapter_registry.py")
+    declaration = _load("design_tier_test_ticket_source", SCRIPTS / "ticket_source.py").DECLARATION
+    path = registry.load_registry(declaration).required("receipt-lane-folders")
+    assert path == LANE_FOLDERS, f"the registry names {path}, the receipt reader {LANE_FOLDERS}"
+    assert (ROOT / path).is_file(), f"the tree has no file {path}"
     got = refusal(row_text("DESIGN-TIER: 1", group=f"Collision group: {path}\n"))
     assert got == (
         "design_tier_below_floor: R1 (declared 1, floor 2: "
@@ -344,6 +352,8 @@ class Rig:
                 continue
             (self.tree / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source / name, self.tree / name)
+        assert (self.tree / LANE_FOLDERS).is_file() or not os.path.lexists(source / LANE_FOLDERS), (
+            f"the rig tree lacks {LANE_FOLDERS}, which the source tree has")
         self.lane_tmp = receipt_rig.mkdir_private(self.tmp / receipt_rig.LANE_TMP)
         receipt_rig.write_temp_roots(self.tree / "scripts", [self.lane_tmp])
         self.scratch = self.tmp / "scr"

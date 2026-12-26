@@ -565,7 +565,11 @@ for rh_kind in review blind; do
   launch --scratch "$rh_scratch" --kind "$rh_kind" --id RH --round 2 \
     "$ROOT" "$MODEL" "$THINKING" "$BRIEF" "$rh_scratch/result.json" \
     >"$TMP/rh-$rh_kind.out" 2>"$TMP/rh-$rh_kind.err" || rc=$?
-  assert_rc 0 "$rc" "round head $rh_kind: launch succeeds"
+  if [ "$rh_kind" = blind ]; then
+    assert_rc 2 "$rc" "round head blind: incompatible engine refuses"
+  else
+    assert_rc 0 "$rc" "round head review: launch succeeds"
+  fi
   if [ -e "$rh_scratch/dispatch/RH-r2.head" ]; then fail "round head $rh_kind: never publishes"; else pass "round head $rh_kind: never publishes"; fi
 done
 rh_scratch="$TMP/round-head-dry"
@@ -1627,14 +1631,12 @@ assert_not_has "$a7_probe" "wt_probe_exit" "build launch keeps the HOME-only pro
 assert_not_has "$a7_probe" "common_probe_exit" "build launch keeps the HOME-only probe (no git common dir touch)"
 assert_has "$a7_probe" " -C $ROOT_ABS " "$SANDBOX_CWD_LABEL (build probe)"
 
-# A8
+# A8: even with a working sandbox the incompatible pair stops before the probe.
 probe_run confined blind A8
-assert_rc 0 "$PR_RC" "blind launch probes three touches and runs with --no-tools (exit 0)"
-a8_probe=$(probe_line)
-assert_has "$a8_probe" "touch \"$ROOT_ABS/.lane-probe-\$\$\"" "blind launch probes three touches and runs with --no-tools (worktree)"
-assert_has "$a8_probe" "touch \"$COMMON_DIR_ABS/.lane-probe-\$\$\"" "blind launch probes three touches and runs with --no-tools (git common dir)"
-assert_has "$(sed -n '/^codex /p' "$SHIM_LOG" | sed -n 2p)" "--no-tools" "blind launch probes three touches and runs with --no-tools (omp argv)"
-assert_has "$a8_probe" " -C $(cd "$PR_SCRATCH" && pwd -P)/handback/A8-r1 " "$SANDBOX_CWD_LABEL (blind probe)"
+assert_rc 2 "$PR_RC" "blind launch refuses before the sandbox probe"
+assert_eq "" "$(probe_line)" "blind launch never probes"
+assert_absent "$PR_SCRATCH/handback" "blind launch makes no hand-back directory"
+assert_absent "$PR_SCRATCH/A8-blind-r1.done" "blind refusal publishes no done file"
 
 # T5: a review launch makes the hand-back dir just before the probe, which runs
 # from it. A refused or failed probe removes the dir this launch made, and
@@ -1847,37 +1849,29 @@ assert fields[7] == "parent=unknown", fields
 ' || rev_ledger_rc=$?
 assert_rc 0 "$rev_ledger_rc" "review stub run appends review-empirical label"
 
-# --- --kind blind classifies as reviewer-blind (and uses --no-tools) ---
+# A blind launch must not reach the catalog, sandbox or agent. A previous
+# result for the same lane is not evidence that this engine accepts the pair.
+blind_refusal='lane_launch_blind_engine_rejects_no_tools_with_hook: omp cannot combine --no-tools with --hook'
 BLIND_SCRATCH="$TMP/scratch-blind"
 mkdir -p "$BLIND_SCRATCH"
+BLIND_OUT="$BLIND_SCRATCH/blind.json"
+printf 'previous result\n' > "$BLIND_OUT"
 : > "$SHIM_LOG"
-BLIND_JOB=JOB3
-BLIND_ROUND=1
-BLIND_OUT="$BLIND_SCRATCH/blind.out"
+: > "$METER_LOG"
 rc=0
-blind_out=$(launch --scratch "$BLIND_SCRATCH" --kind blind --id "$BLIND_JOB" --round "$BLIND_ROUND" \
-  "$ROOT" "$MODEL" "$THINKING" "$BRIEF" "$BLIND_OUT" 2>"$TMP/blind.err") || rc=$?
-assert_rc 0 "$rc" "blind stub run exits 0"
-assert_has "$(cat "$SHIM_LOG")" "--no-tools" \
-  "blind stub run uses --no-tools (not the full tools list)"
-assert_has "$(cat "$SHIM_LOG")" "--hook $HOOK" \
-  "blind stub run applies the destructive-command guard (even for no-tools)"
-blind_ledger_rc=0
-SPAWNS="$BLIND_SCRATCH/spawns.tsv" EXPECT_LABEL="reviewer-blind:${BLIND_JOB} r${BLIND_ROUND}" EXPECT_MODEL="$MODEL" \
-  EXPECT_KIND="kind=blind(omp -p --thinking ${THINKING})" EXPECT_OUT="$BLIND_OUT" python3 -c '
-import os
-lines = [ln for ln in open(os.environ["SPAWNS"], encoding="utf-8").read().splitlines() if ln.strip()]
-assert len(lines) == 1, lines
-fields = lines[0].split("\t")
-assert len(fields) == 8, fields
-assert fields[1] == os.environ["EXPECT_LABEL"], fields
-assert fields[3] == os.environ["EXPECT_KIND"], fields
-assert fields[4] == os.environ["EXPECT_OUT"], fields
-assert fields[5] == "exit=0", fields
-assert fields[6] == "retry=0", fields
-assert fields[7] == "parent=unknown", fields
-' || blind_ledger_rc=$?
-assert_rc 0 "$blind_ledger_rc" "blind stub run appends reviewer-blind label"
+LANE_LAUNCH_MODELS_JSON= launch --scratch "$BLIND_SCRATCH" --kind blind --id JOB3 --round 1 \
+  "$ROOT" "$MODEL" "$THINKING" "$BRIEF" "$BLIND_OUT" >"$TMP/blind.out" 2>"$TMP/blind.err" || rc=$?
+assert_rc 2 "$rc" "blind launch refuses the incompatible flag pair"
+assert_eq "$blind_refusal" "$(cat "$TMP/blind.err")" "blind refusal names the engine and both flags"
+assert_eq "" "$(cat "$TMP/blind.out")" "blind refusal prints no dispatch"
+assert_eq 0 "$(wc -l < "$SHIM_LOG" | tr -d ' ')" "blind refusal runs no catalog, sandbox or agent"
+assert_eq "" "$(cat "$METER_LOG")" "blind refusal never reads the meter"
+assert_eq "previous result" "$(cat "$BLIND_OUT")" "blind refusal preserves the previous result"
+assert_absent "$BLIND_SCRATCH/spawns.tsv" "blind refusal appends no spawn row"
+assert_absent "$BLIND_SCRATCH/lane-launches.tsv" "blind refusal records no launch"
+assert_absent "$BLIND_SCRATCH/lane-picks.jsonl" "blind refusal records no pick"
+assert_absent "$BLIND_SCRATCH/blind.events.jsonl" "blind refusal creates no raw output"
+assert_absent "$BLIND_SCRATCH/lane-roots.tsv" "blind refusal registers no roots"
 
 # --- structured lane-result contract refusals ---
 
@@ -2398,13 +2392,13 @@ dry_wait=$(LANE_WAIT_DEADLINE=90 launch --dry-run --scratch "$SCRATCH" --kind re
 assert_has "$dry_wait" "--deadline 90" "dry-run also prints the wait command, with the caller's deadline"
 assert_has "$dry_wait" "DRYWAIT:review:r2" "dry-run wait command names its kind"
 
-# Blind lanes publish a kind-qualified done file and wait-lane accepts it.
+# A blind preview still names the kind-qualified done file used by wait-lane.
 BLIND_WAIT_SCRATCH="$TMP/scratch-blind-wait"
 mkdir -p "$BLIND_WAIT_SCRATCH"
 rc=0
-blind_wait_out=$(launch --scratch "$BLIND_WAIT_SCRATCH" --kind blind --id BLINDWAIT --round 1 \
+blind_wait_out=$(launch --dry-run --scratch "$BLIND_WAIT_SCRATCH" --kind blind --id BLINDWAIT --round 1 \
   "$ROOT" "$MODEL" "$THINKING" "$BRIEF" "$BLIND_WAIT_SCRATCH/result.json" 2>"$TMP/blind-wait.err") || rc=$?
-assert_rc 0 "$rc" "blind lane stub run exits 0"
+assert_rc 0 "$rc" "blind preview exits 0"
 assert_has "$blind_wait_out" "LANE_DONE_PATH=$BLIND_WAIT_SCRATCH/BLINDWAIT-blind-r1.done" \
   "blind lane prints a done path that names its kind"
 blind_wait_line=$(printf '%s\n' "$blind_wait_out" | sed -n 's/^LANE_WAIT_COMMAND=//p')
@@ -2415,6 +2409,7 @@ assert_has "$blind_wait_line" "--deadline 3600" "blind dispatch wait command car
 assert_has "$blind_wait_line" "BLINDWAIT:blind:r1" "blind dispatch wait command names the kind and round"
 assert_has "$blind_wait_line" "--result BLINDWAIT:blind:r1=$BLIND_WAIT_SCRATCH/result.json" \
   "blind dispatch wait command maps the result path"
+printf '0\n' > "$BLIND_WAIT_SCRATCH/BLINDWAIT-blind-r1.done"
 blind_cmd_rc=0
 blind_cmd_out=$(eval "$blind_wait_line" 2>&1) || blind_cmd_rc=$?
 assert_rc 0 "$blind_cmd_rc" "wait-lane returns on the printed blind wait command"
@@ -2776,6 +2771,14 @@ eng_parity() {
     expected=$(eng_expected "$kind" "$wt_abs" "$scratch_abs" "$out_json" "$HOME" "$home_arg")
     actual=$(grep '^DRY-RUN codex ' "$TMP/eng-$label-$kind.out" || true)
     assert_eq "$expected" "$actual" "engine parity ($label, $kind): argv equals the plain-pieces oracle token for token"
+    if [ "$kind" = blind ]; then
+      assert_eq "$blind_refusal" "$(cat "$TMP/eng-$label-$kind.err")" "blind preview warns that launch will refuse"
+      assert_has "$actual" "--no-tools --hook " "blind preview retains both required flags"
+      assert_has "$(grep '^DRY-RUN ledger ' "$TMP/eng-$label-$kind.out")" "reviewer-blind:$JOB r$ROUND" \
+        "blind preview keeps the reviewer-blind ledger label"
+    else
+      assert_eq "" "$(cat "$TMP/eng-$label-$kind.err")" "$kind preview has no blind refusal"
+    fi
     assert_has "$(grep '^DRY-RUN ledger ' "$TMP/eng-$label-$kind.out")" "kind=$kind(omp -p --thinking $THINKING)" \
       "engine parity ($label, $kind): the spawn-row label is today's"
     if [ "$kind" = build ]; then
@@ -2990,6 +2993,13 @@ FARM_FS='w = response["wrapper"]; k = [j for j, t in enumerate(w) if t.startswit
 farm_case sane 0 "A launch" 'pass' review dry
 assert_rc 0 "$FC_RC" "farm: an unedited answer plans the review lane"
 
+# An unfamiliar executable in the answer is not proof of support.
+farm_case unknown-blind 0 "A launch" 'response["agent"][0] = "other-engine"' blind live
+assert_rc 2 "$FC_RC" "unclassified blind engine fails closed"
+assert_eq "lane_launch_blind_engine_rejects_no_tools_with_hook: other-engine has no verified support for --no-tools with --hook" \
+  "$(cat "$FC_ERR")" "unclassified blind refusal names the answered engine"
+assert_eq 0 "$(wc -l < "$SHIM_LOG" | tr -d ' ')" "unclassified blind engine starts no process"
+
 # Row 6 and 15: a later answer that differs from the first in anything but the
 # --cwd value refuses before the lane starts.
 for farm_edit_name in wrapper agent config hook; do
@@ -3076,7 +3086,7 @@ assert_absent "$TMP/both-missing-sc" "no hook file and no codex: nothing written
 
 # Row 16: a successful launch starts exactly one agent process (one probe, no
 # agent in the probe); a refusal starts none.
-for eng_kind in build review blind; do
+for eng_kind in build review; do
   eng_sc="$TMP/proc-$eng_kind"
   mkdir -p "$eng_sc"
   : > "$SHIM_LOG"

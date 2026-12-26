@@ -166,6 +166,10 @@ before lane entry: lane_launch_round_head_invalid, malformed, conflict,
 unwritable, unconfined, snapshot_incomplete or snapshot_invalid (same prefix).
 No review/blind, dry-run or round-1 launch writes a head record.
 
+Use LANE_RESULT_PATH, not the requested name: when evidence already exists,
+the launch selects the first free .rerun-N sibling. --exact-result refuses
+instead. Only a superseded capacity attempt moves to .events.attempt-1.jsonl.
+
 For a live launch, the result path's parent directory is created before
 done-file handling is armed. Shell-command auto-backgrounding and the tools'
 async parameter are both disabled for the lane with a per-run config overlay;
@@ -213,6 +217,7 @@ shell_line() {
 
 scratch="${ROLL_SCRATCH:-}"
 dry_run=0
+exact_result=0
 kind=""
 id=""
 round=""
@@ -234,6 +239,10 @@ while [ $# -gt 0 ]; do
       ;;
     --dry-run)
       dry_run=1
+      shift
+      ;;
+    --exact-result)
+      exact_result=1
       shift
       ;;
     --scratch)
@@ -501,12 +510,6 @@ if [ -n "$work_kind" ] && [ "$model_reason" = caller-pinned ]; then
     exit 2
   fi
 fi
-case "$out" in
-  *.json) result_stem="${out%.json}" ;;
-  *) result_stem="$out" ;;
-esac
-raw_out="${result_stem}.events.jsonl"
-substantive_out="${result_stem}.output.md"
 done_path="$(dirname "$out")/${id}-${kind}-r${round}.done"
 wait_deadline="${LANE_WAIT_DEADLINE:-3600}"
 if ! python3 -I -c '
@@ -522,7 +525,10 @@ write_done_file() {
   local rc=$?
   local done_tmp
   trap - EXIT
-  rm -f "$lane_config" 2>/dev/null || :
+  if [ -n "${config_identity:-}" ]; then
+    python3 -I -B "$capture_helper" cleanup-config "$lane_config" "$reservation" \
+      "$result_stem" "$config_identity" || rc=2
+  fi
   done_tmp=$(mktemp "${done_path}.tmp.XXXXXX" 2>/dev/null) || exit "$rc"
   # A refused structured result adds its named token on a second line so a
   # waiter sees the reason, not only a bare exit code.
@@ -621,7 +627,6 @@ sys.stdout.write(roots[0])
 }
 # Name the config for the runtime root, as the queued launcher does.
 runtime_name="${omp_root##*/}"
-lane_config="${result_stem}.${runtime_name#.}-config.yml"
 # Inline profile (codex-cli >= 0.153): :workspace plus git-common-dir, the OMP home root,
 # and the per-lane hand-back root. :workspace makes the cwd's own git dir
 # read-only and that wins over the common-dir write, so a build lane in a
@@ -738,6 +743,18 @@ else
   fi
   brief_arg="$(cat "$brief")"
 fi
+capture_helper="$SCRIPT_DIR/lane_process.py"
+config_suffix=".${runtime_name#.}-config.yml"
+if [ "$dry_run" -ne 1 ]; then
+  # Plan the config name before asking the engine, but write nothing until
+  # every preflight passes. A collision after selection never changes argv.
+  out=$(python3 -I -B "$capture_helper" select "$out" "$config_suffix" \
+    "$exact_result" "$done_path") || exit 2
+fi
+result_stem="${out%.json}"
+raw_out="${result_stem}.events.jsonl"
+substantive_out="${result_stem}.output.md"
+lane_config="${result_stem}${config_suffix}"
 # The engine's launch operation builds the wrapper, the agent argv, the lane's
 # config text and the spawn-row label; this script keeps none of them. The
 # first call runs here: before the dry-run exit and before the first write, so
@@ -1061,7 +1078,7 @@ if [ "$dry_run" -eq 1 ]; then
   printf 'DRY-RUN ledger %s\n' "$(ledger_line "$(date -u +%FT%TZ)" 0 0)"
   exit 0
 fi
-mkdir -p "$(dirname "$done_path")"
+reservation=$(python3 -I -B "$capture_helper" reserve "$out" "$config_suffix" 1 "$done_path") || exit 2
 rm -f "$done_path"
 trap write_done_file EXIT
 trap 'exit 129' HUP
@@ -1184,7 +1201,8 @@ if [ "$probe_exit" = 0 ] || [ "${#probe_writable[@]}" -gt 0 ]; then
 fi
 
 # Every refusal after the hand-back dir is made removes the levels this launch made.
-if ! printf '%s' "$lane_config_text" > "$lane_config"; then
+if ! config_identity=$(printf '%s' "$lane_config_text" | python3 -I -B "$capture_helper" \
+  config "$lane_config" "$reservation" "$result_stem"); then
   echo "lane_launch_background_config_unwritable" >&2
   remove_made_handback
   exit 2
@@ -1202,10 +1220,6 @@ fi
 
 if ! mkdir -p "$handback_dir"; then
   echo "lane_launch_handback_dir_uncreatable" >&2
-  exit 2
-fi
-if ! rm -f "$out" "$substantive_out"; then
-  echo "lane_launch_output_unremovable" >&2
   exit 2
 fi
 
@@ -1362,6 +1376,7 @@ if [ "$evidence_only" -eq 1 ] && [[ "$round" =~ ^0*([2-9]|[1-9][0-9]+)$ ]]; then
 elif python3 -I "$RESULT_HELPER" --snapshot-handback "$handback_dir" --out "$handback_snapshot" 2>/dev/null; then
   handback_snapshot_ok=1
 fi
+previous=()
 for attempt in 1 2; do
   retry_count=$(( attempt - 1 ))
   lane_rc=0
@@ -1369,18 +1384,25 @@ for attempt in 1 2; do
     lane_cwd_fresh || exit 2
     engine_relaunch
   fi
-  python3 -I "$SCRIPT_DIR/lane_process.py" run \
+  capture_id=$(python3 -I -B "$capture_helper" run \
     --scratch "$scratch_abs" --id "$id" --kind "$kind" --round "$round" \
+    --reservation "$reservation" --result "$out" ${previous[@]+"${previous[@]}"} \
     --output "$raw_out" -- \
-    "${wrapper_argv[@]}" "${agent_argv[@]}" "$brief_arg" || lane_rc=$?
-  cp -f "$raw_out" "${result_stem}.events.attempt-${attempt}.jsonl" 2>/dev/null || true
-  cp -f "$raw_out" "${raw_out}.attempt-${attempt}" 2>/dev/null || true
+    "${wrapper_argv[@]}" "${agent_argv[@]}" "$brief_arg") || lane_rc=$?
+  if ! [[ "$capture_id" =~ ^[0-9]+:[0-9]+$ ]]; then
+    echo "lane_capture_failed: inspect $raw_out and ${result_stem}.events.attempt-1.jsonl" >&2
+    exit 2
+  fi
+  previous=(--previous "$capture_id")
+  capture_token="$reservation $capture_id"
   if [ "$lane_rc" -eq 0 ] || ! python3 -I -c '
-import json
-import sys
+import json, os, stat, sys
 
 final = None
-with open(sys.argv[1], encoding="utf-8") as stream:
+with open(sys.argv[1], encoding="utf-8", opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
+    info = os.fstat(stream.fileno())
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or f"{info.st_dev}:{info.st_ino}" != sys.argv[2]:
+        raise SystemExit(2)
     for line in stream:
         try:
             event = json.loads(line)
@@ -1414,17 +1436,21 @@ else:
 raise SystemExit(0 if isinstance(message, str) and any(
     phrase in message.lower() for phrase in ("model is at capacity", "model at capacity")
 ) else 1)
-' "$raw_out"; then
+' "$raw_out" "$capture_id"; then
     break
   fi
   no_retry_reason=""
   current_head=$(git -C "$wt_abs" rev-parse HEAD 2>/dev/null || true)
   if [ "$current_head" != "$initial_head" ]; then
     no_retry_reason="committed"
-  elif python3 -I "$RESULT_HELPER" --check-substantive-raw "$raw_out"; then
+  elif python3 -I -B "$capture_helper" substantive "$raw_out" "$capture_token" "$RESULT_HELPER"; then
     no_retry_reason="substantive output"
-  elif [ -d "$handback_dir" ] && python3 -I "$RESULT_HELPER" --check-handback-changed "$handback_dir" --snapshot "$handback_snapshot"; then
-    no_retry_reason="handback"
+  else
+    substantive_rc=$?
+    [ "$substantive_rc" -eq 1 ] || exit 2
+    if [ -d "$handback_dir" ] && python3 -I "$RESULT_HELPER" --check-handback-changed "$handback_dir" --snapshot "$handback_snapshot"; then
+      no_retry_reason="handback"
+    fi
   fi
   if [ -n "$no_retry_reason" ]; then
     printf 'lane_launch_capacity_no_retry: %s\n' "$no_retry_reason" >&2
@@ -1442,6 +1468,8 @@ raise SystemExit(0 if isinstance(message, str) and any(
   fi
   sleep "$capacity_backoff"
 done
+python3 -I -B "$capture_helper" verify "$result_stem" "$capture_token" || exit 2
+printf 'LANE_CAPTURE_ID=%s\n' "$capture_id"
 
 result_rc=0
 result_token=""
@@ -1458,10 +1486,12 @@ if [ "$unverified_rc" -ne 0 ]; then
 fi
 if [ "$lane_rc" -eq 0 ]; then
   if python3 -I -c '
-import json
-import sys
+import json, os, stat, sys
 
-with open(sys.argv[1], encoding="utf-8") as stream:
+with open(sys.argv[1], encoding="utf-8", opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
+    info = os.fstat(stream.fileno())
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or f"{info.st_dev}:{info.st_ino}" != sys.argv[2]:
+        raise SystemExit(2)
     for line in stream:
         try:
             event = json.loads(line)
@@ -1489,12 +1519,12 @@ with open(sys.argv[1], encoding="utf-8") as stream:
         ):
             raise SystemExit(0)
 raise SystemExit(1)
-' "$raw_out"; then
+' "$raw_out" "$capture_id"; then
     result_rc=86
     result_token=lane_return_backgrounded
   else
     result_token=$(
-      python3 -I "$RESULT_HELPER" \
+      python3 -I -B "$capture_helper" publish "$RESULT_HELPER" "$capture_token" \
         --raw "$raw_out" \
         --result "$out" \
         --output "$substantive_out" \
@@ -1509,7 +1539,7 @@ raise SystemExit(1)
   fi
 elif [ -n "$no_retry_reason" ]; then
   result_token=$(
-    python3 -I "$RESULT_HELPER" \
+    python3 -I -B "$capture_helper" publish "$RESULT_HELPER" "$capture_token" \
       --raw "$raw_out" \
       --result "$out" \
       --output "$substantive_out" \
@@ -1522,6 +1552,10 @@ elif [ -n "$no_retry_reason" ]; then
       --no-retry-reason "$no_retry_reason" \
       ${unverified_args[@]+"${unverified_args[@]}"}
   ) || result_rc=$?
+fi
+if [ "$result_rc" -eq 2 ]; then
+  echo "lane_capture_failed: inspect $raw_out" >&2
+  exit 2
 fi
 
 ledger_exit="$lane_rc"

@@ -24,9 +24,10 @@ usage: roll-queue.sh [--dry-run] [--unattended | --attended] [--row-history TEXT
 
 Queue a pool-gated builder launch for <id> at <round>. A successful terminal
 stream becomes run-r<round>.json (`lane-result/v1`); raw events remain in the
-adjacent `.events.jsonl` file. Neither that file nor pool-r<round>.log keeps
-tool_execution_update events (pool-gate --drop-tool-updates); a failed filter
-makes no result. A --wait pool-gate exit 75 is terminal (no outer retry).
+adjacent `.events.jsonl` file without tool_execution_update events. Gate and
+command diagnostics go to run-r<round>.err; overrides must support --queued-stderr.
+A failed filter makes no result. A --wait pool-gate exit 75 is terminal.
+Only authorized stale replacement archives an unfinished pair in run-r<round>.qN.
 Default brief: <scratch>/<id>/brief-<round>.md
 Scratch dir: --scratch or ROLL_SCRATCH.
 --size S|M|L passes --deadline 1800|3600|5400 to pool-gate. Absent: gate default.
@@ -608,11 +609,7 @@ finally:
 '
 # The gate's exec: a new session, so a new process group whose id is this pid,
 # then the gate itself in the same pid. macOS ships no setsid(1).
-setsid_exec_py='
-import os, sys
-os.setsid()
-os.execvp(sys.argv[1], sys.argv[1:])
-'
+capture_helper="$SCRIPT_DIR/lane_process.py"
 # The waiter's group wait: returns once the process group argv 1 has no live
 # member. A group whose liveness cannot be read is waited on (fail closed).
 group_empty_py='
@@ -803,7 +800,6 @@ fi
 argv=("${LANE_LAUNCH_WRAPPER[@]}" "${omp_argv[@]}")
 
 argv_json=$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "${omp_argv[@]}")
-log="$job_dir/pool-r$round.log"
 out="$job_dir/run-r$round"
 err="$job_dir/run-r$round.err"
 meta="$job_dir/run-r$round.meta"
@@ -824,7 +820,7 @@ if [ "$dry_run" -eq 1 ]; then
   if [ -n "$deadline" ]; then
     gate_cmd+=(--deadline "$deadline")
   fi
-  gate_cmd+=(--log "$log" --wait --drop-tool-updates -- "${argv[@]}")
+  gate_cmd+=(--queued-stderr "$err" --wait --drop-tool-updates -- "${argv[@]}")
   printf 'DRY-RUN %s < /dev/null\n' "$(shell_line "${gate_cmd[@]}")"
   printf 'DRY-RUN append %s\n' "$tsv"
   exit 0
@@ -849,11 +845,11 @@ fi
 queue_log="$job_dir/queue-r$round.log"
 nohup "$SCRIPT_DIR/lib/detach-session.sh" bash -c '
 set -uo pipefail
-GATE=$1; POOL=$2; CAP=$3; LOG=$4; OUT=$5; ERR=$6; META=$7
+GATE=$1; POOL=$2; CAP=$3; KEY_MODE=$4; OUT=$5; ERR=$6; META=$7
 ID=$8; ROUND=$9; MODEL=${10}; QLOG=${11}; RESULT_HELPER=${12}; HANDBACK=${13}
 done_path=${14}; LABEL=${15}; PARENT=${16}; SPAWN_LEDGER=${17}; SCRATCH=${18}; SCRIPT_DIR=${19}; WT=${20}
 DEADLINE=${21}; KEY_RECORD=${22}; KEY_NAMES_PID_PY=${23}; HOLDER=${24}; HOLDER_WRITE_PY=${25}; RESULT_ABS=${26}
-SETSID_EXEC_PY=${27}; GROUP_EMPTY_PY=${28}; EVIDENCE_ONLY=${29}
+CAPTURE=${27}; GROUP_EMPTY_PY=${28}; EVIDENCE_ONLY=${29}
 DIFF_MAIN=${30}; GIT_COMMON=${31}; ROUND_KIND=${32}
 shift 32
 source "$SCRIPT_DIR/lib/lane-done.sh"
@@ -891,7 +887,6 @@ done
 RESULT="$OUT.json"
 RAW="$OUT.events.jsonl"
 OUTPUT="$OUT.output.md"
-rm -f "$RESULT" "$OUTPUT"
 ts=$(date -u +%FT%TZ)
 echo "started=$ts" > "$META"
 before_head=$(git -C "$WT" rev-parse HEAD 2>/dev/null || true)
@@ -915,16 +910,16 @@ fi
 # holds the lock and the record until the process group of the gate is empty,
 # not only until the gate pid exits. pool-gate.sh runs the lane under GNU
 # timeout, which makes its own process group; the group of the gate then
-# stays non-empty through the output filter and tee processes of pool-gate.sh,
-# which read the stdout and stderr of the lane until the lane closes them.
+# stays non-empty through the filter and diagnostic relay, which read the
+# stdout and stderr of the lane until the lane closes them.
 gate_running=1
 (
   if ! python3 -I -c "$HOLDER_WRITE_PY" "$HOLDER" "$$" parent "$ID" "$ROUND" "$RESULT_ABS" 2>/dev/null; then
     echo "roll_queue_worktree_holder_unwritable: could not record the gate pid in $HOLDER; the lane was not started" >> "$QLOG"
     exit 2
   fi
-  exec python3 -I -c "$SETSID_EXEC_PY" bash "$GATE" "$POOL" --cap "$CAP" ${deadline_flag[@]+"${deadline_flag[@]}"} --log "$LOG" --wait --drop-tool-updates -- "$@" 9>&-
-) > "$RAW" 2> "$ERR" &
+  exec python3 -I -B "$CAPTURE" queue "$OUT" "$KEY_MODE" bash "$GATE" "$POOL" --cap "$CAP" ${deadline_flag[@]+"${deadline_flag[@]}"} --queued-stderr "$ERR" --wait --drop-tool-updates -- "$@" 9>&-
+) >> "$META" 2>> "$QLOG" &
 gate_pid=$!
 rc=0
 wait "$gate_pid" || rc=$?
@@ -932,21 +927,29 @@ until python3 -I -c "$GROUP_EMPTY_PY" "$gate_pid" 9>&- 2>/dev/null; do
   sleep 1
 done
 gate_running=0
+# The exec helper reports only the ordinal and identities before redirecting
+# the gate descriptors. Never infer successful capture from a gate exit.
+capture=$(sed -n "2p" "$META")
+if [ -z "$capture" ] || ! python3 -I -B "$CAPTURE" verify "$OUT" "queue:$capture" 2>> "$QLOG"; then
+  echo "lane_capture_failed: inspect $RAW, $ERR and $OUT.qN" >> "$QLOG"
+  exit 2
+fi
+attempt=${capture%% *}
 after_head=$(git -C "$WT" rev-parse HEAD 2>/dev/null || true)
 if [ "$rc" -eq 0 ] && ! grep -q -E "cap [0-9]+ reached" "$ERR" 2>/dev/null; then
   result_rc=0
   result_token=$(
-    python3 -I "$RESULT_HELPER" \
+    python3 -I -B "$CAPTURE" publish "$RESULT_HELPER" "queue:$capture" \
       --raw "$RAW" \
       --result "$RESULT" \
       --output "$OUTPUT" \
       --requested-model "$MODEL" \
       --exit-status "$rc" \
-      --handback "$HANDBACK"
+      --handback "$HANDBACK" 2>> "$QLOG"
   ) || result_rc=$?
   if [ "$result_rc" -ne 0 ]; then
     echo "finished=$(date -u +%FT%TZ) exit=$result_rc lane_exit=$rc result=$result_token" >> "$META"
-    echo "abort attempt=1 exit=$result_rc $(date -u +%FT%TZ)" >> "$QLOG"
+    echo "abort attempt=$attempt exit=$result_rc $(date -u +%FT%TZ)" >> "$QLOG"
     printf "%s\n" "$result_token" >&2
     exit "$result_rc"
   fi
@@ -958,14 +961,14 @@ if [ "$rc" -eq 0 ] && ! grep -q -E "cap [0-9]+ reached" "$ERR" 2>/dev/null; then
   check_claimed_commit_vs_head "$WT" "$HANDBACK" "$before_head" "$after_head" "roll-queue" ${claim_args[@]+"${claim_args[@]}"} || claim_rc=$?
   if [ "$claim_rc" -ne 0 ]; then
     echo "finished=$(date -u +%FT%TZ) exit=$claim_rc lane_exit=$rc" >> "$META"
-    echo "abort attempt=1 exit=$claim_rc $(date -u +%FT%TZ)" >> "$QLOG"
+    echo "abort attempt=$attempt exit=$claim_rc $(date -u +%FT%TZ)" >> "$QLOG"
     exit "$claim_rc"
   fi
   echo "finished=$(date -u +%FT%TZ) exit=0 lane_exit=$rc" >> "$META"
   spawn_line=$(printf "%s\tbuild:%s r%s\t%s\t%s\t%s/run-r%s.json\tparent=%s" \
     "$ts" "$ID" "$ROUND" "$MODEL" "$LABEL" "$ID" "$ROUND" "$PARENT")
   CLAUDE_SESSION_ID= CLAUDE_CODE_SESSION_ID= python3 -I "$SPAWN_LEDGER" --scratch "$SCRATCH" --spawn-line "$spawn_line" || exit $?
-  echo "admitted $(date -u +%FT%TZ)" >> "$QLOG"
+  echo "admitted $(date -u +%FT%TZ) attempt=$attempt" >> "$QLOG"
   exit 0
 fi
 if [ "$rc" -eq 0 ]; then
@@ -973,10 +976,10 @@ if [ "$rc" -eq 0 ]; then
 fi
 echo "finished=$(date -u +%FT%TZ) exit=$rc" >> "$META"
 if [ "$rc" -eq 75 ]; then
-  echo "gave up after pool-gate'\''s --wait-max" >> "$QLOG"
+  echo "gave up after pool-gate'\''s --wait-max attempt=$attempt" >> "$QLOG"
   exit 75
 fi
-echo "abort attempt=1 exit=$rc $(date -u +%FT%TZ)" >> "$QLOG"
+echo "abort attempt=$attempt exit=$rc $(date -u +%FT%TZ)" >> "$QLOG"
 if [ -s "$ERR" ]; then
   echo "roll-queue: pool-gate exit $rc" >&2
   sed -n -e "1,20p" "$ERR" >&2
@@ -984,7 +987,7 @@ else
   echo "roll-queue: pool-gate exit $rc (empty stderr)" >&2
 fi
 exit "$rc"
-' _ "$GATE" "$POOL" "$CAP" "$log" "$out" "$err" "$meta" "$id" "$round" "$MODEL" "$queue_log" "$RESULT_HELPER" "$handback_dir" "$done_path" "$LANE_LAUNCH_LABEL" "$parent_session" "$SPAWN_LEDGER" "$scratch" "$SCRIPT_DIR" "$wt_abs" "$deadline" "$key_record" "$key_names_pid_py" "$holder_path" "$holder_write_py" "$result_abs" "$setsid_exec_py" "$group_empty_py" "$evidence_only" "$diff_main" "$git_common_abs" "$round_kind" "${argv[@]}" \
+' _ "$GATE" "$POOL" "$CAP" "$key_mode" "$out" "$err" "$meta" "$id" "$round" "$MODEL" "$queue_log" "$RESULT_HELPER" "$handback_dir" "$done_path" "$LANE_LAUNCH_LABEL" "$parent_session" "$SPAWN_LEDGER" "$scratch" "$SCRIPT_DIR" "$wt_abs" "$deadline" "$key_record" "$key_names_pid_py" "$holder_path" "$holder_write_py" "$result_abs" "$capture_helper" "$group_empty_py" "$evidence_only" "$diff_main" "$git_common_abs" "$round_kind" "${argv[@]}" \
   < /dev/null > /dev/null 2>&1 &
 lane_pid=$!
 # The holder record names the waiter before the key record does, so the

@@ -29,6 +29,8 @@ import receipt_rig  # noqa: E402
 # The runner's own index writer, so the fixture store has the index line shape
 # scripts/review writes.
 INDEX_RECEIPT = runpy.run_path(str(SCRIPTS / "review"))["index_receipt"]
+# The lane-folders list, by the name the receipt reader gives it.
+LANE_FOLDERS = "scripts/" + runpy.run_path(str(SCRIPTS / "review_receipts.py"))["LANE_FOLDERS_FILE"]
 
 TREE_FILES = (
     "skills/session-handoff/owed_design_passes.py",
@@ -44,7 +46,7 @@ TREE_FILES = (
     "scripts/hardening_debt.py",
     "scripts/row_base.py",
     "scripts/receipt-sandbox-roots.txt",
-    "scripts/receipt-lane-folders.txt",
+    LANE_FOLDERS,
 )
 OWED = "sol-design-pass-owed"
 DIGEST = "d" * 64
@@ -64,6 +66,8 @@ class Rig:
                 continue
             (self.tree / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, self.tree / name)
+        assert (self.tree / LANE_FOLDERS).is_file() or not os.path.lexists(ROOT / LANE_FOLDERS), (
+            f"the rig tree lacks {LANE_FOLDERS}, which the source tree has")
         self.config = self.tmp / "config" / "harness-core"
         self.config.mkdir(parents=True)
         shutil.copy2(ROOT / "scripts/lanes/tests/fixtures/close-config/close-evidence.json", self.config / "close-evidence.json")

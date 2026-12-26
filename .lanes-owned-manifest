@@ -17,6 +17,7 @@ LICENSE
 README.md
 SECURITY.md
 VENDORING.md
+agents/close-escalation-reviewer.md
 agents/contract-lint.md
 conftest.py
 core-vendor.pin

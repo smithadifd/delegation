@@ -1,4 +1,5 @@
 previous v0.3.0
+add agents/close-escalation-reviewer.md loop
 add scripts/session-launch.sh loop
 add scripts/session_launch.py loop
 add scripts/tests/test_session_launch.py loop

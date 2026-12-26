@@ -11,7 +11,8 @@ COMPLETED_FIXTURE="$HERE/fixtures/lane-result-completed.jsonl"
 ERROR_FIXTURE="$HERE/fixtures/lane-result-error.jsonl"
 MODEL="xai-oauth/grok-4.7"
 export ROLL_MODEL="$MODEL"
-TMP="$(mktemp -d /tmp/test-roll-queue.XXXXXX)"
+TMP_PARENT="${TMPDIR:-/tmp}"
+TMP="$(mktemp -d "${TMP_PARENT%/}/test-roll-queue.XXXXXX")"
 PRIVATE_TMP_BASE=/tmp
 case "$OSTYPE" in darwin*) PRIVATE_TMP_BASE=/private/tmp ;; esac
 PRIVATE_TMP_TARGET="$(mktemp -d "$PRIVATE_TMP_BASE/test-roll-queue-target.XXXXXX")"
@@ -31,6 +32,7 @@ assert_rc() { local want="$1" got="$2" label="$3"; if [ "$want" -eq "$got" ]; th
 assert_has() { local text="$1" needle="$2" label="$3"; case "$text" in *"$needle"*) pass "$label" ;; *) fail "$label (missing [$needle] in [$text])" ;; esac; }
 assert_not_has() { local text="$1" needle="$2" label="$3"; case "$text" in *"$needle"*) fail "$label (unexpected [$needle] in [$text])" ;; *) pass "$label" ;; esac; }
 assert_eq() { local want="$1" got="$2" label="$3"; if [ "$want" = "$got" ]; then pass "$label"; else fail "$label (wanted [$want], got [$got])"; fi; }
+assert_absent() { if [ -e "$1" ] || [ -L "$1" ]; then fail "$2 (exists: $1)"; else pass "$2"; fi; }
 wait_done() {
   local path="$1" n=0
   while [ ! -f "$path" ] && [ "$n" -lt 50 ]; do
@@ -314,7 +316,7 @@ BEFORE=$(find "$SCRATCH" -print | sort)
 
 rc=0
 out=$(PATH="$BIN:$PATH" env -u ROLL_MODEL "$SCRIPT" --dry-run --scratch "$SCRATCH" "$JOB" "$ROUND" 2>"$TMP/err") || rc=$?
-assert_rc 0 "$rc" "dry-run exits 0"
+assert_rc 0 "$rc" "dry-run exits 0: $(cat "$TMP/err")"
 assert_eq "HANDBACK_DIR=$SCRATCH_ABS/handback/$JOB-r$ROUND" "$(printf '%s\n' "$out" | sed -n '/^HANDBACK_DIR=/p')" "dry-run prints the absolute per-lane handback dir"
 assert_has "$out" "DRY-RUN" "dry-run prefixes planned commands"
 assert_has "$out" "managed_hook_prereq.py" "dry-run names the prereq checker"
@@ -323,6 +325,7 @@ assert_has "$out" "--running-argv-json" "dry-run passes --running-argv-json"
 assert_has "$out" "pool-gate.sh" "dry-run names pool-gate.sh"
 assert_has "$out" " xai " "dry-run uses the xai pool"
 assert_has "$out" "--wait" "dry-run passes --wait to pool-gate"
+assert_has "$out" "--queued-stderr $SCRATCH/$JOB/run-r$ROUND.err" "dry-run passes the separate diagnostic label"
 assert_has "$out" "codex sandbox" "dry-run wraps the builder in codex sandbox"
 assert_has "$out" " -C $ROOT " "dry-run makes the resolved worktree the sandbox cwd"
 assert_has "$out" "--permission-profile lane" "dry-run names the inline permission profile (codex-cli >= 0.153 refuses to run without one)"
@@ -1096,6 +1099,7 @@ if cmp -s "$COMPLETED_FIXTURE" "$SCRATCH/$JOB_SUCCESS/run-r1.events.jsonl"; then
 else
   fail "successful queue preserves raw OMP events separately"
 fi
+assert_absent "$SCRATCH/$JOB_SUCCESS/pool-r1.log" "success has no duplicate pool log"
 
 # Claimed commit vs HEAD on the build path.
 CLAIMED_SHA="1111111111111111111111111111111111111111"
@@ -1272,6 +1276,7 @@ if cmp -s "$ERROR_FIXTURE" "$SCRATCH/$JOB_ERROR/run-r1.events.jsonl"; then
 else
   fail "error-stream queue preserves raw OMP events separately"
 fi
+assert_absent "$SCRATCH/$JOB_ERROR/pool-r1.log" "failure has no duplicate pool log"
 
 # A gate that prints nothing and exits 0 is a refused return, not a build.
 GATE_SILENT_STUB="$TMP/pool-gate-silent-stub"
@@ -1331,7 +1336,6 @@ printf '%s\n' "prereq \$*" >> "$RQ_PREREQ_LOG"
 exit 0
 EOF
 chmod +x "$RQ_PREREQ"
-assert_absent() { if [ -e "$1" ] || [ -L "$1" ]; then fail "$2 (exists: $1)"; else pass "$2"; fi; }
 rq_case() { # name [parent]: a fresh scratch (under $TMP by default) holding one job whose worktree is this repository
   RQ_NAME="$1"
   RQ_SCRATCH="${2:-$TMP}/scratch-rq-$1"
@@ -1626,10 +1630,28 @@ assert_eq "$kq_a_record" "$(cat "$KQ_SCRATCH/KQ-A/lane-r1.key")" "key: the stale
 assert_eq 1 "$(kq_gate_lines)" "key: the stale refusal starts no lane"
 
 # K3: --replace-stale re-reads the pid and replaces the record; a plain call still refuses.
+kq_pair() {
+  python3 -B - "$@" <<'PY'
+import os, sys
+def identity(path):
+    st = os.lstat(path)
+    assert st.st_nlink == 1
+    return f"{st.st_dev}:{st.st_ino}"
+print("raw=" + identity(sys.argv[1]) + " err=" + identity(sys.argv[2]))
+PY
+}
+kq_out="$KQ_SCRATCH/KQ-A/run-r1"
+kq_first=$(kq_pair "$kq_out.events.jsonl" "$kq_out.err")
+assert_eq "$kq_first" "$(cat "$kq_out.q1/id" 2>/dev/null || :)" "first pair has a recorded identity"
 kq_queue replace "$KQ_HOLD_GATE" "$KQ_SCRATCH" KQ-A --replace-stale
 assert_rc 0 "$KQ_RC" "key: --replace-stale replaces a stale key (exit 0)"
 assert_has "$(cat "$TMP/kq-replace.out")" "QUEUED KQ-A r1" "key: --replace-stale replaces a stale key (QUEUED)"
 kq_wait_gate 2
+assert_eq "auth failed: bad argv" "$(cat "$kq_out.q1/stderr" 2>/dev/null || :)" "archived diagnostics stay intact"
+assert_eq "$kq_first" "$(kq_pair "$kq_out.q1/events.jsonl" "$kq_out.q1/stderr" 2>/dev/null || :)" "stale pair moved without copying"
+kq_second=$(kq_pair "$kq_out.events.jsonl" "$kq_out.err")
+assert_eq "$kq_second" "$(cat "$kq_out.q2/id" 2>/dev/null || :)" "replacement records identity before exec"
+[ "$kq_first" != "$kq_second" ] && pass "replacement uses new inodes" || fail "replacement reused inodes"
 kq_a2_pid=$(kq_pid KQ-A)
 if [ -n "$kq_a2_pid" ] && [ "$kq_a2_pid" != "$kq_a_pid" ] && kill -0 "$kq_a2_pid" 2>/dev/null; then
   pass "key: the replaced record names the new live waiter"
@@ -1662,6 +1684,7 @@ assert_eq 2 "$(kq_gate_lines)" "lock: the refused lane starts nothing"
 kq_release
 if wait_done "$KQ_A_DONE"; then pass "key: the replacing lane publishes a done file"; else fail "key: the replacing lane publishes a done file"; fi
 kq_wait_gone "$kq_a2_pid" || fail "key: the replacing lane's pid is gone"
+assert_has "$(cat "$KQ_SCRATCH/KQ-A/queue-r1.log")" "abort attempt=2 exit=1" "replacement logs its ordinal"
 kq_queue unlocked "$KQ_HOLD_GATE" "$KQ_SCRATCH" KQ-B
 assert_rc 0 "$KQ_RC" "lock: the second lane queues once the first has ended (exit 0)"
 kq_wait_gate 3
@@ -1697,6 +1720,63 @@ kq_queue legacy "$KQ_HOLD_GATE" "$KQ_SCRATCH" KQ-LEGACY --replace-stale
 assert_rc 2 "$KQ_RC" "key: a result with no record is finished (exit 2)"
 assert_has "$(kq_first_err legacy)" "roll_queue_key_finished: KQ-LEGACY r1" "key: a result with no record is finished (roll_queue_key_finished)"
 assert_eq 3 "$(kq_gate_lines)" "key: the finished refusals start no lane"
+
+# A stale key alone cannot authorize replacing evidence of uncertain ownership.
+for collision in split bad-id gap ordinal hardlink symlink legacy output changed missing-id; do
+  job="KQ-$collision"
+  kq_job "$KQ_SCRATCH" "$job"
+  stem="$KQ_SCRATCH/$job/run-r1"
+  kq_record "$job" "$kq_a_pid" > "$KQ_SCRATCH/$job/lane-r1.key"
+  printf held > "$stem.events.jsonl"
+  printf diagnostic > "$stem.err"
+  mkdir "$stem.q1"
+  kq_pair "$stem.events.jsonl" "$stem.err" > "$stem.q1/id"
+  case "$collision" in
+    split) mv "$stem.err" "$stem.q1/stderr" ;;
+    bad-id) printf ' ' >> "$stem.q1/id" ;;
+    gap) mv "$stem.q1" "$stem.q2" ;;
+    ordinal) mv "$stem.q1" "$stem.q01" ;;
+    hardlink) ln "$stem.err" "$stem.alias" ;;
+    symlink) ln -s "$stem.err" "$stem.q1/events.jsonl" ;;
+    legacy) mv "$stem.q1" "$stem.legacy" ;;
+    output) printf prior > "$stem.output.md" ;;
+    changed) mv "$stem.err" "$stem.saved"; printf diagnostic > "$stem.err" ;;
+    missing-id) mv "$stem.q1/id" "$stem.saved" ;;
+  esac
+  kq_queue "$collision" "$GATE_SUCCESS_STUB" "$KQ_SCRATCH" "$job" --replace-stale
+  wait_done "$KQ_SCRATCH/$job/$job-build-r1.done" || fail "capture $collision: missing completion"
+  assert_eq 2 "$(cat "$KQ_SCRATCH/$job/$job-build-r1.done" 2>/dev/null || :)" "capture $collision: refusal"
+  assert_eq held "$(cat "$stem.events.jsonl" 2>/dev/null || :)" "capture $collision: preserves raw"
+  if [ "$collision" != gap ]; then assert_absent "$stem.q2" "capture $collision: no replacement attempt"; fi
+  if [ "$collision" = split ]; then
+    assert_eq diagnostic "$(cat "$stem.q1/stderr")" "split preserves archived diagnostic"
+    assert_absent "$stem.err" "split never recreates diagnostics"
+  fi
+  assert_absent "$stem.json" "capture $collision: no result"
+  assert_has "$(cat "$KQ_SCRATCH/$job/queue-r1.log")" "lane_capture_failed" "capture $collision: named diagnostic"
+done
+for raced in json output.md; do
+  job="KQ-RACE-${raced%%.*}"
+  kq_job "$KQ_SCRATCH" "$job"
+  stem="$KQ_SCRATCH/$job/run-r1"
+  cat > "$TMP/race-gate" <<EOF
+#!/bin/sh
+printf prior > "$stem.$raced"
+cat "$COMPLETED_FIXTURE"
+EOF
+  chmod +x "$TMP/race-gate"
+  kq_queue race "$TMP/race-gate" "$KQ_SCRATCH" "$job"
+  wait_done "$KQ_SCRATCH/$job/$job-build-r1.done" || fail "publication race: missing completion"
+  assert_eq 2 "$(cat "$KQ_SCRATCH/$job/$job-build-r1.done")" "publication race: nonzero completion"
+  assert_has "$(cat "$KQ_SCRATCH/$job/queue-r1.log")" "lane_capture_failed" "publication race: named refusal"
+  assert_eq prior "$(cat "$stem.$raced")" "publication preserves competing $raced"
+  assert_not_has "$(cat "$KQ_SCRATCH/spawns.tsv")" "build:$job " "publication race: no spawn receipt"
+  if [ "$raced" = json ]; then
+    assert_absent "$stem.output.md" "publication collision leaves no output"
+  else
+    assert_absent "$stem.json" "publication collision leaves no result"
+  fi
+done
 
 # K6: the record's grammar. Each near miss refuses by name, with or without --replace-stale.
 kq_job "$KQ_SCRATCH" KQ-M
@@ -2738,7 +2818,7 @@ sk_expect_dry() { # model pool cap
     -c "permissions.lane.filesystem=$fs" -c 'permissions.lane.network={ enabled=true }' --)
   json=$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "${agent[@]}")
   printf 'DRY-RUN %s\n' "$(sk_q python3 "$SK_PREREQ" --harness omp --running-argv-json "$json")"
-  printf 'DRY-RUN %s < /dev/null\n' "$(sk_q bash "$SK_GATE" "$pool" --cap "$cap" --log "$SCRATCH/$JOB/pool-r$ROUND.log" --wait --drop-tool-updates -- "${wrapper[@]}" "${agent[@]}")"
+  printf 'DRY-RUN %s < /dev/null\n' "$(sk_q bash "$SK_GATE" "$pool" --cap "$cap" --queued-stderr "$SCRATCH/$JOB/run-r$ROUND.err" --wait --drop-tool-updates -- "${wrapper[@]}" "${agent[@]}")"
 }
 for sk_case in "xai-oauth/grok-4.7 xai 6" "google-antigravity/gemini-3.8-flash gemini 4" "openai-codex/gpt-5.6-sol openai-codex 4"; do
   read -r sk_model sk_pool sk_cap <<< "$sk_case"
@@ -2821,8 +2901,12 @@ assert_has "$(cat "$SK_LOG")" "--harness omp --running-argv-json [" "prereq harn
 # root: scripts from the script under test, and a stub in the default prereq path.
 SK_TK="$TMP/sk-toolkit"
 mkdir -p "$SK_TK/skills/orchestrate"
-cp -R "$SK_SCRIPT_DIR" "$SK_TK/scripts"
-cp -R "$ROOT/skills/_lib" "$SK_TK/skills/_lib"
+mkdir "$SK_TK/scripts"
+for entry in "$SK_SCRIPT_DIR"/*; do
+  case "${entry##*/}" in dev|tests) continue ;; esac
+  cp -R "$entry" "$SK_TK/scripts/"
+done
+ln -s "$ROOT/skills/_lib" "$SK_TK/skills/_lib"
 cat > "$SK_TK/skills/orchestrate/managed_hook_prereq.py" <<'EOF'
 import json, os, sys
 with open(os.environ["SK_PREREQ_LOG"], "a") as handle:
@@ -2899,6 +2983,7 @@ DU_REAL_PY="$(command -v python3)"
 cat > "$DU_BIN/codex" <<EOF
 #!/usr/bin/env bash
 cat "$DU_EVENTS"
+printf diagnostic-tail >&2
 EOF
 printf '#!/usr/bin/env bash\nexit 1\n' > "$DU_BIN/pgrep"
 cat > "$DU_BIN/python3" <<EOF
@@ -2927,12 +3012,15 @@ for du_case in healthy dead; do
     du_n=$((du_n + 1))
   done
   du_events=$(cat "$SK_SC/$du_job/run-r1.events.jsonl" 2>/dev/null || true)
-  du_log=$(cat "$SK_SC/$du_job/pool-r1.log" 2>/dev/null || true)
+  assert_absent "$SK_SC/$du_job/pool-r1.log" "update filter $du_case: no mixed log"
+  du_err=$(cat "$SK_SC/$du_job/run-r1.err" 2>/dev/null || :)
+  assert_has "$du_err" "diagnostic-tail" "update filter $du_case: stderr tail retained"
+  assert_not_has "$du_err" "agent_end" "update filter $du_case: events stay out of stderr"
   assert_has "$du_events" '"type":"agent_end"' "update filter $du_case: the terminal event reaches the events file"
   if [ "$du_case" = healthy ]; then
     assert_eq 0 "$(cat "$du_done" 2>/dev/null || true)" "update filter healthy: the lane publishes exit 0"
     assert_not_has "$du_events" "tool_execution_update" "update filter healthy: the queued gate keeps update events out of the events file"
-    assert_not_has "$du_log" "tool_execution_update" "update filter healthy: the queued gate keeps update events out of the pool log"
+    cmp -s "$COMPLETED_FIXTURE" "$SK_SC/$du_job/run-r1.events.jsonl" && pass "filtered queue bytes match" || fail "filtered queue bytes differ"
     [ -f "$SK_SC/$du_job/run-r1.json" ] && pass "update filter healthy: a lane result is written" || fail "update filter healthy: a lane result is written"
   else
     assert_eq 70 "$(cat "$du_done" 2>/dev/null || true)" "update filter dead: the lane publishes the gate's failure"
@@ -2940,6 +3028,34 @@ for du_case in healthy dead; do
     assert_has "$(cat "$SK_SC/$du_job/run-r1.err" 2>/dev/null || true)" "pool_gate_filter_failed" "update filter dead: the refusal names the filter"
   fi
 done
+
+# Only stderr stays open across the timeout group's exit. The relay must
+# keep the waiter from releasing the worktree before this last writer drains.
+sk_job "$SK_SC" DU-drain
+cat > "$DU_BIN/codex" <<EOF
+#!/usr/bin/env bash
+cat "$COMPLETED_FIXTURE"
+exec 1>&-
+(
+  touch "$TMP/du-writer"
+  for n in {1..150}; do [ ! -f "$TMP/du-release" ] || break; sleep 0.1; done
+  printf drained >&2
+) &
+EOF
+PATH="$DU_BIN:$BIN:$PATH" ROLL_PREREQ="$SK_LOGGER" ROLL_GATE="$SK_GATE" ROLL_POOL_CAP=9 \
+  "$SCRIPT" --scratch "$SK_SC" DU-drain 1 >"$TMP/drain.out" 2>"$TMP/drain.err"
+du_done="$SK_SC/DU-drain/DU-drain-build-r1.done"
+wait_done "$TMP/du-writer" || fail "stderr writer did not start"
+sleep 1
+assert_absent "$du_done" "stderr-only writer delays completion"
+assert_eq held "$(kq_try_lock "$SK_SC/locks/worktree-$KQ_LOCK_TAG.lock")" "stderr-only writer holds worktree lock"
+touch "$TMP/du-release"
+if wait_done "$du_done"; then
+  assert_has "$(cat "$SK_SC/DU-drain/run-r1.err")" "drained" "stderr drained before done"
+else
+  fail "stderr drain: missing completion"
+fi
+assert_eq free "$(kq_try_lock "$SK_SC/locks/worktree-$KQ_LOCK_TAG.lock")" "drain releases lock before done"
 
 # --- builder model and guard hook: the caller's value, else the engine's answer ---
 # sk_engine <name> <python>: a pinned engine fixture with <python> appended to

@@ -7,6 +7,8 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
+import stat
 import signal
 import struct
 import subprocess
@@ -254,8 +256,335 @@ def terminate_lane(child, path):
     child.wait()
 
 
+def identity(info):
+    return f"{info.st_dev}:{info.st_ino}"
+
+
+def check(condition, path):
+    if not condition:
+        raise OSError(f"unsafe or changed capture: {path}")
+
+
+@contextlib.contextmanager
+def capture_parent(path, create=False):
+    """Walk from the root without following user-controlled directory links."""
+    parent = Path(os.path.abspath(path)).parent
+    check(".." not in Path(path).parts, path)
+    if sys.platform == "darwin" and parent.parts[1:2] in (("tmp",), ("var",)):
+        parent = Path("/private").joinpath(*parent.parts[1:])
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open("/", flags)
+    try:
+        for part in parent.parts[1:]:
+            try:
+                child = os.open(part, flags, dir_fd=fd)
+            except FileNotFoundError:
+                if not create:
+                    raise
+                os.mkdir(part, 0o700, dir_fd=fd)
+                child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+            info = os.fstat(fd)
+            check(not info.st_mode & 0o002 or info.st_mode & stat.S_ISVTX, parent)
+        info = os.fstat(fd)
+        check(info.st_uid == os.geteuid() and not info.st_mode & 0o022, parent)
+        check(os.path.samestat(info, os.stat(Path(path).parent)), parent)
+        yield fd
+        check(os.path.samestat(info, os.stat(Path(path).parent)), parent)
+    finally:
+        os.close(fd)
+
+
+def regular(info, name, expected=None):
+    check(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == os.geteuid()
+          and (expected is None or identity(info) == expected), name)
+    return identity(info)
+
+
+def file_id(folder, name, expected=None):
+    return regular(os.stat(name, dir_fd=folder, follow_symlinks=False), name, expected)
+
+
+def occupied(folder, name):
+    try:
+        file_id(folder, name)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def vacant(folder, *names):
+    for name in names:
+        check(not occupied(folder, name), name)
+
+
+def exclusive(folder, name):
+    return os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
+
+
+def move_once(src, name, dst, target, expected):
+    """Kernel no-replace only. Never emulate with a link or copy."""
+    file_id(src, name, expected)
+    libc = ctypes.CDLL(None, use_errno=True)
+    if sys.platform == "darwin":
+        rename, flag = getattr(libc, "renameatx_np", None), 4  # RENAME_EXCL
+    else:
+        rename, flag = getattr(libc, "renameat2", None), 1  # RENAME_NOREPLACE
+    check(rename is not None, target)
+    if rename(src, os.fsencode(name), dst, os.fsencode(target), flag):
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err), target)
+    file_id(dst, target, expected)
+    os.fsync(dst)
+    if src != dst:
+        os.fsync(src)
+
+
+def stream_names(stem):
+    yield stem + ".events.jsonl"
+    for ordinal in (1, 2):
+        yield f"{stem}.events.attempt-{ordinal}.jsonl"
+        yield f"{stem}.events.jsonl.attempt-{ordinal}"
+
+
+def reserve_result(path, suffix, exact, done, *, preview):
+    check(not any(c in path for c in "\r\n") and not path.endswith("/"), path)
+    base = Path(path).name.removesuffix(".json")
+    ext = ".json" if path.endswith(".json") else ""
+    with capture_parent(path, create=not preview) as parent:
+        occupied(parent, Path(done).name)
+        number = 0
+        while True:
+            stem = base if not number else f"{base}.rerun-{number}"
+            result = stem + ext
+            marker = stem + ".capture"
+            names = (result, result + ".refusal.txt", marker, stem + ".output.md",
+                     stem + suffix, stem + ".omp-config.yml", *stream_names(stem))
+            check(Path(done).name not in names, done)
+            held = False
+            for name in names:
+                held |= occupied(parent, name)
+            if not held:
+                break
+            check(exact == "0", result)
+            number += 1
+        if preview:
+            print(os.path.join(os.path.dirname(path), result))
+            return
+        with os.fdopen(exclusive(parent, marker), "wb") as handle:
+            token = identity(os.fstat(parent)) + "," + identity(os.fstat(handle.fileno()))
+        vacant(parent, *(name for name in names if name != marker))
+    print(token)
+
+
+def verify_reservation(parent, stem, token):
+    directory, marker = token.split(",")
+    check(identity(os.fstat(parent)) == directory, stem)
+    file_id(parent, stem + ".capture", marker)
+
+
+def config_file(action, path, token, stem, expected=None):
+    with capture_parent(path) as parent:
+        verify_reservation(parent, Path(stem).name, token)
+        name = Path(path).name
+        if action == "config":
+            with os.fdopen(exclusive(parent, name), "wb") as handle:
+                handle.write(sys.stdin.buffer.read())
+                found = identity(os.fstat(handle.fileno()))
+            print(file_id(parent, name, found))
+        else:
+            file_id(parent, name, expected)
+            os.unlink(name, dir_fd=parent)
+
+
+@contextlib.contextmanager
+def launch_output(args):
+    if not getattr(args, "reservation", None):
+        with open(args.output, "w") as handle:
+            yield handle
+        return
+    name = Path(args.output).name
+    stem = name.removesuffix(".events.jsonl")
+    with capture_parent(args.output) as parent:
+        verify_reservation(parent, stem, args.reservation)
+        result = Path(args.result).name
+        vacant(parent, result, result + ".refusal.txt", stem + ".output.md")
+        vacant(parent, *list(stream_names(stem))[1:])
+        if args.previous:
+            move_once(parent, name, parent, stem + ".events.attempt-1.jsonl", args.previous)
+        with os.fdopen(exclusive(parent, name), "wb") as handle:
+            found = regular(os.fstat(handle.fileno()), name)
+            yield handle
+            os.fsync(handle.fileno())
+        verify_reservation(parent, stem, args.reservation)
+        file_id(parent, name, found)
+        os.fsync(parent)
+    # stdout is a private channel to the launcher, never the child's stdout.
+    print(found)
+
+
+PAIR = re.compile(rb"raw=([0-9]+:[0-9]+) err=([0-9]+:[0-9]+)\n")
+
+
+@contextlib.contextmanager
+def attempt_dir(parent, name):
+    fd = os.open(name, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY, dir_fd=parent)
+    try:
+        info = os.fstat(fd)
+        check(info.st_uid == os.geteuid() and not info.st_mode & 0o022, name)
+        yield fd
+        check(os.path.samestat(info, os.stat(name, dir_fd=parent, follow_symlinks=False)), name)
+    finally:
+        os.close(fd)
+
+
+def read_pair(folder):
+    fd = os.open("id", os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=folder)
+    with os.fdopen(fd, "rb") as handle:
+        regular(os.fstat(fd), "id")
+        match = PAIR.fullmatch(handle.read(128))
+        check(match, "id")
+        return tuple(part.decode("ascii") for part in match.groups())
+
+
+def retire_pair(parent, stem, mode):
+    prefix = stem + ".q"
+    names = {name for name in os.listdir(parent) if name.startswith(prefix)}
+    raw, err = stem + ".events.jsonl", stem + ".err"
+    if mode == "fresh":
+        check(not names, stem)
+        vacant(parent, raw, err)
+        return 1
+    check(mode == "stale" and names, stem)
+    for n in range(1, len(names) + 1):
+        name = prefix + str(n)
+        check(name in names, name)
+        with attempt_dir(parent, name) as folder:
+            raw_id, err_id = read_pair(folder)
+            if n != len(names):
+                check(set(os.listdir(folder)) == {"events.jsonl", "stderr", "id"}, name)
+                file_id(folder, "events.jsonl", raw_id)
+                file_id(folder, "stderr", err_id)
+                continue
+            check(os.listdir(folder) == ["id"], name)
+            file_id(parent, raw, raw_id)
+            file_id(parent, err, err_id)
+            vacant(parent, stem + ".json", stem + ".output.md")
+            move_once(parent, err, folder, "stderr", err_id)
+            move_once(parent, raw, folder, "events.jsonl", raw_id)
+    return len(names) + 1
+
+
+def queue_exec(out, mode, command):
+    os.setsid()
+    stem = Path(out).name
+    raw, err = stem + ".events.jsonl", stem + ".err"
+    with capture_parent(out) as parent:
+        vacant(parent, stem + ".json", stem + ".output.md", stem + ".json.refusal.txt")
+        number = retire_pair(parent, stem, mode)
+        name = f"{stem}.q{number}"
+        os.mkdir(name, 0o700, dir_fd=parent)
+        os.fsync(parent)
+        with attempt_dir(parent, name) as folder:
+            stdout = exclusive(parent, raw)
+            stderr = exclusive(parent, err)
+            pair = (regular(os.fstat(stdout), raw), regular(os.fstat(stderr), err))
+            with os.fdopen(exclusive(folder, "id"), "wb") as handle:
+                handle.write(("raw=%s err=%s\n" % pair).encode("ascii"))
+                os.fsync(handle.fileno())
+            os.fsync(folder)
+            os.fsync(parent)
+            check(read_pair(folder) == pair, name)
+            file_id(parent, raw, pair[0])
+            file_id(parent, err, pair[1])
+            vacant(parent, stem + ".json", stem + ".output.md")
+            print(number, identity(os.fstat(parent)), *pair, flush=True)
+    os.dup2(stdout, 1)
+    os.dup2(stderr, 2)
+    os.close(stdout)
+    os.close(stderr)
+    os.execvp(command[0], command)
+
+
+def verify_capture(parent, stem, token):
+    if token.startswith("queue:"):
+        number, directory, raw, err = token[6:].split()
+        check(identity(os.fstat(parent)) == directory and re.fullmatch("[1-9][0-9]*", number), stem)
+        with attempt_dir(parent, f"{stem}.q{number}") as folder:
+            check(read_pair(folder) == (raw, err), stem)
+        file_id(parent, stem + ".err", err)
+    else:
+        reservation, raw = token.split()
+        verify_reservation(parent, stem, reservation)
+    file_id(parent, stem + ".events.jsonl", raw)
+    return raw
+
+
+def publish_result(helper, token, argv):
+    """Stage only derived outputs. The result is the last exclusive rename."""
+    raw, result, output = (Path(argv[argv.index(flag) + 1]) for flag in ("--raw", "--result", "--output"))
+    stem = raw.name.removesuffix(".events.jsonl")
+    sidecar = result.name + ".refusal.txt"
+    with capture_parent(raw) as parent:
+        expected = verify_capture(parent, stem, token)
+        vacant(parent, result.name, output.name, sidecar)
+        with tempfile.TemporaryDirectory(dir=raw.parent, prefix=".lane-result-") as tmp:
+            dest = Path(tmp)
+            for flag, path in (("--output", output), ("--result", result)):
+                argv[argv.index(flag) + 1] = str(dest / path.name)
+            # Use the same reader for success and veto/exhaustion. Pin each
+            # open separately: failure extraction reads the stream twice.
+            if os.path.samefile(helper, Path(__file__).with_name("lane_result.py")):
+                import runpy
+                reader = runpy.run_path(helper)
+                args = reader["_parser"]().parse_args(argv)
+
+                class BoundStream(type(raw)):
+                    def open(self, mode="rb"):
+                        fd = os.open(raw.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=parent)
+                        stream = os.fdopen(fd, mode)
+                        try:
+                            regular(os.fstat(fd), raw.name, expected)
+                        except OSError:
+                            stream.close()
+                            raise
+                        return stream
+
+                options = vars(args)
+                for key in ("result", "output", "handback"):
+                    options[key + "_path"] = options.pop(key)
+                options.pop("raw")
+                try:
+                    reader["build_result"](raw_path=BoundStream(raw), **options)
+                    rc = 0
+                except reader["Refusal"] as exc:
+                    rc = reader["_report_refusal"](exc, dest / sidecar)
+            else:
+                rc = subprocess.call([sys.executable, "-I", "-B", helper, *argv])
+            verify_capture(parent, stem, token)
+            vacant(parent, result.name, output.name, sidecar)
+            with attempt_dir(parent, dest.name) as stage:
+                if rc:
+                    if occupied(stage, sidecar):
+                        move_once(stage, sidecar, parent, sidecar, file_id(stage, sidecar))
+                    return rc
+                envelope = dest / result.name
+                document = json.loads(envelope.read_bytes())
+                document["output_path"] = str(output)
+                with envelope.open("w", encoding="utf-8") as handle:
+                    json.dump(document, handle, sort_keys=True, indent=2)
+                    handle.write("\n")
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                for name in (output.name, result.name):
+                    verify_capture(parent, stem, token)
+                    move_once(stage, name, parent, name, file_id(stage, name))
+    return 0
+
+
 def run(args):
-    with open(args.output, "w") as output, open(os.devnull) as input_file:
+    with launch_output(args) as output, open(os.devnull) as input_file:
         ready, release = os.pipe()
         try:
             child = subprocess.Popen([sys.executable, "-I", __file__, "_gated", str(ready),
@@ -411,6 +740,39 @@ def main():
         if allowed != b"1":
             return 1
         os.execvp(sys.argv[3], sys.argv[3:])
+    if len(sys.argv) > 2 and sys.argv[1] in ("select", "reserve", "config", "cleanup-config", "queue", "verify", "publish", "substantive"):
+        action, path, *rest = sys.argv[1:]
+        try:
+            if action == "select":
+                try:
+                    reserve_result(path, *rest, preview=True)
+                except FileNotFoundError:
+                    # A missing parent is created only after preflight.
+                    print(path)
+            elif action == "reserve":
+                reserve_result(path, *rest, preview=False)
+            elif action in ("config", "cleanup-config"):
+                config_file(action, path, *rest)
+            elif action == "queue":
+                queue_exec(path, rest[0], rest[1:])
+            elif action == "substantive":
+                with capture_parent(path) as parent:
+                    name = Path(path).name
+                    expected = verify_capture(parent, name.removesuffix(".events.jsonl"), rest[0])
+                    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+                    regular(os.fstat(fd), name, expected)
+                    os.set_inheritable(fd, True)
+                    os.execv(sys.executable, [sys.executable, "-I", "-B", rest[1],
+                                              "--check-substantive-raw", f"/dev/fd/{fd}"])
+            elif action == "verify":
+                with capture_parent(path) as parent:
+                    verify_capture(parent, Path(path).name, rest[0])
+            else:
+                return publish_result(path, rest[0], rest[1:])
+        except (OSError, ValueError) as error:
+            print(f"lane_capture_failed: {path}: {error}", file=sys.stderr)
+            return 2
+        return 0
     parser = argparse.ArgumentParser()
     modes = parser.add_subparsers(dest="mode", required=True)
     launch = modes.add_parser("run")
@@ -419,6 +781,9 @@ def main():
     launch.add_argument("--kind", required=True)
     launch.add_argument("--round", required=True)
     launch.add_argument("--output", required=True)
+    launch.add_argument("--reservation")
+    launch.add_argument("--result")
+    launch.add_argument("--previous")
     launch.add_argument("command", nargs=argparse.REMAINDER)
     check = modes.add_parser("unverified")
     check.add_argument("--scratch", required=True)
@@ -434,7 +799,13 @@ def main():
     if args.mode == "run":
         if args.command and args.command[0] == "--":
             args.command.pop(0)
-        return run(args)
+        if not args.reservation:
+            return run(args)
+        try:
+            return run(args)
+        except (OSError, ValueError) as error:
+            print(f"lane_capture_failed: {args.output}: {error}", file=sys.stderr)
+            return 2
     if args.mode == "unverified":
         return unverified(record_path(args.scratch, args.id, args.kind, args.round))
     if args.wait <= 0 or (not args.all and not args.ids) or (args.all and args.ids):

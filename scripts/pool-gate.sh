@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # pool-gate.sh — per-pool spawn cap and detached execution (CE1)
-# Usage: pool-gate.sh <pool> [--cap N] [--log <file>] [--wait] [--wait-max <secs>] [--drop-tool-updates] [--deadline <secs>] -- <cmd...>
+# Usage: pool-gate.sh <pool> [--cap N] [--log <file> | --queued-stderr <label>] [--wait] [--wait-max <secs>] [--drop-tool-updates] [--deadline <secs>] -- <cmd...>
 #        pool-gate.sh --print-pattern <pool>
 # --drop-tool-updates (only with --wait): the command's stdout reaches this
 # script's stdout and the log without its tool_execution_update event lines;
 # stderr is untouched. A filter that fails ends the run with exit 70.
+# --queued-stderr labels the already-open fd 2; the queue owns both sinks.
 # Env: POOL_GATE_PGREP_PATTERN_PREFIX — optional test seam; ANDed into the
 # pgrep pattern as <prefix>.*<pool-pattern>. Unset in production.
 #      POOL_GATE_WAIT_INTERVAL — seconds between --wait census reads (default 45).
 set -euo pipefail
 if [ "$#" -eq 1 ] && [ "$1" = "--help" ]; then
   printf '%s\n' \
-    'Usage: pool-gate.sh <pool> [--cap N] [--log <file>] [--wait] [--wait-max <secs>] [--drop-tool-updates] [--deadline <secs>] -- <cmd...>' \
+    'Usage: pool-gate.sh <pool> [--cap N] [--log <file> | --queued-stderr <label>] [--wait] [--wait-max <secs>] [--drop-tool-updates] [--deadline <secs>] -- <cmd...>' \
+    '       --queued-stderr requires --wait --drop-tool-updates and writes no log.' \
     '       pool-gate.sh --print-pattern <pool>' \
     'Limit concurrent pool spawns; run the command detached, or wait with --wait.'
   exit 0
@@ -92,7 +94,7 @@ require_pool_token() {
 
 usage_error() {
   echo "error: $1" >&2
-  echo "usage: pool-gate.sh <pool> [--cap N] [--log <file>] [--wait] [--wait-max <secs>] [--drop-tool-updates] [--deadline <secs>] -- <cmd...>" >&2
+  echo "usage: pool-gate.sh <pool> [--cap N] [--log <file> | --queued-stderr <label>] [--wait] [--wait-max <secs>] [--drop-tool-updates] [--deadline <secs>] -- <cmd...>" >&2
   echo "       pool-gate.sh --print-pattern <pool>" >&2
   exit 2
 }
@@ -372,6 +374,8 @@ pattern=$(pool_pattern "$pool") || exit 2
 
 cap=2
 log_file=""
+log_given=0
+queued_stderr=""
 wait_mode=0
 wait_max=5400
 wait_max_set=0
@@ -391,6 +395,12 @@ while [ $# -gt 0 ]; do
     --log)
       [ $# -ge 2 ] || usage_error "--log requires an argument"
       log_file="$2"
+      log_given=1
+      shift 2
+      ;;
+    --queued-stderr)
+      [ -z "$queued_stderr" ] && [ -n "${2:-}" ] || usage_error "--queued-stderr requires one nonempty label"
+      queued_stderr="$2"
       shift 2
       ;;
     --wait)
@@ -454,6 +464,9 @@ fi
 if [ "$drop_updates" -eq 1 ] && [ "$wait_mode" -eq 0 ]; then
   usage_error "--drop-tool-updates requires --wait"
 fi
+if [ -n "$queued_stderr" ] && { [ "$log_given" = 1 ] || [ "$wait_mode" != 1 ] || [ "$drop_updates" != 1 ]; }; then
+  usage_error "--queued-stderr requires --wait --drop-tool-updates without --log"
+fi
 
 wait_interval="${POOL_GATE_WAIT_INTERVAL:-45}"
 if [ "$wait_mode" -eq 1 ]; then
@@ -466,7 +479,7 @@ if [ "$wait_mode" -eq 1 ]; then
 fi
 
 
-if [ -z "$log_file" ]; then
+if [ -z "$queued_stderr" ] && [ -z "$log_file" ]; then
   log_file="/tmp/pool-gate-${pool}-$$.log"
 fi
 
@@ -509,6 +522,33 @@ fi
 recheck_pattern
 
 timeout_bin=$(resolve_timeout)
+
+if [ -n "$queued_stderr" ]; then
+  # Keep a reader in the gate group for each pipe. The command may close
+  # stdout while a descendant in timeout's group still holds stderr.
+  set +e
+  {
+    exec 3>&1
+    {
+      "$timeout_bin" "$deadline" "$@" 2>&1 1>&3 3>&- &
+      pid=$!
+      exec 3>&-
+      rc=0
+      echo "pid=${pid} log=${queued_stderr}" >&2 || rc=70
+      wait "$pid" || { status=$?; [ "$rc" = 70 ] || rc=$status; }
+      exit "$rc"
+    } | cat 3>&- >&2
+    nested=("${PIPESTATUS[@]}")
+    [ "${nested[1]}" = 0 ] || exit 70
+    exit "${nested[0]}"
+  } | python3 -I -B -c "$update_event_filter"
+  statuses=("${PIPESTATUS[@]}")
+  if [ "${statuses[1]}" -ne 0 ]; then
+    echo "pool-gate: pool_gate_filter_failed: the update-event filter exited ${statuses[1]}; the lane output is not trusted" >&2
+    exit 70
+  fi
+  exit "${statuses[0]}"
+fi
 
 if [ "$wait_mode" -eq 1 ]; then
   : >"$log_file"

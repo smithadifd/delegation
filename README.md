@@ -118,10 +118,7 @@ file, `scripts/anthropic_usage_live.py`, only when that file is present, and
 this repository does not include it; its `--token-command` and `--timeout`
 options are handed to that reader and do nothing without it. `scripts/review
 order` looks for the same file and, without it, reports the meter as
-unreadable. The entry for the plan meter in
-`skills/session-handoff/references/93-files.md` says that the meter reads
-Claude Code's stored login and calls the plan's usage address. Those two steps
-belong to the live reader file, so the meter in this repository does neither.
+unreadable.
 
 Other parts do use credentials, among them:
 

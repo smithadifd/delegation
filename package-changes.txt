@@ -3,4 +3,5 @@ add scripts/session-launch.sh loop
 add scripts/session_launch.py loop
 add scripts/tests/test_session_launch.py loop
 add skills-upstream.pin plumbing
+add skills/orchestrate/references/second-harness-builder-form.md loop
 shell scripts/tests/test_install_loop.py

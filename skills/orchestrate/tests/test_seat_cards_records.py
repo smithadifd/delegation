@@ -143,16 +143,21 @@ def assert_paragraph(path: Path, paragraph: str, why: str) -> None:
     assert count == 1, f"{path.name}: {why} (exact paragraph found {count} times)"
 
 
-# Two sentences every statement of the refusal rule shares: what counts as a
-# refusal, once in each file, and the only exception, beside each statement.
+# The text every statement of the refusal rule shares: what counts as a refusal
+# and what to do when a block's kind is unclear, once in each file, and the only
+# exception, beside each statement.
 REFUSAL_LAYERS = (
     "A denial is a refusal whatever layer enforces it, a sandbox included. Only a block "
     "that says nothing about permission, such as a path or a network address outside the "
     "sandbox's envelope, may be widened, and only by the thread that delegated the work."
 )
+REFUSAL_KIND = (
+    "When the delegating session cannot tell which kind a block is, it treats it as a refusal."
+)
 REFUSAL_EXCEPTION = (
-    "The only exception is one specific command or form that the refusal's own text names; "
-    "general advice to use other tools names no form."
+    "The only exception is one specific command or form that the refusal's own text gives as "
+    "the way to proceed; a command or form it names only to forbid, and general advice to use "
+    "other tools, are no exception."
 )
 
 # The paragraphs that hold the refusal, live checkout and refused probe rules.
@@ -219,7 +224,7 @@ REFUSED_BRIEF_WRITE = (
     "rule is final: do not write it again in other words, in parts or with another tool, "
     f"session or subagent. {REFUSAL_EXCEPTION} Report it and go "
     "on with the rest. A permission prompt a person can still answer is not a refusal; "
-    f"their no is. {REFUSAL_LAYERS}"
+    f"their no is. {REFUSAL_LAYERS} {REFUSAL_KIND}"
 )
 ROLL_REFUSED_PROBE = (
     "A builder's mutation table stands in for a refused reviewer probe only when all "
@@ -244,7 +249,7 @@ ROLL_REFUSAL = (
     "**A guard, classifier or permission refusal is final**, reads too: no rerun as a "
     f"script, reworded, split or by another tool, session or subagent. {REFUSAL_EXCEPTION} "
     "Report it and go on. A prompt a person can still answer is not a "
-    f"refusal; their no is. {REFUSAL_LAYERS} Guards deny COMPOUND lines: one command per call. Probe "
+    f"refusal; their no is. {REFUSAL_LAYERS} {REFUSAL_KIND} Guards deny COMPOUND lines: one command per call. Probe "
     "backups: session scratchpad, not `/tmp`."
 )
 ROLL_POST_MERGE = (
@@ -260,7 +265,7 @@ DIRECTOR_OWED_LOG = (
     "seat (`SendMessage`) that the denied step is final: it is not rerun as a script, "
     "reworded, split or done with another tool, session or subagent, and the seat "
     f"reports it and goes on with the rest. {REFUSAL_EXCEPTION} A "
-    f"permission prompt a person can still answer is not a refusal; their no is. {REFUSAL_LAYERS} Then "
+    f"permission prompt a person can still answer is not a refusal; their no is. {REFUSAL_LAYERS} {REFUSAL_KIND} Then "
     "update the count. Name each nudge in this tick's log line. Then read each watched "
     "seat's `<watch scratch>/pane-episodes.log`, attended or not: the launcher's watcher "
     "writes it, and `owed.log` never holds its lines. Each line's second field is "

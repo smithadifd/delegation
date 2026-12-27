@@ -156,7 +156,8 @@ REFUSAL_KIND = (
 )
 REFUSAL_EXCEPTION = (
     "The only exception is one specific command or form that the refusal's own text gives as "
-    "the way to proceed; a command or form it names only to forbid, and general advice to use "
+    "the way to proceed, and never a `!` command, a sandbox override, or a settings, permission "
+    "or allowlist change; a command or form it names only to forbid, and general advice to use "
     "other tools, are no exception."
 )
 

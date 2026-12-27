@@ -9,19 +9,19 @@ Every Claude harness seat launch MUST pass `--effort` explicitly; OMP seat launc
 
 The director tick's ledger drift checks (`scripts/ledger-drift.py` D1 and D6) cover merged-but-open rows.
 
-Immediately after the seat line, run `python3 ~/claude-toolkit/scripts/lanes/meter_board.py` and include its complete output exactly once in the opening receipt. Healthy and unavailable readings stay explicit and non-blocking, while a tight primary pool emits a factual notification, never a question or gate.
+Right after the seat line, run `python3 ~/claude-toolkit/scripts/lanes/meter_board.py` and include its complete output exactly once in the opening receipt. Healthy and unavailable readings stay explicit and non-blocking, while a tight primary pool emits a factual notification, never a question or gate.
 
 ## Throughput
 
 Keep at least three independent lanes in flight whenever at least three rows are unblocked; refill at once from the queue.
 
-For hotspot work, charter and land the seam PR first; start parallel work only after that boundary is stable, and never send concurrent builders into the same file.
+For hotspot work, charter and land the seam PR first; start parallel work only once it is stable, and never send concurrent builders into the same file.
 
 Design rows use their own design seat with [`../design-seat-brief.md`](../design-seat-brief.md); a design seat never hands off; for a loop row needing the person or judgment outside the rails, the seat stops where reached, never answers it, and runs `scripts/loop-adapter.sh handback <ITEM> handback` (`loop.done` outcome `handback`, lease released); the person resumes: `/ticket <id>`.
 
 The moment a PR is green and both reviews approve, send its merge ask; never hold approved PRs for a batch. Under a standing go, merge instead.
 
-When main moves, update only the pull request about to merge; wait for its CI, merge it with `scripts/merge-pr.sh`, then update the next one. Never update every open READY pull request after each merge: each update is a full CI run with six macOS-only jobs on four shared runners, and the queue wait grows with every fan-out. Merge trains are unavailable: `merge-pr.sh` refuses `--train`.
+When main moves, update only the pull request about to merge; wait for its CI, merge it with `scripts/merge-pr.sh`, then update the next one. Never update every open READY pull request after each merge: each update is a full CI run with six macOS-only jobs on four shared runners, and the queue wait grows with every fan-out. No merge trains: `merge-pr.sh` refuses `--train`.
 
 Route builders by row class. Docs, records and MECHANICAL rows go to the Claude Sonnet 5.5 Agent builder with `Agent(subagent_type: builder, model: sonnet)` (the return must name `claude-sonnet-5-5`), then Grok. Ordinary code at merge class two goes to Sonnet or Grok, underspent pool, then Opus. Guard, closure and merge-path rows go to Opus where the row names it, else Sol. Sol builds only where a row names it. Fable never builds or reviews (hook-refused). `Agent(subagent_type: builder, model: opus)` (or reviewer) first line `Builder reason: <why>` / `Reviewer reason: <why>`, or the hook refuses. Review is decided by ROW CLASS, never by builder, Gemini included: code rows (MC-2/MC-3, guard, merge path) get Sol plus a fresh Claude review whoever built them, Gemini included; docs and card rows (MC-0/MC-1) get one fresh Claude pass plus the batch's single second-family pass. `merge-pr.sh`'s two-family receipt check is unchanged. When the confined Sol lane cannot nest `sandbox-exec`, the row goes to Grok or Sonnet before Opus. Cap concurrent Claude builders at three per 5h window by default, the window read from `meter_board.py`. Never hand-ledger an Agent spawn; the next launch check adds its `spawns.tsv` row (fields `parent=`, `child=` owned by `scripts/lanes/spawn_ledger.py`).
 
@@ -37,7 +37,7 @@ For a reviewed fast-forward branch push, use the fixed command and permission
 line in [ff-push.md](../ff-push.md); for a builder's authority-text diff, [reviewed-patch.md](../reviewed-patch.md) (replaces per-file allow lines).
 
 Ledger proposals (`decisions-propose` at head); draft PRs; builder briefs; stamps: ledger writes only: `row-item.sh file|close|note|link-pr|builder|decisions-none` (replace the DONE stamp and roadmap ticket blocks; roadmaps keep only ticket-named prose; older ones close in place); after each `roll-verify.sh`, `builder <ID> --round N --envelope|--built-by` and `decisions-none` or a `decided:` note; `<watch-scratch>/ask-N.md`, `<watch-scratch>/asks.log`; `handoff-N.txt`; `done.txt`. Never wrapper, plist, secret, launchd, deploy, `chezmoi apply`, `~/.omp`, `~/.claude`. Builders never `gh` outside the assigned repo/worktree. Every brief names a `HANDBACK:` path **inside the lane's confinement envelope**: `<lane-scratch>/handback/<ID>-r<round>/handback-<row>.md`, `mkdir -p` it before dispatch. A confined lane may write ONLY its worktree, the git common dir, `~/.omp` and that directory (`--dry-run` on either launcher prints them); Claude lanes use `scripts/claude-lane.sh`. The sandbox DENIES `~/work/<wave>/handback-<row>.md`. Never the session scratchpad (dies with the seat).
-Every `lane-launch.sh` invocation names a caller-owned `*.json` result path;
+Every `lane-launch.sh` call names a caller-owned `*.json` result path;
 `roll-queue.sh` and `roll-post-fix.sh` publish the same contract at their
 `run-r<n>.json` and `grok-r<n>.json` paths. Read that `lane-result/v1` envelope
 for completion and requested/served identity evidence, then its
@@ -45,7 +45,6 @@ for completion and requested/served identity evidence, then its
 provider-qualified; served ids may be bare or a legitimate alias.
 Record both verbatim; DI17 refuses no mismatch. The sibling
 `*.events.jsonl` is raw OMP stdout for diagnosis, not the result.
-
 
 Render every builder brief, initial and fix round, with `scripts/mk-builder-brief.py` from a row-lines file (`roll-dispatch.sh`); match `--harness claude|omp`; never paste the envelope by hand or reuse briefs. Fill [builder-brief-template.md](../builder-brief-template.md) § Builder envelope. `--item ID` replaces `--row-lines`. Fixes >=2 replace brief-only election: `--round-kind evidence-only` (filed too) or raw row-line `ROUND KIND: evidence-only`; renderer-owned, never caller history. Quote/bullet/case/whitespace variants never elect; exact brief duplicates idempotent; record duplicates refuse.
 
@@ -55,7 +54,7 @@ Fixes: `--fix --unattended` (or `--attended`); same as `python3 ~/claude-toolkit
 
 Gated OMP builder form: dispatch through `scripts/roll-queue.sh`, whose pool-gate target is `codex sandbox … -- omp -p … < /dev/null`; never reconstruct or bypass its confinement wrapper. Gemini builder lane: Gemini ≤ 4 concurrent on a 5h pool; a lane that hits QUOTA_EXHAUSTED after its commit still lands.
 
-A direct scripts/lane-launch.sh --kind build launch requires --return-check <toolkit>/skills/orchestrate/builder_return_check.py; the pool-gated dispatch route above is unchanged.
+A direct scripts/lane-launch.sh --kind build launch requires --return-check <toolkit>/skills/orchestrate/builder_return_check.py; the pool-gated route above is unchanged.
 
 ## Channel
 `<watch-scratch>/ask-N.md` ↔ `reply-N.md`.
@@ -77,7 +76,7 @@ A seat started by hand attaches its watcher with the command in `skills/launch-s
 Kickoff `MERGE RUNG:` / `session-handoff` § 5: claude-toolkit / dotfiles-core / launchd-kit = recommend (READY; Andrew or director on item-listed go). Foundry docs = session-owned landing. Never merge a recommend-rung PR on this seat's own authority.
 
 ## Verification rails
-Any `HH:MM` written to a ledger or handoff packet is copied from `date '+%Y-%m-%d %H:%M %Z'`, run in the same turn immediately before writing, never an estimate; include the date when a block crosses midnight. Check stamped Markdown with `python3 ~/claude-toolkit/skills/_lib/stamp_lint.py <path>` before handing it off. Log and ping from a file: `bash <scratch>/log.sh <file>` (stamps UTC; no inline echo/date/redirect), `bash <scratch>/ping.sh <file> [--fyi]` (no force-push/rm -rf/reset --hard in it).
+Any `HH:MM` written to a ledger or handoff packet is copied from `date '+%Y-%m-%d %H:%M %Z'`, run in the same turn immediately before writing, never an estimate; include the date when a block crosses midnight. Check stamped Markdown with `python3 ~/claude-toolkit/skills/_lib/stamp_lint.py <path>` before hand-off. Log and ping from a file: `bash <scratch>/log.sh <file>` (stamps UTC; no inline echo/date/redirect), `bash <scratch>/ping.sh <file> [--fyi]` (no force-push/rm -rf/reset --hard in it).
 
 New rails/card lines name what they replace; `scripts/ci/size-pins.tsv` pins this file's size; each cut row lowers it in its PR; raising it needs deliberate review.
 Ceremony cuts (pinned merge after a CI-only update; light review for record-only docs): `skills/_lib/standards/trust-ladder.md` § 4. Instantiation III — /orchestrate merge classes. They replace receipt-only update rounds and per-PR two-family review of record-only docs.
@@ -88,7 +87,7 @@ This file and the files its JIT: lines name are the whole ROLL card. Text it cit
 
 **Reproduce before you audit.** For a "CI-only" failure, `HARNESS_ROOT=/nonexistent/foundry` reproduces the runner's resolution here. Put the observed command and its summary line in the builder brief.
 
-**Re-derive an inherited diagnosis before it drives a remedy.** If a packet or brief cites `file:line`, re-read those lines at brief-writing time, before they choose the work.
+**Re-derive an inherited diagnosis before it drives a remedy.** If a packet or brief cites `file:line`, re-read it at brief-writing time, before it chooses the work.
 
 **Chart contract lint.** Before filing: `pre_seat_lint.py --body-file <body> --row <ID>`; item lint rechecks the newest spec before dispatch.
 
@@ -104,7 +103,7 @@ The launch budget is counted from `spawns.tsv` deduped by agent id, never by han
 
 **Review convergence (CONFIRMED — NY-209, 2026-09-29).** From round 3 on, a finding that is neither a regression nor something that defeats the contract OUTCOME nor one of the correctness findings below becomes a follow-up NIT. A regression introduced by a fix stays a BUG. A regression check still runs every round. The final-round builder escalation is in foundry `standards/model-routing.md` § Builder ladder (log in packet § 7). A cap park carries a `cause:` from SKILL.md § 7's park shape. From review round 3, run the blind (no-tools) review lane only if round 2 changed files outside the round-2 findings' own paths.
 
-**Research and topic page convergence.** For research/topic-page rows, run `mk-docs-review.sh` with `REVIEW_PAGE_KIND=research` or `REVIEW_PAGE_KIND=topic`. Review against the contract OUTCOME. Round 1: capture the reviewer's numbered `R1-CHECKLIST` as a durable file and freeze its exact text. Rounds 2–3: pass it as `REVIEW_R1_CHECKLIST_FILE`; composer refuses a missing, empty, or unnumbered checklist and freezes its `.sha256` digest sidecar on first use, refusing later changes. A reviewer may then block only for a false claim or an item on that checklist. A page correctness finding is a FALSE CLAIM under this rule. Newly noticed omissions go on `Known gaps`, no extra round. After round 3, correct or remove any false claim in the landing commit without another review round; list only unresolved frozen-checklist items and newly noticed omissions under `Known gaps`, then land the page. This page-specific block rule governs the card's round-3 convergence rule; do not append `Review corrections` sections to the page.
+**Research and topic page convergence.** For research/topic-page rows, run `mk-docs-review.sh` with `REVIEW_PAGE_KIND=research` or `REVIEW_PAGE_KIND=topic`. Review against the contract OUTCOME. Round 1: capture the reviewer's numbered `R1-CHECKLIST` as a durable file and freeze its exact text. Rounds 2–3: pass it as `REVIEW_R1_CHECKLIST_FILE`; composer refuses a missing, empty, or unnumbered checklist and freezes its `.sha256` sidecar on first use, refusing later changes. A reviewer may then block only for a false claim or an item on that checklist. A page correctness finding is a FALSE CLAIM here. Newly noticed omissions go on `Known gaps`, no extra round. After round 3, correct or remove any false claim in the landing commit without another round; list only unresolved frozen-checklist items and newly noticed omissions under `Known gaps`, then land the page. This page-specific block rule governs the card's round-3 convergence rule; do not append `Review corrections` sections to the page.
 
 **Correctness findings are never NITs (#706 → #721).** At any review round, the orchestrator cannot rule a reviewer finding of data loss, truncation, a fail-open, a guard bypass, or a race a NIT. Give it a fix round, or write a waiver citing why the path is unreachable and include that waiver in the close's decisions digest. This exception also governs the round-3 convergence rule above.
 
@@ -116,7 +115,7 @@ A `NOT-COUNTED` blind verdict (exit code 5) is re-run once; if it remains `NOT-C
 
 **Width-cap every SoT grep.** `roadmaps/wave-current.md` is ~9 MB with paragraph-length one-line headings, so page it only through `python3 /Users/andrew/claude-toolkit/skills/_lib/sot_rows.py section <sot>` with `--queue <letters>`, `--sessions --last 1` or `--heading '<exact ## heading prefix>'`.
 
-**Guarded splice on the SoT, and compare in the guard's own unit.** Byte-match every anchor before writing; splice bottom-up to preserve line numbers. `awk length()` counts BYTES, Python `len()` CHARACTERS. Assert a POST-condition too.
+**Guarded splice on the SoT, and compare in the guard's own unit.** Byte-match every anchor before writing; splice bottom-up to keep line numbers. `awk length()` counts BYTES, Python `len()` CHARACTERS. Assert a POST-condition too.
 
 **Fire the Discord ping, then open the Ask — serialized, never parallel.** Write the ask file inside the seat's `<scratch>`, then run `launchd-kit/elect.sh --scratch <scratch> <ask-file>` in its own completed Bash call (or `/Users/andrew/claude-toolkit/launchd-kit/notify-owner.sh` in its own completed call). Observe/print the notification result (`discord-notify: ok (204)` or the printed failure). Only then open native `AskUserQuestion` / OMP `ask`. A non-204 prints the failure and still opens the Ask. ROLL pings unconditionally.
 Merge: home rule (§ Merging at home). Merge in one bare call: run the line `roll-land.sh` printed after `MERGE-ASK`; it is `/Users/andrew/claude-toolkit/scripts/merge-pr.sh <PR URL> <full sha> --items <row id>` (a printed `--receipts` is ignored); after a branch update replace only its SHA. A harden needs a ledger child item and a waiver is a ledger grant. Review receipts stay in the `<scratch>/receipts` store `scripts/review run` wrote, never a copy or hand-built one; its reader refuses a store overlapping a lane-writable root it can name, and unindexed receipts. By close send one `notify-owner.sh --fyi` digest per batch; merges never wait. Asks use plain form.
@@ -144,7 +143,7 @@ JIT: when you observe the wave complete (its last row lands, or a handoff you ad
 ## Commands
 `gh` writes, `cmux`, `node …codex-companion.mjs` dispatches and merges run bare: one per Bash call; no `cd &&`, `env`/variable prefix or pipe. A compound rule mismatch prompts the whole line. On denial, hand up the exact allow line; never probe. Foreign-cwd merge: `<toolkit>/scripts/merge-pr.sh <PR URL> <full sha> --items ID[,ID]`; `<toolkit>` = absolute toolkit checkout path; SHA: live full lowercase 40-hex head; ids: PR's ledger items. Optional `--remediation=JOB[,JOB...]` needs a standing grant; dispatch: `--cwd`, never `cd`. Read-only pipelines needing no allow rule are unaffected.
 
-**A guard, classifier or permission refusal is final**, reads too: no rerun as a script, reworded, split or by another tool, session or subagent. The only exception is one specific command or form that the refusal's own text gives as the way to proceed; a command or form it names only to forbid, and general advice to use other tools, are no exception. Report it and go on. A prompt a person can still answer is not a refusal; their no is. A denial is a refusal whatever layer enforces it, a sandbox included. Only a block that says nothing about permission, such as a path or a network address outside the sandbox's envelope, may be widened, and only by the thread that delegated the work. When the delegating session cannot tell which kind a block is, it treats it as a refusal. Guards deny COMPOUND lines: one command per call. Probe backups: session scratchpad, not `/tmp`.
+**A guard, classifier or permission refusal is final**, reads too: no rerun as a script, reworded, split or by another tool, session or subagent. The only exception is one specific command or form that the refusal's own text gives as the way to proceed, and never a `!` command, a sandbox override, or a settings, permission or allowlist change; a command or form it names only to forbid, and general advice to use other tools, are no exception. Report it and go on. A prompt a person can still answer is not a refusal; their no is. A denial is a refusal whatever layer enforces it, a sandbox included. Only a block that says nothing about permission, such as a path or a network address outside the sandbox's envelope, may be widened, and only by the thread that delegated the work. When the delegating session cannot tell which kind a block is, it treats it as a refusal. Guards deny COMPOUND lines: one command per call. Probe backups: session scratchpad, not `/tmp`.
 
 After a merge exits 0 under `--match-head-commit`, run the confirming `gh pr view` as a bare call. If the confirm is denied, still launch CLOSE; the successful merge is authoritative and the denied read does not block close.
 

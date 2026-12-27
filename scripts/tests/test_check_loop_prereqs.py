@@ -932,6 +932,20 @@ def test_a_plugin_the_gate_loads_passes(plugin, monkeypatch):
     assert prereqs.check_ledger().status == "PASS"
 
 
+def test_gate_accepts_ledger_hooks_0_8_1(plugin, monkeypatch):
+    use(plugin, monkeypatch)
+    write_manifest(plugin.folder, name="ledger-hooks", version="0.8.1")
+    write_package(plugin.folder, "0.8.1")
+    assert gate_load(plugin, monkeypatch) is None
+
+
+def test_gate_refuses_ledger_hooks_0_8_0(plugin, monkeypatch):
+    use(plugin, monkeypatch)
+    write_manifest(plugin.folder, name="ledger-hooks", version="0.8.0")
+    write_package(plugin.folder, "0.8.0")
+    assert gate_load(plugin, monkeypatch) == "ledger_version_unsupported"
+
+
 def test_a_ledger_pass_ends_with_what_the_gate_does_beyond_it(plugin, monkeypatch, capsys):
     use(plugin, monkeypatch)
     prereqs.main([])

@@ -465,6 +465,90 @@ PY
     fail "drop: a filter that dies before reading ends the gate with exit 70 (rc=$rc)"
   fi
 
+  mkdir "$d/trace"
+  printf '#!/bin/sh\necho tee >>"%s"\nexec "%s" "$@"\n' "$d/tees" "$(command -v tee)" > "$d/trace/tee"
+  chmod +x "$d/trace/tee"
+  queued_gate() {
+    local name="$1" mode="$2"
+    shift 2
+    FILTER_MODE="$mode" PATH="$d/trace:$d/py-shim:$d/no-holders:$PATH" /bin/bash "$GATE" xai --cap 9 \
+      --queued-stderr "$d/$name.err" --wait --drop-tool-updates -- "$@" >"$d/$name.out" 2>"$d/$name.err"
+  }
+  rc=0
+  queued_gate queued "" bash -c 'cat "$1"; cat "$2" >&2; printf diagnostic-tail >&2; exit 42' \
+    _ "$d/mixed.in" "$d/stderr.in" || rc=$?
+  { cat "$d/stderr.in"; printf diagnostic-tail; } > "$d/diagnostics.want"
+  python3 -B - "$d/queued.err" "$d/diagnostics.got" <<'PY'
+import re, sys
+from pathlib import Path
+data = Path(sys.argv[1]).read_bytes()
+Path(sys.argv[2]).write_bytes(re.sub(rb"(?m)^pid=[0-9]+ log=[^\n]*\n", b"", data))
+PY
+  if [ "$rc" = 42 ] && cmp -s "$d/mixed.want" "$d/queued.out" &&
+    grep -q "^pid=[0-9][0-9]* log=$d/queued.err$" "$d/queued.err" &&
+    cmp -s "$d/diagnostics.want" "$d/diagnostics.got"; then
+    pass "queued: exact filtered bytes, separate diagnostics and command exit"
+  else
+    fail "queued: expected filtered bytes, diagnostic tail and exit 42 (got $rc)"
+  fi
+  if queued_gate qtail "" cat "$d/tail.in" && cmp -s "$d/tail.in" "$d/qtail.out"; then
+    pass "queued: unterminated tail"
+  else
+    fail "queued: lost unterminated tail"
+  fi
+  queued_gate qlive "" bash -c 'echo ready; for n in {1..100}; do
+    grep -qx ready "$1" && exit 0; sleep 0.05; done; exit 1' _ "$d/qlive.out" &&
+    pass "queued: live flush" || fail "queued: no live flush"
+  for mode in fail-now forward-then-fail; do
+    rc=0
+    queued_gate qfail "$mode" cat "$d/plain.in" || rc=$?
+    if [ "$rc" = 70 ] && grep -q pool_gate_filter_failed "$d/qfail.err" &&
+      { [ "$mode" = fail-now ] || grep -q agent_end "$d/qfail.out"; }; then
+      pass "queued: filter $mode is fatal"
+    else
+      fail "queued: filter $mode was not fatal (got $rc)"
+    fi
+  done
+  [ ! -e "$d/tees" ] && pass "queued: no transient tee" || fail "queued: transient duplicate sink"
+  for bad in duplicate log missing-wait missing-filter empty; do
+    opts=(--queued-stderr "$d/unused" --wait --drop-tool-updates)
+    case "$bad" in
+      duplicate) opts+=(--queued-stderr again) ;;
+      log) opts+=(--log "") ;;
+      missing-wait) opts=(--queued-stderr label --drop-tool-updates) ;;
+      missing-filter) opts=(--queued-stderr label --wait) ;;
+      empty) opts=(--queued-stderr "" --wait --drop-tool-updates) ;;
+    esac
+    rc=0
+    PATH="$d/no-holders:$PATH" /bin/bash "$GATE" xai "${opts[@]}" -- touch "$d/spawned" 2>"$d/bad.err" || rc=$?
+    if [ "$rc" = 2 ] && [ ! -e "$d/spawned" ]; then
+      pass "queued: $bad refused before spawn"
+    else
+      fail "queued: $bad did not refuse before spawn"
+    fi
+  done
+  # A writer outliving the timeout leader holds only stderr.
+  if queued_gate qdrain "" bash -c 'exec 1>&-; (sleep 1; printf last >&2) &' &&
+    [ "$(tail -c 4 "$d/qdrain.err")" = last ]; then
+    pass "queued: drains late stderr before returning"
+  else
+    fail "queued: lost late stderr"
+  fi
+  for sink in stdout stderr; do
+    rc=0
+    (
+      if [ "$sink" = stdout ]; then exec 1>&-; else exec 2>&-; fi
+      PATH="$d/no-holders:$PATH" /bin/bash "$GATE" xai --cap 9 --queued-stderr label \
+        --wait --drop-tool-updates -- bash -c 'echo event; echo diagnostic >&2'
+    ) >"$d/sink.out" 2>"$d/sink.err" || rc=$?
+    [ "$rc" = 70 ] && pass "queued: failed $sink sink is fatal" || fail "queued: $sink sink failure returned $rc"
+  done
+  printf '#!/bin/sh\nexit 9\n' > "$d/trace/cat"
+  chmod +x "$d/trace/cat"
+  rc=0
+  queued_gate relay "" bash -c 'echo diagnostic >&2' || rc=$?
+  [ "$rc" = 70 ] && pass "queued: failed relay is fatal" || fail "queued: relay failure returned $rc"
+
   rc=0
   FILTER_ARGV_RECORD="$d/filter.argv" drop_gate argv "" true || rc=$?
   matched=""

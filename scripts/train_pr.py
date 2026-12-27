@@ -647,6 +647,7 @@ TRAIN_SOLO_PATTERNS = (
     "scripts/review_receipts.py",
     "scripts/receipt-lane-folders.txt",
     "guard-paths.json",
+    "guard-paths.d/**",
     "scripts/base_in_head.py",
     "scripts/train-pr.sh",
     "scripts/train_pr.py",

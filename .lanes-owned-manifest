@@ -17,6 +17,7 @@ LICENSE
 README.md
 SECURITY.md
 VENDORING.md
+agents/close-escalation-reviewer.md
 agents/contract-lint.md
 conftest.py
 core-vendor.pin
@@ -30,6 +31,10 @@ guard-path-examples.d/plumbing.json
 guard-path-examples.d/review-runner.json
 guard-path-examples.d/seats.json
 guard-path-examples.json
+guard-paths.d/.keep
+guard-paths.d/adapters.json
+guard-paths.d/jobs.json
+guard-paths.d/seats.json
 guard-paths.json
 install.sh
 job-host-vendor.pin
@@ -64,6 +69,7 @@ scripts/check-lanes-core.py
 scripts/check-lanes-vendor.py
 scripts/check-layers.py
 scripts/check-ledger-vendor.py
+scripts/check-loop-prereqs.py
 scripts/check-loop-seats-vendor.py
 scripts/check-no-person.py
 scripts/check-patched-tree.sh
@@ -187,6 +193,8 @@ scripts/seat-open.sh
 scripts/seat-ping.sh
 scripts/seat_attrib.py
 scripts/seat_holder.py
+scripts/session-launch.sh
+scripts/session_launch.py
 scripts/summarize-handback
 scripts/tests/conftest.py
 scripts/tests/fixtures/apply_reviewed_patch/dot_claude/rules/harness-home.md
@@ -314,6 +322,7 @@ scripts/tests/test-worktree-census.sh
 scripts/tests/test_adapter_registry.py
 scripts/tests/test_apply_reviewed_patch.py
 scripts/tests/test_birth_probe.py
+scripts/tests/test_check_loop_prereqs.py
 scripts/tests/test_checkin.py
 scripts/tests/test_claimed_commit_check.py
 scripts/tests/test_claude_lane.py
@@ -326,6 +335,7 @@ scripts/tests/test_director_tools.py
 scripts/tests/test_draft_round_required_jobs.py
 scripts/tests/test_ff_push.py
 scripts/tests/test_hardening_debt.py
+scripts/tests/test_install_loop.py
 scripts/tests/test_lane_engine.py
 scripts/tests/test_lane_engine_counterfactual.py
 scripts/tests/test_lane_engine_identity.py
@@ -378,6 +388,7 @@ scripts/tests/test_row_item.py
 scripts/tests/test_seat_attrib.py
 scripts/tests/test_seat_helpers.py
 scripts/tests/test_seat_open.py
+scripts/tests/test_session_launch.py
 scripts/tests/test_train_pr.py
 scripts/tests/test_train_reader.py
 scripts/tests/test_wait_lane_result_race.py
@@ -404,6 +415,7 @@ scripts/waste-audit.py
 scripts/watch-pane-prompt.py
 scripts/work_kind_model.py
 scripts/worktree-census.sh
+skills-upstream.pin
 skills/_lib/contract_grammar.py
 skills/_lib/election_record.py
 skills/_lib/lane_picks.py
@@ -1010,6 +1022,7 @@ skills/work/tests/test_work_review.py
 skills/work/tests/test_work_wave.py
 skills/work/work_loop.py
 skills/work/work_wave.py
+templates/harness-root/standards/trust-grants.md
 test-launch-seat.sh
 test-mcp-json-rail.sh
 test-pool-gate.sh

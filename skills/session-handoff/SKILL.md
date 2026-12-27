@@ -50,7 +50,16 @@ at all, worked or fresh; DE-7 and DE-8 both failed the in-seat close for exactly
 this reason and closed by hand-written packet instead. Consequences:
 
 - **A full close defaults to one fresh CLOSE process.** Launch it with
-  `scripts/launch-seat.sh launch --kind CLOSE`; it owns flow entrance, every
+  `scripts/session-launch.sh close <ITEM>` for the first worked row in the
+  packet. Pass `--harness claude --model <model> --name <name>`, optional
+  `--effort <effort>`, and absolute paths for
+  `--brief <packet> --scratch <shared scratch> --worktree <repo>:<dir>`.
+  With no launcher registered, the command records the close as owed in
+  `LEDGER_DB` (an absolute path to the existing ledger) and prints a line
+  for the person to run. For an empty worked list use
+  `scripts/session-launch.sh close --no-worked-rows` with the same options:
+  the close still launches or prints, with no item to record or clear.
+  The fresh process owns flow entrance, every
   step, the one canonical ledger heading, all write-back rails, continuation
   publication, and its own delivery. It runs `/session-handoff --write` from
   the supplied packet and scratch paths. It does not use WRAP/STOP succession.

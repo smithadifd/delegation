@@ -582,9 +582,21 @@ It names entries it keeps. A missing or invalid link record leaves all links
 in place. If installation stopped between creating a link or settings file and
 recording it, a retry won't claim it and removal will keep it.
 
-Limit: if removal stops before it updates the link record, a deleted link you remake identically is deleted by the second run.
+Limit: while the link record lists a link to this checkout, the next removal
+deletes an identical link at that path, even one you deleted and made again.
 Run `bash install.sh --loop` from the same checkout to restore it along with
 the rest of the loop.
+
+The settings file has the same limit, with or without a stopped removal.
+While this checkout's record `lane-protected-paths.loop-install` is beside
+it, removal deletes a `lane-protected-paths.json` in `harness-core` that
+matches the record, even one you deleted and wrote again with the same
+bytes. A removal that stops between deleting the settings file and deleting
+the record leaves the record. The next removal from this checkout deletes the
+record, and with it a matching settings file if one is there by then; a file
+there that does not match is kept, with the record, and both are named. To
+keep a file with those bytes, write it after a removal has deleted the record:
+with no record there, install and removal leave it as it is.
 
 Empty folders stay. Removal needs no network or tag. Your ledger and other
 settings are not touched. Check any links it kept before deleting the checkout

@@ -637,6 +637,29 @@ def test_a_remove_cut_between_the_settings_file_and_its_record_is_finished_by_a_
     assert f"Kept, not provably written by this checkout: {account.old_settings}\n" in done.stdout
 
 
+@pytest.mark.parametrize("record_there", [True, False])
+@pytest.mark.parametrize("stopped", [True, False])
+def test_remove_deletes_a_settings_file_written_again_only_while_its_record_is_there(
+    release: Path, account: Account, stopped: bool, record_there: bool
+) -> None:
+    installed(release, account)
+    same = account.settings.read_bytes()
+    if stopped:
+        # Seven links, the link record and the settings file are deleted before the settings record.
+        stop_at(release, account, "unlink", 10, "--loop", "--remove")
+        assert not account.links.exists()
+    else:
+        account.settings.unlink()
+    assert not account.settings.exists() and account.record.exists()
+    if not record_there:
+        account.record.unlink()
+    account.settings.write_bytes(same)
+    done = run_install(release, account, "--loop", "--remove")
+    assert done.returncode == 0, done.stderr
+    assert not account.record.exists(), "removal left the settings record"
+    assert account.settings.exists() is not record_there
+
+
 @pytest.mark.parametrize("remove", [False, True])
 def test_held_lock_refuses_both_commands(release: Path, account: Account, remove: bool) -> None:
     if remove:

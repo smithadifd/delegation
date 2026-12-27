@@ -57,11 +57,9 @@ SOL_RECEIPT_LANES = frozenset({"sol", "codex"})
 # which the merge and READY gates read (review_receipts.sol_refusal_problem);
 # any other failure of the rephrased run is a plain crash. No refusal runs
 # Codex, and every other Sol failure stays a crash. A refusal is read only
-# from a stream the attempt's own launch wrote in this invocation: every
-# attempt's result, log and events are removed before the first launch
-# (clear_launch_targets), and the detector reads a stream only when its
-# file changed since that attempt launched (written_since). A launcher
-# that fails before it writes events is a plain crash.
+# from a stream the attempt's own launch wrote in this invocation. Select a
+# fresh family and require both the selected path and the writer identity.
+# A launcher that fails before it writes events is a plain crash.
 SOL_FALLBACK_CODE = "cyber_policy"
 SOL_REPHRASE_LINE = f"review_run_sol_refused_rephrase: code={SOL_FALLBACK_CODE}"
 SOL_REFUSED_TWICE = "review_run_sol_refused_twice"
@@ -489,7 +487,7 @@ MALFORMED_JSON_LINE = "lane_return_malformed_json"
 
 # What lane-launch.sh writes beside the result file it is given, named from the
 # result's stem (<result minus .json>): the raw events, the lane's output, the
-# OMP config, and each capacity attempt's copy of the raw events.
+# OMP config, capacity archive and both spellings of legacy attempt files.
 LAUNCHER_DERIVED_SUFFIXES = (
     ".events.jsonl",
     ".output.md",
@@ -498,12 +496,75 @@ LAUNCHER_DERIVED_SUFFIXES = (
     ".events.attempt-2.jsonl",
     ".events.jsonl.attempt-1",
     ".events.jsonl.attempt-2",
+    ".capture",
+    ".json.refusal.txt",
 )
 
 
 def launcher_derived_paths(result: Path) -> tuple[Path, ...]:
     stem = str(result)[: -len(".json")]
     return tuple(Path(stem + suffix) for suffix in LAUNCHER_DERIVED_SUFFIXES)
+
+
+def sol_paths(stem: Path) -> tuple[Path, Path, Path]:
+    return Path(f"{stem}.brief.md"), Path(f"{stem}.result.json"), Path(f"{stem}.launcher.log")
+
+
+def sol_targets(stem: Path) -> tuple[Path, ...]:
+    brief, result, log = sol_paths(stem)
+    return brief, result, log, *launcher_derived_paths(result)
+
+
+def sol_family(stem: Path) -> tuple[Path, ...]:
+    return (
+        *sol_targets(stem), *sol_targets(Path(f"{stem}.retry")), *sol_targets(Path(f"{stem}.rephrase")),
+        Path(f"{stem}.output.md"), Path(f"{stem}.raw.json"), Path(f"{stem}.attribution.json"),
+        Path(f"{stem}.patch"),
+    )
+
+
+def occupied_targets(paths: tuple[Path, ...]) -> list[Path]:
+    held = []
+    for path in paths:
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise ReviewRunError(f"review_run_path_invalid: {path}") from exc
+        if stat.S_ISLNK(info.st_mode):
+            refuse(f"review_run_symlink_refused: {path}")
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.geteuid():
+            refuse(f"review_run_path_invalid: {path}")
+        held.append(path)
+    return held
+
+
+def fresh_sol_stem(requested: Path) -> Path:
+    stem = requested
+    number = 0
+    while occupied_targets(sol_family(stem)):
+        number += 1
+        stem = Path(f"{requested}.rerun-{number}")
+    return stem
+
+
+def require_vacant(paths: tuple[Path, ...]) -> None:
+    held = occupied_targets(paths)
+    if held:
+        refuse(f"review_run_path_invalid: {held[0]}")
+
+
+def write_sol_brief(stem: Path, text: str) -> None:
+    require_vacant(sol_targets(stem))
+    brief, _, _ = sol_paths(stem)
+    try:
+        with os.fdopen(os.open(brief, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600), "wb") as handle:
+            handle.write(text.encode())
+            handle.flush()
+            os.fsync(handle.fileno())
+    except OSError as exc:
+        raise ReviewRunError(f"review_run_write_failed: {brief}") from exc
 
 
 def launcher_named_malformed_json(launcher_log: Path) -> bool:
@@ -2948,7 +3009,7 @@ def parse_claude_result(raw_path: Path) -> tuple[str, list[str], str]:
 
 def parse_sol_result(result_path: Path) -> tuple[str, str, str, str]:
     try:
-        document = json.loads(result_path.read_text(encoding="utf-8"))
+        document = json.loads(read_no_follow(str(result_path)))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ReviewRunError("review_run_sol_result_invalid") from exc
     if not isinstance(document, dict) or document.get("schema") != "lane-result/v1":
@@ -2966,6 +3027,9 @@ def parse_sol_result(result_path: Path) -> tuple[str, str, str, str]:
         or not raw
         or not isinstance(handback, str)
         or not handback
+        or raw != str(launcher_derived_paths(result_path)[0])
+        or output != str(launcher_derived_paths(result_path)[1])
+        or len(occupied_targets((result_path, Path(raw), Path(output)))) != 3
     ):
         refuse("review_run_sol_result_invalid")
     return served.strip(), output, raw, handback
@@ -4144,13 +4208,10 @@ class ToolFreeLane:
                 )
                 served, _, text = parse_claude_result(raw)
             else:
-                brief = self.path(name, ".brief.md")
-                result = self.path(name, ".result.json")
-                log = self.path(name, ".launcher.log")
+                stem = fresh_sol_stem(self.path(name, ""))
+                brief, result, log = sol_paths(stem)
                 lane_id = f"{self.review_id}-{name}"
-                for target in (brief, result, log, *launcher_derived_paths(result)):
-                    refuse_symlink(target)
-                atomic_write(brief, prompt + "\n")
+                write_sol_brief(stem, prompt + "\n")
                 command = [
                     lane_launcher(self.script_dir), "--scratch", str(self.scratch),
                     "--kind", "blind", "--id", lane_id, "--round", str(self.round_number),
@@ -4162,8 +4223,8 @@ class ToolFreeLane:
                     f"{lane_id}:blind:r{self.round_number}",
                 ]
                 try:
-                    run_captured(
-                        command, self.worktree, log, capture_stderr=True,
+                    run_sol_capture(
+                        command, self.worktree, log,
                         lane_run=self.lane_run, termination=self.termination,
                     )
                 finally:
@@ -7843,25 +7904,105 @@ def sol_refusal_record(
     return {"schema": reader.SOL_REFUSAL_SCHEMA, "code": SOL_FALLBACK_CODE, "attempts": recorded}
 
 
-def clear_launch_targets(paths: tuple[Path, ...]) -> None:
-    """Remove what an earlier invocation left at a Sol attempt's write targets.
+def run_sol_capture(command: list[str], cwd: Path, log: Path, *,
+                    lane_run: LaneRun, termination: ParentTerminationHandler) -> None:
+    """Require an exact destination and a closed, single-link stream from this launch."""
+    result = Path(command[-1])
+    raw = launcher_derived_paths(result)[0]
+    require_vacant((result, log, *launcher_derived_paths(result)))
+    before = file_identity(raw)
+    failure = None
+    try:
+        run_captured([command[0], "--exact-result", *command[1:]], cwd, log, capture_stderr=True,
+                     lane_run=lane_run, termination=termination)
+    except LaneFailed as exc:
+        failure = exc
+    try:
+        lines = read_no_follow(str(log)).decode("utf-8", errors="replace").splitlines()
+        info = raw.lstat()
+    except OSError as exc:
+        if failure is not None:
+            raise failure
+        raise ReviewRunError("review_run_sol_result_invalid") from exc
+    expected = {"LANE_RESULT_PATH": str(result), "LANE_RAW_OUTPUT_PATH": str(raw),
+                "LANE_CAPTURE_ID": f"{info.st_dev}:{info.st_ino}"}
+    if (before is not None or not written_since(raw, before) or not stat.S_ISREG(info.st_mode)
+            or info.st_nlink != 1 or info.st_uid != os.geteuid()
+            or any([line for line in lines if line.startswith(key + "=")] != [f"{key}={value}"]
+                   for key, value in expected.items())):
+        if failure is not None:
+            raise failure
+        refuse("review_run_sol_result_invalid")
+    if failure is not None:
+        failure.captured_identity = file_identity(raw)
+        raise failure
 
-    A round's scratch can be reused after the head moved, so a file already
-    at an attempt's result, log or events path may be an earlier run's.
-    Every path is checked first, and a symlink at any of them refuses with
-    nothing removed; then each is removed, a missing one not an error. So
-    whatever stands at these paths after the launch, the launch wrote.
-    """
-    for path in paths:
-        refuse_symlink(path)
-    for path in paths:
+
+def captured_failure(failure: LaneFailed, events: Path) -> bool:
+    expected = getattr(failure, "captured_identity", None)
+    return expected is not None and file_identity(events) == expected
+
+
+def run_sol_attempts(command: list[str], worktree: Path, handback_dir: Path, prompt: str,
+                     lane_run: LaneRun, termination: ParentTerminationHandler,
+                     raw_logs: list[Path | str], reader: Any, rebuild: Any) -> Path:
+    """At most one malformed retry, followed by at most one policy rephrase."""
+    base = Path(command[-1].removesuffix(".result.json"))
+    done = handback_dir.parent.parent / f"{handback_dir.name.rsplit('-r', 1)[0]}-review-r{handback_dir.name.rsplit('-r', 1)[1]}.done"
+    isolated = True
+    refused = None
+    phase = ""
+    while True:
+        stem = Path(f"{base}{phase}")
+        brief, result, log = sol_paths(stem)
+        events = launcher_derived_paths(result)[0]
+        refuse_symlink(done)
+        write_sol_brief(stem, (SOL_REPHRASE_PREAMBLE if refused else "") + prompt + "\n")
+        lane_run.log_path = log
+        lane_run.raw_output_path = str(events)
         try:
-            os.unlink(path)
-        except FileNotFoundError:
+            run_sol_capture([*command[:-2], str(brief), str(result)], worktree, log,
+                            lane_run=lane_run, termination=termination)
+        except LaneFailed as failure:
+            if not captured_failure(failure, events):
+                raise
+            isolated = isolated and launcher_isolated(log, handback_dir)
+            if refused is None and failure.returncode == MALFORMED_JSON_EXIT and launcher_named_malformed_json(log):
+                raw_logs.append(str(events))
+                if phase == ".retry":
+                    lane_run.exit_code = MALFORMED_JSON_EXIT
+                    refuse("review_run_sol_lane_return_malformed_json: lane_return_malformed_json on "
+                           f"both attempts; raw output: {raw_logs[-2]} and {events}")
+                print("review_run_sol_retry: lane_return_malformed_json; retrying once on a "
+                      f"fresh copy of the reviewed head (first raw output {events})", file=sys.stderr)
+                phase = ".retry"
+            elif sol_refused_cyber_policy(events):
+                raw_logs.append(str(events))
+                if refused is not None:
+                    first_brief, first_events, first_failure = refused
+                    if not captured_failure(first_failure, first_events):
+                        raise
+                    record = sol_refusal_record(reader, ((first_brief, first_events), (brief, events)))
+                    if record is None:
+                        raise
+                    lane_run.exit_code = failure.returncode
+                    lane_run.receipt["refusal"] = record
+                    refuse(f"{SOL_REFUSED_TWICE}: code={SOL_FALLBACK_CODE} (the original brief "
+                           f"and the rephrased brief; events {first_events} and {events})")
+                print(SOL_REPHRASE_LINE, file=sys.stderr)
+                refused = brief, events, failure
+                phase = ".rephrase"
+            else:
+                raise
+            rebuild()
             continue
-        except OSError as exc:
-            raise ReviewRunError(f"review_run_path_invalid: {path}") from exc
-
+        lane_run.receipt["lanes_isolated"] = isolated and launcher_isolated(log, handback_dir)
+        if refused is not None:
+            lane_run.receipt["rephrase"] = {
+                "code": SOL_FALLBACK_CODE, "refused_brief_path": str(refused[0]),
+                "refused_events_path": str(refused[1]), "brief_path": str(brief),
+            }
+        return result
 
 def file_identity(path: Path | str) -> tuple[int, ...] | None:
     """The file at `path`, unfollowed, as (device, inode, size, mtime_ns, ctime_ns); None if unreadable."""
@@ -8030,7 +8171,11 @@ def run_captured(
     prepare_parent(output)
     refuse_symlink(output)
     try:
-        fd, name = tempfile.mkstemp(prefix=f".{output.name}.", dir=output.parent)
+        if argv[1:2] == ["--exact-result"]:
+            fd = os.open(output, os.O_RDWR | os.O_EXCL | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            name = None
+        else:
+            fd, name = tempfile.mkstemp(prefix=f".{output.name}.", dir=output.parent)
         os.fchmod(fd, 0o600)
     except OSError as exc:
         raise ReviewRunError(f"review_run_write_failed: {output}") from exc
@@ -8062,7 +8207,12 @@ def run_captured(
             if capture_stderr:
                 handle.seek(0)
                 captured = handle.read()
-        replace_temp(name, output)
+            if name is None:
+                found = os.fstat(fd)
+                if found.st_nlink != 1 or not os.path.samestat(found, output.lstat()):
+                    refuse(f"review_run_path_invalid: {output}")
+        if name is not None:
+            replace_temp(name, output)
     except ParentTerminated as error:
         if process is not None:
             error.lane_stop_failure = stop_lane_child(process, lane_run)
@@ -8075,10 +8225,11 @@ def run_captured(
         termination.process = None
         if stdin_fd is not None:
             os.close(stdin_fd)
-        try:
-            os.unlink(name)
-        except FileNotFoundError:
-            pass
+        if name is not None:
+            try:
+                os.unlink(name)
+            except FileNotFoundError:
+                pass
     if captured:
         # The operator still sees what the launcher printed (capacity notices,
         # lane-launch: errors).
@@ -10922,13 +11073,9 @@ def settle_lane_turn(
                     "settle turn goes through lane-launch.sh only"
                 )
             script_dir = Path(__file__).resolve().parent
-            brief_path = stem.with_suffix(".brief.md")
-            result_path = stem.with_suffix(".result.json")
-            log = stem.with_suffix(".launcher.log")
-            for target in (brief_path, result_path, log, *launcher_derived_paths(result_path)):
-                refuse_symlink(target)
+            brief_path, result_path, log = sol_paths(stem)
             events = launcher_derived_paths(result_path)[0]
-            atomic_write(brief_path, brief)
+            write_sol_brief(stem, brief)
             command = [
                 lane_launcher(script_dir), "--scratch", str(scratch), "--kind", "review",
                 "--id", lane_id, "--round", str(round_number), str(repository),
@@ -10942,8 +11089,8 @@ def settle_lane_turn(
                 scratch / "neutral", NEUTRAL_CALL_PREFIX, "review_settle_lane_failed"
             )
             try:
-                run_captured(
-                    command, call_dir, log, capture_stderr=True,
+                run_sol_capture(
+                    command, call_dir, log,
                     lane_run=lane_run, termination=termination,
                 )
             finally:
@@ -10967,7 +11114,7 @@ def settle_lane_turn(
     except LaneFailed as failure:
         # The provider's cyber_policy refusal, read as `review run` reads it:
         # the turn writes nothing and no Codex turn stands in for it.
-        if events is not None and sol_refused_cyber_policy(events):
+        if events is not None and captured_failure(failure, events) and sol_refused_cyber_policy(events):
             raise ReviewRunError(
                 f"review_settle_lane_policy: {where}: the provider refused the settle turn "
                 f"(code={SOL_FALLBACK_CODE}); a settle turn has no Codex fallback"
@@ -11972,22 +12119,14 @@ def run_review(
     # Lane files are named by concatenation, never Path.with_suffix: a row id
     # may hold a dot, and `diff-R.1-sol-r1`.with_suffix would drop the rest.
     stem_name = f"{target_slug}-{args.lane}-r{round_number}"
+    if args.lane == "sol" and not args.dry_run:
+        stem_name = fresh_sol_stem(scratch / stem_name).name
     stem = scratch / stem_name
     brief_path = scratch / f"{stem_name}.brief.md"
     settings_path = scratch / f"{stem_name}.settings.json"
     raw_path = scratch / f"{stem_name}.raw.json"
     output_path = scratch / f"{stem_name}.output.md"
     result_path = scratch / f"{stem_name}.result.json"
-    launcher_log = scratch / f"{stem_name}.launcher.log"
-    # A malformed Sol return is retried once into its own files, so the first
-    # attempt's raw output stays.
-    retry_result_path = scratch / f"{stem_name}.retry.result.json"
-    retry_launcher_log = scratch / f"{stem_name}.retry.launcher.log"
-    # A cyber_policy refusal reruns Sol once with the rephrased brief, into
-    # its own files, so the refused run's brief, log and events stay.
-    rephrase_brief_path = scratch / f"{stem_name}.rephrase.brief.md"
-    rephrase_result_path = scratch / f"{stem_name}.rephrase.result.json"
-    rephrase_launcher_log = scratch / f"{stem_name}.rephrase.launcher.log"
     # The launcher's done file, beside the result: <id>-<kind>-r<round>.done.
     launcher_done = scratch / f"{target_slug}-{args.lane}-review-r{round_number}.done"
     attribution_path = scratch / f"{stem_name}.attribution.json"
@@ -12728,22 +12867,7 @@ def run_review(
     if args.lane == "claude-empirical":
         write_targets = (settings_path, raw_path, output_path, *common_targets)
     elif lane == "sol":
-        write_targets = (
-            brief_path,
-            launcher_log,
-            retry_launcher_log,
-            result_path,
-            retry_result_path,
-            *launcher_derived_paths(result_path),
-            *launcher_derived_paths(retry_result_path),
-            rephrase_brief_path,
-            rephrase_result_path,
-            rephrase_launcher_log,
-            *launcher_derived_paths(rephrase_result_path),
-            launcher_done,
-            output_path,
-            *common_targets,
-        )
+        write_targets = (*sol_family(stem), launcher_done, *common_targets)
     else:
         write_targets = (raw_path, output_path, *common_targets)
     for target_path in write_targets:
@@ -12753,6 +12877,9 @@ def run_review(
     if not args.dry_run and not round_lock_acquired:
         lock_round()
         round_lock_acquired = True
+    if lane == "sol":
+        # Also recheck a first run that named its paths before the store existed.
+        require_vacant(sol_family(stem))
 
     if args.lane == "sol":
         held_slots.append(acquire_sol_slot(slots))
@@ -12839,8 +12966,6 @@ def run_review(
     served_model: str
     recorded_output: Path | str
     recorded_raw: Path | str
-    # Set when the provider refused the Sol run for SOL_FALLBACK_CODE.
-    sol_refusal: LaneFailed | None = None
     # Every raw log a lane of this round wrote, for the blind check.
     raw_logs: list[Path | str] = []
     if args.lane == "claude-empirical":
@@ -12883,169 +13008,10 @@ def run_review(
         recorded_output = output_path
         recorded_raw = raw_path
     elif lane == "sol":
-        atomic_write(brief_path, prompt + "\n")
-        # The launcher keeps its raw output beside the result file it is given
-        # (<result minus .json>.events.jsonl).
-        malformed_raws: list[str] = []
-        # The round is isolated only when every attempt's launch was, the
-        # malformed one included: each attempt's reading is ANDed in, and a
-        # later attempt never overwrites an earlier one's.
-        sol_isolated = True
-        # A scratch reused for this round after the head moved still holds
-        # the earlier run's files at these paths. Every attempt's result, log
-        # and events go before the first launch, so whatever stands there
-        # afterwards this invocation wrote; the rephrased run's brief goes
-        # too, and is written again only if that run launches.
-        clear_launch_targets(
-            (
-                result_path, launcher_log, *launcher_derived_paths(result_path),
-                retry_result_path, retry_launcher_log,
-                *launcher_derived_paths(retry_result_path),
-                rephrase_brief_path, rephrase_result_path, rephrase_launcher_log,
-                *launcher_derived_paths(rephrase_result_path),
-            )
+        result_path = run_sol_attempts(
+            command, worktree, handback_dir, prompt, lane_run, termination, raw_logs, reader,
+            lambda: rebuild_mutation_copy(reader, worktree, reviewed_head, patch_bytes, mutation_copy),
         )
-        for attempt_result, attempt_log in (
-            (result_path, launcher_log),
-            (retry_result_path, retry_launcher_log),
-        ):
-            lane_run.log_path = attempt_log
-            lane_run.raw_output_path = f"{str(attempt_result)[: -len('.json')]}.events.jsonl"
-            # The events file as it stands before this launch: a refusal is
-            # read only from a stream the launch itself wrote.
-            events_before = file_identity(lane_run.raw_output_path)
-            try:
-                run_captured(
-                    [*command[:-1], str(attempt_result)],
-                    worktree,
-                    attempt_log,
-                    capture_stderr=True,
-                    lane_run=lane_run,
-                    termination=termination,
-                )
-            except LaneFailed as failure:
-                # Only the launcher's own refusal line retries: exit 81 alone,
-                # or the name inside another line, fails the run.
-                if failure.returncode != MALFORMED_JSON_EXIT or not (
-                    launcher_named_malformed_json(attempt_log)
-                ):
-                    # The provider's cyber_policy refusal reruns Sol once with
-                    # the rephrased brief, below; every other failure is the crash,
-                    # a launch that wrote no events of its own included.
-                    if written_since(
-                        lane_run.raw_output_path, events_before
-                    ) and sol_refused_cyber_policy(lane_run.raw_output_path):
-                        sol_refusal = failure
-                        sol_isolated = sol_isolated and launcher_isolated(attempt_log, handback_dir)
-                        break
-                    raise
-                sol_isolated = sol_isolated and launcher_isolated(attempt_log, handback_dir)
-                malformed_raws.append(f"{str(attempt_result)[: -len('.json')]}.events.jsonl")
-                raw_logs.append(malformed_raws[-1])
-                if len(malformed_raws) == 1:
-                    print(
-                        "review_run_sol_retry: lane_return_malformed_json; retrying once on a "
-                        f"fresh copy of the reviewed head (first raw output {malformed_raws[0]})",
-                        file=sys.stderr,
-                    )
-                    # Attempt 2 reviews a copy attempt 1 never touched; a
-                    # patch round's is head plus the patch again (Door 2).
-                    rebuild_mutation_copy(
-                        reader, worktree, reviewed_head, patch_bytes, mutation_copy
-                    )
-                    # Attempt 1's lane ran after the preflight, so the retry's
-                    # write targets are checked again before attempt 2, and
-                    # anything attempt 1 left at them is removed.
-                    refuse_symlink(launcher_done)
-                    clear_launch_targets(
-                        (
-                            retry_result_path,
-                            retry_launcher_log,
-                            *launcher_derived_paths(retry_result_path),
-                        )
-                    )
-                continue
-            result_path = attempt_result
-            sol_isolated = sol_isolated and launcher_isolated(attempt_log, handback_dir)
-            lane_run.receipt["lanes_isolated"] = sol_isolated
-            break
-        else:
-            lane_run.exit_code = MALFORMED_JSON_EXIT
-            refuse(
-                "review_run_sol_lane_return_malformed_json: lane_return_malformed_json on "
-                f"both attempts; raw output: {malformed_raws[0]} "
-                f"and {malformed_raws[1]}"
-            )
-        if sol_refusal is not None:
-            # Rephrase once (owner election of 2026-11-20): Sol again, with
-            # the factual preamble before the same brief, on a copy the
-            # refused run never touched (a patch round's is head plus the
-            # patch again, Door 2), into the rephrased run's own files.
-            print(SOL_REPHRASE_LINE, file=sys.stderr)
-            refused_events = Path(str(lane_run.raw_output_path))
-            raw_logs.append(lane_run.raw_output_path)
-            rebuild_mutation_copy(reader, worktree, reviewed_head, patch_bytes, mutation_copy)
-            # The refused lane ran after the preflight, so the rephrased
-            # run's write targets are checked again before it launches, and
-            # anything the refused lane left at them is removed.
-            refuse_symlink(launcher_done)
-            clear_launch_targets(
-                (
-                    rephrase_brief_path,
-                    rephrase_result_path,
-                    rephrase_launcher_log,
-                    *launcher_derived_paths(rephrase_result_path),
-                )
-            )
-            atomic_write(rephrase_brief_path, SOL_REPHRASE_PREAMBLE + prompt + "\n")
-            lane_run.log_path = rephrase_launcher_log
-            lane_run.raw_output_path = (
-                f"{str(rephrase_result_path)[: -len('.json')]}.events.jsonl"
-            )
-            rephrase_events_before = file_identity(lane_run.raw_output_path)
-            try:
-                run_captured(
-                    [*command[:-2], str(rephrase_brief_path), str(rephrase_result_path)],
-                    worktree,
-                    rephrase_launcher_log,
-                    capture_stderr=True,
-                    lane_run=lane_run,
-                    termination=termination,
-                )
-            except LaneFailed as failure:
-                # Only a second terminal cyber_policy refusal is recorded as
-                # one, with both runs' digests; any other failure of the
-                # rephrased run, a malformed return included, is the plain
-                # crash, with no refusal record; so is a launch that wrote
-                # no events of its own.
-                if not (
-                    written_since(lane_run.raw_output_path, rephrase_events_before)
-                    and sol_refused_cyber_policy(lane_run.raw_output_path)
-                ):
-                    raise
-                rephrased_events = Path(str(lane_run.raw_output_path))
-                refusal = sol_refusal_record(
-                    reader,
-                    ((brief_path, refused_events), (rephrase_brief_path, rephrased_events)),
-                )
-                if refusal is None:
-                    raise
-                raw_logs.append(lane_run.raw_output_path)
-                lane_run.exit_code = failure.returncode
-                lane_run.receipt["refusal"] = refusal
-                refuse(
-                    f"{SOL_REFUSED_TWICE}: code={SOL_FALLBACK_CODE} (the original brief "
-                    f"and the rephrased brief; events {refused_events} and {rephrased_events})"
-                )
-            sol_isolated = sol_isolated and launcher_isolated(rephrase_launcher_log, handback_dir)
-            lane_run.receipt["lanes_isolated"] = sol_isolated
-            lane_run.receipt["rephrase"] = {
-                "code": SOL_FALLBACK_CODE,
-                "refused_brief_path": str(brief_path),
-                "refused_events_path": str(refused_events),
-                "brief_path": str(rephrase_brief_path),
-            }
-            result_path = rephrase_result_path
         lane_run.exit_code = 0
         served_model, recorded_output, recorded_raw, recorded_handback = parse_sol_result(
             result_path

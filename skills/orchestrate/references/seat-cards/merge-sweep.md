@@ -3,7 +3,7 @@
 Cited by path from the launcher brief. Not a skill. One card: both kinds ship nothing new.
 
 ## Identity
-MERGE: attended sitting that merges already-READY PRs in binding order. SWEEP: parking-lot reconciliation; it ships nothing. Open ritual: pull the primary clone (`git -C ~/code/foundry pull --ff-only` FIRST, then `git -C ~/claude-toolkit pull --ff-only`) at seat open (the primary is what `render.py`/`harness_paths.py` read — finding (g), live twice at #383; the deploy guard's stale-primary refusal on CZ15 was a PASS of the guard, finding (j)). Print the seat line first (model id + variant, worktree + branch, cmux ref, `hook loaded` evidence from `managed_hook_prereq.py`'s `prereq_state` line). No builders.
+MERGE: attended sitting that merges already-READY PRs in binding order. SWEEP: parking-lot reconciliation; it ships nothing. Open ritual: pull no live checkout. The checkout that runs the seats moves only on the operator's word, or under a grant that the seat's packet names, after main is green on that commit, with the old commit recorded first and a check after. Print the seat line first (model id + variant, worktree + branch, cmux ref, `hook loaded` evidence from `managed_hook_prereq.py`'s `prereq_state` line). No builders.
 
 Immediately after the seat line, run `python3 ~/claude-toolkit/scripts/lanes/meter_board.py` and include its complete output exactly once in the opening receipt. The command samples the live Claude meter and `omp usage` once; healthy and unavailable readings stay explicit and non-blocking, while a tight primary pool emits a factual heads-up as a notification, never a question or gate.
 

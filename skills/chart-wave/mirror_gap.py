@@ -5,12 +5,12 @@ The directory is resolved through session-handoff's
 `harness_paths.handoff_mirror_path`. This skill's config key is the
 fallback when delivery does not name a directory.
 
-The effective config is `defaults.json` (tracked, neutral values), overlaid
-by `config.json` when that file is present, overlaid by the per-user
-override. A missing `config.json` is "no private settings"; a present one
-that cannot be read, is not JSON or is not an object exits 2 and names the
-path. A missing or malformed `defaults.json` exits 2 as
-`chart_wave_defaults_unreadable: <path>`.
+The config is `defaults.json` (tracked, neutral values), overlaid by the
+per-user override, `chart-wave.json` in the user's skill-config folder. A
+missing override is "no private settings"; a present one that cannot be read,
+is not JSON or is not an object exits 2 and names the path. A missing or
+malformed `defaults.json` exits 2 as `chart_wave_defaults_unreadable: <path>`.
+No other settings file in this folder is read.
 
 CLI: `python3 skills/chart-wave/mirror_gap.py` scans the resolved
 directory. Exit 0 when the primary-stem sequence is clean, 2 when
@@ -35,7 +35,6 @@ from typing import Any, Mapping, Optional, Union
 HERE = Path(__file__).resolve().parent
 SKILLS_DIR = HERE.parent
 DEFAULTS_PATH = HERE / "defaults.json"
-CONFIG_PATH = HERE / "config.json"
 HARNESS_PATHS = SKILLS_DIR / "session-handoff" / "harness_paths.py"
 OVERRIDES_LIB = SKILLS_DIR / "_lib" / "overrides.py"
 
@@ -73,22 +72,6 @@ def _load_shipped_defaults() -> dict[str, Any]:
         raise ValueError(f"chart_wave_defaults_unreadable: {DEFAULTS_PATH}") from None
 
 
-def _load_private_config() -> Optional[dict[str, Any]]:
-    """The private `config.json`, or None when it is absent.
-
-    Absent is "no private settings". A dangling symlink, an unreadable file,
-    invalid JSON or a non-object is not absent and refuses by path.
-    """
-    try:
-        return _read_json_object(CONFIG_PATH)
-    except FileNotFoundError:
-        if not CONFIG_PATH.is_symlink():
-            return None
-        raise ValueError(str(CONFIG_PATH)) from None
-    except (OSError, ValueError):
-        raise ValueError(str(CONFIG_PATH)) from None
-
-
 def _load_config(
     config_path_or_dict: Union[str, Path, Mapping[str, Any], None] = None,
 ) -> Mapping[str, Any]:
@@ -96,11 +79,7 @@ def _load_config(
         return config_path_or_dict
     overrides = _load_module(OVERRIDES_LIB, "chart_wave_overrides")
     if config_path_or_dict is None:
-        base = _load_shipped_defaults()
-        private = _load_private_config()
-        if private is not None:
-            base = overrides.deep_merge(base, private)
-        return overrides.load_skill_overrides("chart-wave", base)
+        return overrides.load_skill_overrides("chart-wave", _load_shipped_defaults())
     path = Path(config_path_or_dict)
     try:
         explicit = json.loads(path.read_text(encoding="utf-8"))

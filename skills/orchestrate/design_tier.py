@@ -391,6 +391,7 @@ MERGE_PATH_PATTERNS = (
     "scripts/review_receipts.py",
     "scripts/receipt-lane-folders.txt",
     "guard-paths.json",
+    "guard-paths.d/**",
     "scripts/merge-pr.sh",
     "scripts/merge_pr_decisions.py",
     "scripts/roll-land.sh",

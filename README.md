@@ -92,9 +92,9 @@ make sense.
   harness-core first and reach lanes through a pin update; do not edit
   them here. Lanes also reads its configuration, such as the engine
   declaration and pool defaults, from the `harness-core` folder under
-  `${XDG_CONFIG_HOME:-$HOME/.config}`. For this release, a file missing
-  there is also looked for in the older `claude-toolkit` folder beside it;
-  a file in `harness-core` always wins.
+  absolute `XDG_CONFIG_HOME` (otherwise `$HOME/.config`). For this release,
+  each missing entry falls back to the older `claude-toolkit` folder beside
+  it. Even a dangling link in `harness-core` takes precedence.
   The offline tests below do not need harness-core installed.
 - **[review-gate](https://github.com/smithadifd/review-gate)** is a public,
   head-pinned merge library with companion commands for GitHub pull
@@ -146,7 +146,7 @@ never reads as a fresh sample.
 All three also need `close-paths-meter.json` in the `harness-core`
 configuration folder named above, with or without a usage file.
 `scripts/lanes/close_paths_meter_contract.py` checks its format, and
-`scripts/lanes/tests/fixtures/close-config/close-paths-meter.json` is a
+`templates/harness-core/close-paths-meter.json` is a
 complete example. The plan meter reads no other configuration file. To run it
 from a checkout without a usage file:
 
@@ -280,24 +280,67 @@ The loop's text names the fixed folder `~/claude-toolkit`, so `~/claude-toolkit`
 must be a symbolic link to the checkout you run this from; anything else there,
 or nothing, is a `GAP`.
 
-To make a new harness root, first put `close-paths-meter.json` in the
-`harness-core` configuration folder, as [Usage readings](#usage-readings) says:
-the first command below refuses without it. Then run both steps from a checkout,
-in one shell, with the folder you want in place of `$HOME/harness-root`:
+### Set up a new harness root
+
+Run these three blocks in order in one shell from the release checkout.
+Use an absolute, new or empty root. Stop on any error. Keep other writers
+out of these folders during setup. The copy steps leave existing entries
+alone, including links in either configuration folder. A retained entry
+is not necessarily valid: the declaration readers require regular files,
+not links. Inspect any partial copy after an interruption before retrying.
+
+First install the three declarations. Initialization already needs the
+paths and meters; a written close also needs the other two.
+
+```sh
+case ${XDG_CONFIG_HOME-} in
+  /*) base=$XDG_CONFIG_HOME ;;
+  *)  base=$HOME/.config ;;
+esac
+config=$base/harness-core
+mkdir -p "$config"
+copy_absent() {
+  python3 -c '
+from pathlib import Path
+import sys
+source, target, *older = map(Path, sys.argv[1:])
+for path in [target, *older]:
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        continue
+    sys.exit(0)
+data = source.read_bytes()
+with target.open("xb") as out:
+    out.write(data)
+' "$@"
+}
+declare_absent() {
+  copy_absent "templates/harness-core/$1" "$config/$1" "$base/claude-toolkit/$1"
+}
+declare_absent close-paths-meter.json
+declare_absent close-evidence.json
+declare_absent close-roots.json
+```
+
+Next initialize the root, once:
 
 ```sh
 export HARNESS_ROOT="$HOME/harness-root"
 python3 -B skills/session-handoff/harness_paths.py --init-root "$HARNESS_ROOT"
 ```
 
-That makes the folders, an empty wave file and an empty needs-you file, and
-refuses a folder that already holds anything. It writes no standards. The loop
-refuses to run without two of them, so copy those from this checkout:
+This makes `roadmaps/` (with empty wave and needs-you files), `decisions/`,
+`topics/` and `standards/`. It refuses a nonempty root. If initialization
+succeeded, don't repeat it to fill in missing files. Use the first and
+last blocks with the same root exported. Finally, add the standards and
+the pattern list that landing reads:
 
 ```sh
-copy_absent() { [ -e "$2" ] || [ -L "$2" ] || cp "$1" "$2"; }
 copy_absent skills/orchestrate/references/contract-enums.md "$HARNESS_ROOT/standards/delegation-loop.md"
 copy_absent templates/harness-root/standards/trust-grants.md "$HARNESS_ROOT/standards/trust-grants.md"
+mkdir -p "$HARNESS_ROOT/scripts"
+copy_absent templates/harness-root/scripts/public-optics-patterns.tsv "$HARNESS_ROOT/scripts/public-optics-patterns.tsv"
 ```
 
 A file that is already there is left as it is, and that is not an error.
@@ -309,8 +352,113 @@ person merges every pull request, and a step that needs a grant stops and asks.
 The trust-ladder standard comes with this repository and is not copied. The
 model-routing file, the calibration file and the autonomy decision record have no
 template, so the harness root line stays a `NOTE` that names them.
-A later shell needs `HARNESS_ROOT` set again, unless `harness_root.root` names the
-root as described above.
+Without calibration the gauge is off. Keep the packaged standards in their
+default location; no standards redirect or duplicate override is needed.
+
+**In every new shell**, export the same absolute `HARNESS_ROOT` again.
+`session-handoff.json` and `orchestrate.json` under
+`$HOME/.claude/skill-config/` are separate overrides. Setting the former
+does not configure landing. Initialization does not set up checkout
+discovery (a `.harness-root` marker and matching `git_guard`).
+
+### Local declarations and readings
+
+These examples describe inputs, not proof of review, available models or
+usage. Before real work, match them to your installation:
+
+- In `close-evidence.json`, map the actual model identifiers to families.
+  Check the reviewing family, lane and receipt filename pattern (including
+  `row` and `round` captures), which harness writes each transcript, which
+  uses the primary context table and which delegates window lookup. Set
+  absolute scratch defaults or supply the actual private scratch directory
+  explicitly. The spawn exemption is an exact label, not a substitute for
+  a missing ledger.
+- In `close-roots.json`, give both transcript directories as arrays of path
+  components below your home, in the roles assigned above.
+- In `close-paths-meter.json`, check the home-relative mirror and report
+  directories and usage cache against your settings. The cache is not a
+  fresh reading. Keep all four roles and distinct keys. The example assumes
+  no pools: `omp_usage`, `grok_build`, `codex_7d` and `anthropic_usage` are
+  advisory. No reading is required with those settings. For each pool your
+  installation requires, set its key and `required: true` before use.
+  Get fresh readings from the corresponding pool tools at write time;
+  for plan usage supply the provider's fresh JSON with `--usage-file` as
+  above. Feed `skills/session-handoff/step9_meter_resample.py` a JSON object
+  on stdin with `stamp` (claimed key/value pairs) and `step9` (fresh pairs).
+  Include every required key in `step9` even if unstamped. Missing, blank or
+  mismatched required readings stop the write. Omit unavailable advisory
+  readings rather than guessing. With no claims and no required meters,
+  the input is `{"stamp": {}, "step9": {}}`.
+
+### Opening and landing
+
+The optics list adds to the built-ins. Its five TAB-separated fields are
+scope, category, flags, regular expression and hint. The example blocks
+`EXAMPLE_OPTICS_PROBE`; add site-specific rules locally. A missing, unreadable
+or malformed configured list stops review rendering even on a private repo.
+Leave `PUBLIC_OPTICS_PATTERNS` unset to use the root copy.
+
+For `scripts/roll-land.sh --open`, write `pr-body.md` under the item's
+scratch directory, not in the worktree. For example, for a new export script:
+
+```markdown
+## Scope
+Add `scripts/export.sh` to export the selected records as CSV.
+
+## Evidence
+Run `sh scripts/export.sh` on an empty selection and check for a header
+with no data rows.
+```
+
+Describe the actual change and checks. Name every new entry point in Scope
+and include any promised lists, tables or code blocks. Supply a title or an
+unambiguous brief title. The review section is generated. PUBLIC also needs
+a descriptive branch and a real local `$HARNESS_ROOT/scripts/check-public-posture.sh`.
+The installer does not provide that Bash checker. It must accept the temporary
+Git directory containing `pr-body.md` and exit zero before upload. PRIVATE
+and INTERNAL omit this step, not optics.
+
+Landing needs separate item and builder facts in the ledger, a matching PR
+link, decision return and matching proposal, clean indexed reviews for the
+head, and required CI triggered by `ready_for_review`. Check the certified
+head and post-READY jobs. The printed merge command grants no approval.
+See [Before you use the loop](#before-you-use-the-loop) for the ledger,
+plugin and Python requirements. An optional `config.json` beside the ledger
+can specify `review_second_family`; an invalid configuration refuses.
+
+### An attended close
+
+Without `session-launch.json` (or with a null `launcher`), use
+`scripts/session-launch.sh close ITEM --harness claude --model MODEL --name NAME --brief BRIEF --scratch DIR --cwd PROJECT`
+with a readable packet and absolute paths, or `--worktree REPO:FOLDER`
+instead of `--cwd`. A worked item needs `LEDGER_DB`. Check the exit status:
+the manual route prints a command and records `close-owed`; exit 3 means the
+note failed even if a command printed. A configured launcher must be an
+absolute executable and changes this to a real launch; installation only
+reports its presence.
+
+Review the proposed stamp and report before writing. A written close needs
+the session transcript and escalation-review marker, scratch `spawns.tsv`
+unless exempt, matching review files, a candidate table with Row, PR and
+nonblank CI cells, any context evidence bound to the session, and fresh
+PR heads and meter checks. Check any prior single-family
+docs log. Headless closes also need denial evidence. Validate the pending
+stage-1 stamp against the records before delivery; check the final stamp
+in the report directory. Neither printing a command nor delivering a stamp
+completes the close. **The fresh Claude process, its unconditional reviewer,
+`done.txt` and the subsequent `close-done` note remain for the attended walk.**
+
+**Optional integrations.** The shipped handoff defaults use local delivery;
+no Desktop means no mirror. An unattended envelope routes reports to scratch.
+No question transport or reminder is needed (`question-socket.json` and
+`notify.json`); terminal detection has built-ins without `terminal-markers.json`.
+Set `origin_person` or `ORIGIN_PERSON` only for checks that need an actual
+originator. Work-kind selection needs pool inventory and a local
+`model-registry-defaults.json` baseline (`model-registry.json` is an optional
+overlay); the efficiency report can be absent without blocking manual close.
+None of this supplies the separate managed hook, verified second-family
+engine or credentials described under Prerequisites. A preflight `NOTE` is
+not close certification.
 
 ## Offline check and tests
 

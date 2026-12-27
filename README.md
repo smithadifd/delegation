@@ -223,6 +223,20 @@ provider's credentials. Those live integrations are separate from the offline
 tests. No personal settings, credential store, database or model service is
 required by the offline tests.
 
+Seatless dispatch (`--claude-lane`) also needs a pin file that an administrator
+creates. Nothing in this repository writes it. The file is
+`/Library/Application Support/harness-core/toolkit.commit`. On Linux it sits at
+the same macOS-style path, a known limitation. It holds one full 40-character
+lowercase hexadecimal commit ID followed by a single LF. The file and every
+folder above it must be owned by root, must not be a symlink, and must not be
+writable by your account, its group or others. The commit must exist in the
+checkout that `skills/orchestrate/managed_hook_prereq.py` runs from, and that
+script and `scripts/managed_hook_policy.json` on disk must be byte for byte
+what the commit holds. A missing or invalid pin stops dispatch with
+`managed_hook_policy_unverified`; no builder starts. One file holds one commit,
+so a checkout that lacks the pinned commit cannot use it. When an update changes
+either file, ask the administrator to update the pin.
+
 To see which prerequisites of the loop an account has, run
 `python3 -B scripts/check-loop-prereqs.py --github-account NAME --target-repo OWNER/NAME`
 from a checkout. Python's temporary-directory check creates and removes a

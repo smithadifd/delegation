@@ -711,6 +711,28 @@ def test_a_proven_push_writes_the_head_and_the_run(world, monkeypatch, tmp_path,
     assert capsys.readouterr().out == "hosted tree proof: skip_long=true (x)\n"
 
 
+@pytest.mark.parametrize("workflow", WORKFLOWS)
+def test_the_record_step_writes_the_test_merge_commits_base_head_and_number(tmp_path, workflow):
+    # The checkout of a pull request round: a merge of the head into main, main first.
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    repo = Repo(checkout)
+    base = repo.pushed
+    head, tree = repo.commit_with("README.md", "changed\n")
+    merge = repo.commit(tree, base, head)
+    repo.git("checkout", "-q", "-f", "--detach", merge)
+    event, output = tmp_path / "event.json", tmp_path / "output"
+    event.write_text(json.dumps({"pull_request": {"number": NUMBER, "head": {"sha": head}}}), encoding="utf-8")
+    command = shlex.split(next(step["run"] for step in _proof_steps(workflow) if step.get("id") == "record"))
+    assert command.pop(0) == "python3"
+    env = {"PATH": os.environ["PATH"], "GITHUB_EVENT_NAME": "pull_request", "GITHUB_SHA": merge,
+           "GITHUB_EVENT_PATH": str(event), "GITHUB_OUTPUT": str(output)}
+    result = subprocess.run([sys.executable, *command], cwd=checkout, env=env, capture_output=True, text=True)
+    written = output.read_text(encoding="utf-8") if output.exists() else None
+    assert written == f"base={base}\nhead={head}\npr={NUMBER}\n", result.stdout + result.stderr
+    assert (result.returncode, result.stderr) == (0, "")
+
+
 # ---- the workflows' own text -------------------------------------------------------
 
 JOB_IF = ("${{ !cancelled() && !github.event.repository.private && (needs.main-tree-proof.result != 'success' || "

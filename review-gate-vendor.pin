@@ -34,9 +34,9 @@
 # no duplicates. The manifest is `git ls-tree -r <sha> review_gate/` of the
 # commit.
 repo smithadifd/review-gate
-tag v0.9.1
-sha fbf0c9fa3d7e7d9d493875d8154fe23abc73166e
-af268eaf222af8fb6c007f066a16c702e66c846e __init__.py
+tag v0.9.2
+sha 4b8a4a3200886bccb33a4e50726dcfafcb8c6a8a
+e5437af545e2a288e02bfa0e20e07b303c1fa125 __init__.py
 dd8a8c90e6b7af74ed3657ef5b74aaa5ebf0abd4 __main__.py
 4d156d5299c670e273b1fdbfea8e3438b1cbaa5e carried_root.py
 b3214f66dc15cd9750f0434b3b53281dc0c534a9 ci.py
@@ -51,7 +51,7 @@ f5a2fe481441ba04da938596f951e96191416251 gh.py
 3c839053a194c0bd763647e4111f1d241587a28d github.py
 b2be518ebd537a9824a15231b41d79100a8a8e74 grammar.py
 37bdc174293c8b8cc0f0216767686e78509c195c ledger_records.py
-09aad7d5fe75e79c7405bee5b985198a5a5b0cba ledger_runtime.py
+17223a8b44e44c09eab9cd83e605d4d16efdb323 ledger_runtime.py
 e74c84cae524c49b48c789d7ce8ff8087bfc1ba9 main_green.py
 f400ab3c7dc4d218410049c6a4b85e48cf0ae15c merge.py
 a01ee6db9ef714f3a162ca1f34476dfa2764ba73 pr_item.py

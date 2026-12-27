@@ -820,6 +820,7 @@ def _scratch_builder(tmp_path: Path, register_text: str | None) -> Path:
     ):
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / rel, root / rel)
+    shutil.copytree(ROOT / "guard-paths.d", root / "guard-paths.d")
     if register_text is not None:
         (root / "skills/orchestrate/references/brief-invariants.md").write_text(register_text, encoding="utf-8")
     return root / "scripts" / "mk-builder-brief.py"

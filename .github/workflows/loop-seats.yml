@@ -474,9 +474,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-post-fix-reviewed-base.sh -- bash scripts/ci/min-tests.sh --shell 159 -- bash scripts/tests/test-roll-post-fix-reviewed-base.sh
       # it-b15cc1ecac8a, https://github.com/smithadifd/delegation/issues/8: on macOS 881 passed and 10 failed.
+      # test_judgment_start_lines now checks CHART, ROLL, MERGE, SWEEP and continuation in the seat suite.
       - name: test-roll-queue.sh
         if: ${{ !cancelled() }}
-        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-queue.sh -- bash scripts/ci/min-tests.sh --shell 886 -- bash scripts/tests/test-roll-queue.sh
+        run: bash "$RUNNER_TEMP/rec.sh" scripts/tests/test-roll-queue.sh -- bash scripts/ci/min-tests.sh --shell 881 -- bash scripts/tests/test-roll-queue.sh
       - name: Evidence identity and disclosure check
         id: evidence
         if: ${{ !cancelled() }}

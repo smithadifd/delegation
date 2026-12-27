@@ -452,6 +452,7 @@ def test_apply_module_imports_without_records_dependencies(tmp_path):
     for name in ("apply_reviewed_patch.py", "review_receipts.py", "check_patched_tree.py", "lane_roots.py"):
         shutil.copy2(SCRIPTS / name, scripts / name)
     shutil.copy2(SCRIPTS.parent / "guard-paths.json", tmp_path / "guard-paths.json")
+    shutil.copytree(SCRIPTS.parent / "guard-paths.d", tmp_path / "guard-paths.d")
     done = subprocess.run(
         [sys.executable, "-I", "-B", str(scripts / "check_patched_tree.py")],
         env=receipt_rig.env(tmp_path), capture_output=True, text=True)

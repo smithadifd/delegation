@@ -804,13 +804,10 @@ def test_close_refuses_malformed_second_region_with_two_line_body():
     )
 
 
-def test_default_close_launch_is_dry_run_safe_with_fake_tools(tmp_path):
+def test_default_close_prints_one_manual_command(tmp_path):
     skill_text = (ROOT / "skills/session-handoff/SKILL.md").read_text(encoding="utf-8")
-    documented_kind = re.search(
-        r"scripts/launch-seat\.sh launch --kind ([A-Za-z]+)", skill_text
-    )
-    assert documented_kind is not None
-    close_kind = documented_kind.group(1)
+    assert "scripts/session-launch.sh close <ITEM>" in skill_text
+    assert "scripts/session-launch.sh close --no-worked-rows" in skill_text
     worktree = tmp_path / "worktree"
     worktree.mkdir()
     brief = tmp_path / "handoff-close.txt"
@@ -826,14 +823,14 @@ def test_default_close_launch_is_dry_run_safe_with_fake_tools(tmp_path):
         )
         executable.chmod(0o755)
 
-    env = dict(os.environ)
+    env = dict(os.environ, HOME=str(tmp_path), XDG_CONFIG_HOME=str(tmp_path / "config"))
+    env.pop("LEDGER_DB", None)
     env["PATH"] = f"{fake_bin}{os.pathsep}{env['PATH']}"
     result = subprocess.run(
         [
-            str(ROOT / "scripts/launch-seat.sh"),
-            "launch",
-            "--kind",
-            close_kind,
+            str(ROOT / "scripts/session-launch.sh"),
+            "close",
+            "--no-worked-rows",
             "--harness",
             "claude",
             "--model",
@@ -848,13 +845,6 @@ def test_default_close_launch_is_dry_run_safe_with_fake_tools(tmp_path):
             str(tmp_path / "scratch"),
             "--name",
             "close-default",
-            "--cmux",
-            "cmux",
-            "--pgrep",
-            "pgrep",
-            "--dry-run",
-            "--no-census",
-            "--no-watch",
         ],
         text=True,
         capture_output=True,
@@ -863,25 +853,12 @@ def test_default_close_launch_is_dry_run_safe_with_fake_tools(tmp_path):
     )
 
     assert result.returncode == 0, result.stderr
-    assert close_kind == "CLOSE"
-    start_lines = [
-        line for line in result.stdout.splitlines() if line.startswith("claude ")
+    assert len(result.stdout.splitlines()) == 1
+    assert shlex.split(result.stdout)[:-1] == [
+        "cd", str(worktree), "&&", "claude", "--model", "claude-opus-5-5",
+        "--name", "close-default", "--effort", "high",
     ]
-    assert len(start_lines) == 1, (
-        f"expected exactly one Claude start line; stdout={result.stdout!r}"
-    )
-    assert shlex.split(start_lines[0]) == [
-        "claude",
-        "--model",
-        "claude-opus-5-5",
-        "--name",
-        "close-default",
-        "--effort",
-        "high",
-    ], "default CLOSE launch must render its exact Claude argv"
-    assert "you are the CLOSE seat" in result.stdout.replace("\\ ", " ")
-    assert "director.md" in result.stdout
-    assert not called.exists(), "dry-run must not invoke cmux, claude, or pgrep"
+    assert not called.exists(), "manual close must not invoke cmux, claude, or pgrep"
 
 
 def test_close_refuses_missing_reserved_region_before_adapters(tmp_path):

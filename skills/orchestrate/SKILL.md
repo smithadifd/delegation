@@ -238,10 +238,10 @@ Two slots do persist:
   on the surface the close already reads when it stamps the row
   (`session-handoff` step 2's live-recon read of the PR), which is why it is
   still there to be read next week.
-- **The session's own ledger stamp**, for a session-scoped break with no row to
-  hang it on, and only when this ROLL writes its own close in the same session
-  (the common case; `session-handoff` § step 3). A later session's closer has
-  no source for it and will not invent one.
+- **The close packet**, for a session-scoped break with no row to hang it on:
+  the ROLL writes the `context-diet:` line into `handoff-<seat>.txt`, and the
+  fresh CLOSE process copies it into the session's ledger stamp. The closer
+  has no other source for it and will not invent one.
 
 **No durable slot, no break.** A break nobody can read back is
 indistinguishable from drift, which is the state this section exists to make
@@ -2214,8 +2214,21 @@ headless close has no one present to catch a report that quietly blurs
 - **The ROLL's last act — BINDING — launches one fresh CLOSE process, never a
   close in this SAME conversation.** Once every row above reads
   contract-terminal, the ROLL writes `handoff-<seat>.txt` and launches one
-  fresh process through `scripts/launch-seat.sh launch --kind CLOSE`, passing
-  the packet, shared scratch, and worktree paths. That process invokes
+  fresh process through `scripts/session-launch.sh close <ITEM>`, where
+  `<ITEM>` is the first worked row in the packet. Pass `--harness claude`,
+  `--model <model>`, `--name <name>`, optional `--effort <effort>`, and
+  absolute paths for `--brief <packet> --scratch <shared scratch> --worktree <repo>:<dir>`.
+  With no worked rows, use
+  `scripts/session-launch.sh close --no-worked-rows` with the same options:
+  the ROLL still launches the process, with no item to record or clear.
+  **One named exception: the launch is refused or not available.** Only then
+  may a printed line be handed to a person to run. It leaves the close OWED;
+  printing never counts as closing. With no launcher registered, set
+  `LEDGER_DB` to the existing ledger's absolute path: the command records the
+  close as owed on `<ITEM>` and prints the line. With no worked rows it prints
+  the line and records nothing, so report the close as owed. A refused launch
+  may print no line: report the refusal and the owed close.
+  Only the fresh process closes the track. That process invokes
   `/session-handoff --write`, reconciles live state, runs the complete ritual
   chapter by chapter, writes exactly one canonical `## Session #N` stamp,
   renders the Andrew-facing layer and next kickoff, runs every write rail,
@@ -2224,8 +2237,8 @@ headless close has no one present to catch a report that quietly blurs
   and the CLOSE process never enters WRAP/STOP succession.
 
 
-  On Claude Code the default CLOSE process invokes `/session-handoff --write`
-  by name. On OMP it invokes that skill by name through
+  On Claude Code a registered launcher invokes `/session-handoff --write`
+  by name; the printed line names the skill by path. On OMP it invokes that skill by name through
   `skills.customDirectories`, or reads the exported table of contents and
   owned chapters by explicit path. This is not new ROLL write authority: the
   ROLL writes ledger proposals/notes, never markdown decision values;

@@ -1,4 +1,4 @@
-sha c236fc8200116363ba0191c42259f06fc0adc4b5
+sha b4debb51d0bf362d6476a69669d524808f209916
 9c6a1074821af7e3231a3540aacf6c7b97c6b8e6 .github/scripts/check_agent_frontmatter.py
 5043a29b6ac8990fa4172830b85e63042e1b4d0e .github/scripts/check_effort_pins.py
 fa87ed2e93d07274e0b19957445f14b3b9f13f21 .github/scripts/check_skill_descriptions.py
@@ -34,7 +34,7 @@ e99e7c3ea12d92dab8cdc85daf3be3ee3de657b3 launchd-kit/records.py
 023a1e484f101423d3a767aa174574655e8b151a launchd-kit/test-records.py
 a20949ebd0bf09593a98241a45c7a41c154b0ab1 launchd-kit/test_elect_identity.py
 2c0c5b5089f61f1d8a9a46316fc624ee99134b5c layers.json
-5e3be5a05aee81883987917d6eedee62aaefc311 review-gate-vendor.pin
+e4f34110b151dd3002d73574e53b99e6c9fd15eb review-gate-vendor.pin
 d40a77fd34a5c0108cfbaa4b996edc1ca9eef1eb scripts/adapter_registry.py
 3de95b4bf724bd80f77f9b457c7c68144804a8e2 scripts/adapters/README.md
 c7e3b5ccae3959b97ab83aef03001686a02eabe4 scripts/adapters/roles.json
@@ -604,7 +604,7 @@ c5000c051eb5296b4b93b9c56bdab2361373b8d9 skills/_lib/recall/tests/test_recall_ha
 952bd78636c5ac33391d4979a65bb219b093e054 skills/_lib/recall/tests/test_recall_index.py
 4ffd0e81b54f0f44a5cb64c4299b6e7de195dc4d skills/_lib/recall/tests/test_recall_open.py
 d56c8623b44351c9790d8792193065bce51eda45 skills/_lib/recall/tests/test_transcript_sources.py
-af268eaf222af8fb6c007f066a16c702e66c846e skills/_lib/review_gate/__init__.py
+e5437af545e2a288e02bfa0e20e07b303c1fa125 skills/_lib/review_gate/__init__.py
 dd8a8c90e6b7af74ed3657ef5b74aaa5ebf0abd4 skills/_lib/review_gate/__main__.py
 4d156d5299c670e273b1fdbfea8e3438b1cbaa5e skills/_lib/review_gate/carried_root.py
 b3214f66dc15cd9750f0434b3b53281dc0c534a9 skills/_lib/review_gate/ci.py
@@ -619,7 +619,7 @@ f5a2fe481441ba04da938596f951e96191416251 skills/_lib/review_gate/gh.py
 3c839053a194c0bd763647e4111f1d241587a28d skills/_lib/review_gate/github.py
 b2be518ebd537a9824a15231b41d79100a8a8e74 skills/_lib/review_gate/grammar.py
 37bdc174293c8b8cc0f0216767686e78509c195c skills/_lib/review_gate/ledger_records.py
-09aad7d5fe75e79c7405bee5b985198a5a5b0cba skills/_lib/review_gate/ledger_runtime.py
+17223a8b44e44c09eab9cd83e605d4d16efdb323 skills/_lib/review_gate/ledger_runtime.py
 e74c84cae524c49b48c789d7ce8ff8087bfc1ba9 skills/_lib/review_gate/main_green.py
 f400ab3c7dc4d218410049c6a4b85e48cf0ae15c skills/_lib/review_gate/merge.py
 a01ee6db9ef714f3a162ca1f34476dfa2764ba73 skills/_lib/review_gate/pr_item.py

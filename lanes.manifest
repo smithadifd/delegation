@@ -1,4 +1,4 @@
-sha b4debb51d0bf362d6476a69669d524808f209916
+sha 2b7c2e2b7fe1412029407367204c2b22c9352d01
 9c6a1074821af7e3231a3540aacf6c7b97c6b8e6 .github/scripts/check_agent_frontmatter.py
 5043a29b6ac8990fa4172830b85e63042e1b4d0e .github/scripts/check_effort_pins.py
 fa87ed2e93d07274e0b19957445f14b3b9f13f21 .github/scripts/check_skill_descriptions.py
@@ -33,7 +33,8 @@ e99e7c3ea12d92dab8cdc85daf3be3ee3de657b3 launchd-kit/records.py
 46e9f04742ee3cdbcd5888e713f3cd6f10907cc0 launchd-kit/test-elicitation.py
 023a1e484f101423d3a767aa174574655e8b151a launchd-kit/test-records.py
 a20949ebd0bf09593a98241a45c7a41c154b0ab1 launchd-kit/test_elect_identity.py
-2c0c5b5089f61f1d8a9a46316fc624ee99134b5c layers.json
+a7925ca72744111e2b1202833a1a085c981ddf8c launchd-kit/test_question_socket_drift.py
+e9f1e54560a7acc6d0da969780443e761889d72d layers.json
 e4f34110b151dd3002d73574e53b99e6c9fd15eb review-gate-vendor.pin
 d40a77fd34a5c0108cfbaa4b996edc1ca9eef1eb scripts/adapter_registry.py
 3de95b4bf724bd80f77f9b457c7c68144804a8e2 scripts/adapters/README.md

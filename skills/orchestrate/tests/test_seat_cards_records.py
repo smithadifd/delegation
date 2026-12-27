@@ -143,6 +143,18 @@ def assert_paragraph(path: Path, paragraph: str, why: str) -> None:
     assert count == 1, f"{path.name}: {why} (exact paragraph found {count} times)"
 
 
+# Two sentences every statement of the refusal rule shares: what counts as a
+# refusal, once in each file, and the only exception, beside each statement.
+REFUSAL_LAYERS = (
+    "A denial is a refusal whatever layer enforces it, a sandbox included. Only a block "
+    "that says nothing about permission, such as a path or a network address outside the "
+    "sandbox's envelope, may be widened, and only by the thread that delegated the work."
+)
+REFUSAL_EXCEPTION = (
+    "The only exception is one specific command or form that the refusal's own text names; "
+    "general advice to use other tools names no form."
+)
+
 # The paragraphs that hold the refusal, live checkout and refused probe rules.
 ROLL_OPENING = (
     "`/orchestrate` driver. Throughput seat: Opus 5.5 `claude-opus-5-5`; it is "
@@ -205,9 +217,9 @@ DIRECTOR_SEAT_OPENING = (
 REFUSED_BRIEF_WRITE = (
     "- **Refused writes:** A brief write refused by a guard, classifier or permission "
     "rule is final: do not write it again in other words, in parts or with another tool, "
-    "session or subagent, unless the refusal's own text names that form. Report it and go "
+    f"session or subagent. {REFUSAL_EXCEPTION} Report it and go "
     "on with the rest. A permission prompt a person can still answer is not a refusal; "
-    "their no is."
+    f"their no is. {REFUSAL_LAYERS}"
 )
 ROLL_REFUSED_PROBE = (
     "A builder's mutation table stands in for a refused reviewer probe only when all "
@@ -230,9 +242,9 @@ ROLL_EXECUTED_REVIEW = (
 )
 ROLL_REFUSAL = (
     "**A guard, classifier or permission refusal is final**, reads too: no rerun as a "
-    "script, reworded, split or by another tool, session or subagent unless its text "
-    "names that form; report it and go on. A prompt a person can still answer is not a "
-    "refusal; their no is. Guards deny COMPOUND lines: one command per call. Probe "
+    f"script, reworded, split or by another tool, session or subagent. {REFUSAL_EXCEPTION} "
+    "Report it and go on. A prompt a person can still answer is not a "
+    f"refusal; their no is. {REFUSAL_LAYERS} Guards deny COMPOUND lines: one command per call. Probe "
     "backups: session scratchpad, not `/tmp`."
 )
 ROLL_POST_MERGE = (
@@ -246,9 +258,9 @@ DIRECTOR_OWED_LOG = (
     "each (time, reason, command). Keep a per-seat line count in "
     "`<scratch>/owed-seen.tsv` (seat label, lines read); for each line past it, tell that "
     "seat (`SendMessage`) that the denied step is final: it is not rerun as a script, "
-    "reworded, split or done with another tool, session or subagent unless the refusal's "
-    "own text names that form, and the seat reports it and goes on with the rest. A "
-    "permission prompt a person can still answer is not a refusal; their no is. Then "
+    "reworded, split or done with another tool, session or subagent, and the seat "
+    f"reports it and goes on with the rest. {REFUSAL_EXCEPTION} A "
+    f"permission prompt a person can still answer is not a refusal; their no is. {REFUSAL_LAYERS} Then "
     "update the count. Name each nudge in this tick's log line. Then read each watched "
     "seat's `<watch scratch>/pane-episodes.log`, attended or not: the launcher's watcher "
     "writes it, and `owed.log` never holds its lines. Each line's second field is "
@@ -278,8 +290,8 @@ DIRECTOR_DECLINE = (
     "again\" saves a standing allow rule). Decline anything destructive, out of scope or "
     "guard-bypassing with `cmux send-key --force --surface <surface UUID> escape`, then "
     "tell the seat that the call is refused: it is not rerun as a script, reworded, split "
-    "or done with another tool, session or subagent unless the refusal's own text names "
-    "that form. A permission prompt a person can still answer is not a refusal; their no "
+    f"or done with another tool, session or subagent. {REFUSAL_EXCEPTION} "
+    "A permission prompt a person can still answer is not a refusal; their no "
     "is. A borderline call is declined, never held. Read the pane back and log the "
     "command and the answer. `--force` is required, since cmux refuses to send into an "
     "open dialog without it."
@@ -289,8 +301,8 @@ DIRECTOR_PANE_CLEAR = (
     "them in the log line and follow Stop rules. A `pane_clear` line means the dialog was "
     "answered or went away. When it follows a `permission_auto_deny` line, or a dialog "
     "that was declined, the denial is final: tell the seat that the step is not done in "
-    "any form, unless the denial's own text names that form, to report it and to go on "
-    "with other work. Otherwise, if the seat has not moved since, nudge it to go on. "
+    f"any form, to report it and to go on with other work. {REFUSAL_EXCEPTION} "
+    "When no denial came before and the seat has not moved since, nudge it to go on. "
     "Never ask a seat to rerun a step for these lines. A line whose final tab-separated "
     "field is `torn_line` is a write that was cut short, wherever the cut fell: skip it, "
     "whatever its other fields say."
@@ -304,8 +316,8 @@ DIRECTOR_COMMANDS = (
     "same merge alone passed). One denial is the signal to hand the exact allow line up, "
     "not to probe. Follow every declined seat prompt with a message to that seat: the "
     "step is refused, so it is not rerun as a script, reworded, split or done with "
-    "another tool, session or subagent unless the refusal's own text names that form; the "
-    "seat reports it and goes on with the rest. A permission prompt a person can still "
+    "another tool, session or subagent; the "
+    f"seat reports it and goes on with the rest. {REFUSAL_EXCEPTION} A permission prompt a person can still "
     "answer is not a refusal; their no is. From a foreign cwd the merge form is "
     "`~/claude-toolkit/scripts/merge-pr.sh <PR URL> <full sha> --items ID[,ID]` (use the "
     "absolute toolkit checkout path; use the live full 40-hex lowercase head SHA and the "
@@ -1279,7 +1291,7 @@ DIRECTOR_PANE_CLAUSES = [
         "Decline anything destructive, out of scope or guard-bypassing with "
         "`cmux send-key --force --surface <surface UUID> escape`, then tell the seat that the "
         "call is refused: it is not rerun as a script, reworded, split or done with another tool, "
-        "session or subagent unless the refusal's own text names that form.",
+        f"session or subagent. {REFUSAL_EXCEPTION}",
         id="decline-by-uuid-then-report-refusal",
     ),
     pytest.param(
@@ -1300,7 +1312,7 @@ DIRECTOR_PANE_CLAUSES = [
         id="other-reasons-not-answered-by-key",
     ),
     pytest.param(
-        "Otherwise, if the seat has not moved since, nudge it to go on.",
+        "When no denial came before and the seat has not moved since, nudge it to go on.",
         id="pane-clear-nudges-unmoved-seat",
     ),
 ]

@@ -128,10 +128,12 @@ Then, in this order:
    `train_pr`, `train_url`, `state: formed` and `formed_at`, when it is
    still the file step 8 wrote (`train_manifest_changed`).
 
-Lock liveness: before step 8, before the push, before the pull request and
-before the formed write, `open.json` is read again with lstat; a (device,
-inode) other than the one this call created refuses `train_lock_lost: <path>
-no longer names this formation` (the marker disappeared or was replaced).
+Lock liveness: the non-inheritable descriptor that created `open.json` stays
+open through publication or rollback, so its inode cannot be recycled. Before
+step 8, the push, the pull request and the formed write, lstat of the path
+must match fstat of that descriptor. A missing, replaced or unverifiable
+marker refuses `train_lock_lost: <path> no longer names this formation`.
+Once lost, the marker is not removed by this formation.
 
 A failed formation is an abort. Before step 8 nothing is on GitHub and
 nothing is recorded, so the rollback only removes the lock, when it is
@@ -571,6 +573,7 @@ finished, or `train_ready_event_missing`).
 
 from __future__ import annotations
 
+from contextlib import ExitStack, contextmanager
 import datetime
 from dataclasses import asdict
 import fcntl
@@ -1061,8 +1064,9 @@ def open_train_id(path: str) -> str:
         return "<unreadable>"
 
 
-def write_exclusive(path: str, data: bytes, *, dir_fd=None) -> tuple:
-    """Create `path` with O_EXCL, mode 0600, one link; return its (device, inode)."""
+@contextmanager
+def write_exclusive(path: str, data: bytes, *, dir_fd=None):
+    """Create a 0600 single-link file and pin it for the caller's scope."""
     handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
                      0o600, dir_fd=dir_fd)
     try:
@@ -1077,7 +1081,7 @@ def write_exclusive(path: str, data: bytes, *, dir_fd=None) -> tuple:
         status = os.fstat(handle)
         if status.st_nlink != 1 or not stat.S_ISREG(status.st_mode):
             raise OSError("%s is not a single-link regular file" % path)
-        return status.st_dev, status.st_ino
+        yield handle, status
     finally:
         os.close(handle)
 
@@ -1341,7 +1345,8 @@ def replace_record(guard, data: bytes, identity) -> tuple:
         refuse("train_manifest_changed: %s was replaced since this call read it" % path)
     temporary = ".train.json.%s" % os.urandom(6).hex()
     try:
-        written = write_exclusive(temporary, data, dir_fd=directory)
+        with write_exclusive(temporary, data, dir_fd=directory) as (_, status):
+            written = (status.st_dev, status.st_ino)
     except FileExistsError as exc:
         refuse("train_manifest_unwritable: %s: %s" % (temporary, exc))
     except OSError as exc:
@@ -1365,13 +1370,13 @@ def replace_record(guard, data: bytes, identity) -> tuple:
 def lock_problem(formation) -> None:
     """Refuse when `open.json` is no longer the file this formation created."""
     formation.guard.check(formation.guard.path)
-    path, identity = formation.lock
+    path, handle = formation.lock
     try:
-        status = os.lstat(path)
-        current = (status.st_dev, status.st_ino)
+        owned = os.path.samestat(os.fstat(handle), os.lstat(path))
     except OSError:
-        current = None
-    if current != identity:
+        owned = False
+    if not owned:
+        formation.lock = None
         refuse("train_lock_lost: %s no longer names this formation" % path)
 
 
@@ -1395,7 +1400,7 @@ class Formation:
         self.id = train_id
         self.repository = repository
         self.store = store
-        self.lock = None  # (path, identity) of the lock this call created
+        self.lock = None  # (path, creating descriptor) while ownership is known
         self.record = None  # (path, identity) of the record this call last wrote
         self.pr_number = None  # the train pull request gh's output named
         self.pushed = False  # True once the push of train/<id> has been started
@@ -1403,9 +1408,12 @@ class Formation:
     def release(self) -> None:
         """Remove the lock, when it is still the file this call created; a lock already gone is released."""
         self.guard.check(self.guard.path)
-        path, identity = self.lock
+        if self.lock is None:
+            return
+        path, handle = self.lock
         try:
-            remove_if_ours(path, identity)
+            status = os.fstat(handle)
+            remove_if_ours(path, (status.st_dev, status.st_ino))
         except OSError as exc:
             refuse("train_lock_remove_failed: %s: %s" % (path, exc))
 
@@ -1431,7 +1439,7 @@ class Formation:
                         self.store, self.parent, self.id, "abort", "--reason", reason)
                     abort_formation(train, reason, self.pr_number, self.release, then)
                     aborted_here = True
-            if not aborted_here and self.lock is not None:
+            if not aborted_here:
                 self.release()
         except Refusal as refusal:
             failures.append(str(refusal))
@@ -1511,26 +1519,25 @@ def form(argv: list) -> int:
     train_id = "%s-%s" % (stamp, os.urandom(3).hex())
     trains = trains_directory(parent)
     path = os.path.join(trains, train_id, "train.json")
-    with train_locks().operation(path, refuse, provision="new") as guard:
+    with train_locks().operation(path, refuse, provision="new") as guard, ExitStack() as stack:
         formation = Formation(parent, train_id, repository, store, guard)
-        return _publish(formation, trains, stores, item_values, members, owner, name)
+        lock = lock_path(trains)
+        data = (json.dumps({"id": train_id, "manifest": guard.path}, sort_keys=True) + "\n").encode("utf-8")
+        try:
+            handle, _ = stack.enter_context(write_exclusive(lock, data))
+        except FileExistsError:
+            refuse("train_already_open: %s" % open_train_id(lock))
+        except OSError as exc:
+            refuse("train_lock_unavailable: %s: %s" % (lock, exc))
+        formation.lock = (lock, handle)
+        return _publish(formation, stores, item_values, members, owner, name)
 
 
-def _publish(formation, trains, stores, item_values, members, owner, name):
+def _publish(formation, stores, item_values, members, owner, name):
     train_id, manifest_path = formation.id, formation.guard.path
-    lock = lock_path(trains)
     try:
-        identity = write_exclusive(lock, (json.dumps(
-            {"id": train_id, "manifest": manifest_path}, sort_keys=True) + "\n").encode("utf-8"))
-    except FileExistsError:
-        refuse("train_already_open: %s" % open_train_id(lock))
-    except OSError as exc:
-        refuse("train_lock_unavailable: %s: %s" % (lock, exc))
-    formation.lock = (lock, identity)
-
-    for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
-        signal.signal(signum, _interrupt)
-    try:
+        for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            signal.signal(signum, _interrupt)
         return _form_locked(formation, formation.store, stores, item_values, members, owner, name,
                             formation.repository, train_id, manifest_path)
     except BaseException as exc:

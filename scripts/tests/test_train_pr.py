@@ -14,8 +14,8 @@ roll-land.sh; the stub serves the pull request view, `gh pr ready` (which
 adds a ready_for_review event to the timeline it serves) and each run's jobs,
 and `gh pr list` from `pr-list.json`. A flag file makes `gh pr create` fail,
 print two URLs, SIGKILL the formation or replace the lock with a copy (a new
-inode), makes the train push replace the lock, makes a state read replace
-the lock or run another session's `abort` of the open id, makes `gh pr ready`
+inode), makes the train push replace the lock, makes a state read run
+another session's `abort` of the open id, makes `gh pr ready`
 leave the draft or move the head, or makes the run list move the head (to a
 commit with the same tree). `update-noop` makes update-branch exit 0 with no
 update, as GitHub's stale read right after the call serves the old head,
@@ -170,8 +170,6 @@ def save_runs(items):
 
 if args[:2] == ["api", "graphql"]:
     number = next(arg.split("=", 1)[1] for arg in args if arg.startswith("number="))
-    if flag_names("replace-lock", number):
-        replace_lock()
     if flag_names("abort-during-read", number):
         import subprocess
         # A second session tries to release the marker before the pending write.
@@ -1310,13 +1308,237 @@ def test_a_lookup_not_in_gh_grammar_keeps_the_lock_and_the_pending_record(rig, l
     assert closes(rig) == [TRAIN_URL] and rig.train_refs() == [] and not rig.lock().exists()
 
 
-def test_form_refuses_a_lost_lock_before_the_push(rig):
+# Isolated from the test process and its children. Replace once per requested
+# file, not once per GraphQL read (admission can read a member again).
+MARKER_PROBE = r'''
+import json, os, signal, subprocess, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import train_pr
+
+marker, count, case = Path(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
+trace = dict(opens=[], closes=[], reads=[], replacements=[], collisions=[], records=[], inherited=[], rollback=[])
+creator = original = None
+temporary = set()
+real_open, real_close, real_stat, real_lstat = os.open, os.close, os.fstat, os.lstat
+real_popen, read, write = subprocess.Popen, train_pr.read_state, train_pr.replace_record
+rollback = train_pr.Formation.rollback
+
+
+def identity(status):
+    return [status.st_dev, status.st_ino]
+
+
+def opened(path, flags, *args, **kwargs):
+    global creator, original
+    fd = real_open(path, flags, *args, **kwargs)
+    if path == str(marker) and flags & os.O_CREAT:
+        creator, original = fd, real_stat(fd)
+        trace["opens"].append([fd, identity(original), os.get_inheritable(fd)])
+    if isinstance(path, str) and path.startswith(".train.json.") and flags & os.O_CREAT:
+        temporary.add(fd)
+    return fd
+
+
+def closed(fd):
+    global creator
+    real_close(fd)
+    temporary.discard(fd)
+    if fd == creator:
+        trace["closes"].append(fd)
+        creator = None
+
+
+def popen(*args, **kwargs):
+    if creator is not None and (os.get_inheritable(creator) or creator in kwargs.get("pass_fds", ())):
+        trace["inherited"].append(creator)
+    return real_popen(*args, **kwargs)
+
+
+def replace():
+    spare = marker.with_suffix(".new")
+    trace["content"] = marker.read_text()
+    for _ in range(count):
+        before = identity(marker.stat())
+        spare.write_bytes(marker.read_bytes())
+        os.replace(spare, marker)
+        pinned = creator is not None
+        if pinned:
+            assert os.path.samestat(real_stat(creator), original)
+        trace["replacements"].append([before, identity(marker.stat()), pinned])
+
+
+def read_state(owner, name, number):
+    state = read(owner, name, number)
+    first = number not in trace["reads"]
+    trace["reads"].append(number)
+    if number == 12 and first:
+        if case != "pending" and count:
+            replace()
+        if case == "symlink":
+            moved = marker.with_suffix(".moved")
+            marker.rename(moved)
+            marker.symlink_to(moved)
+        if case == "missing":
+            marker.unlink()
+        if case in ("interrupt", "release-stat", "remove"):
+            signal.raise_signal(signal.SIGINT)
+    return state
+
+
+def observed(path, *args, **kwargs):
+    status = real_lstat(path, *args, **kwargs)
+    if path == str(marker):
+        if case == "observe" and not trace.get("failed"):
+            trace["failed"] = True
+            raise OSError("cannot observe marker")
+        changes = trace["replacements"]
+        # A -> B unlinked A. Only model recycling at B -> A' if the
+        # creating open had already ended when A' was allocated.
+        if (case in ("recycle", "interrupt") and len(changes) == 2
+                and changes[0][0] == identity(original) and trace["closes"] and not changes[1][2]
+                and identity(status) == changes[1][1]):
+            trace["collisions"].append(identity(status))
+            return original
+    return status
+
+
+def replace_record(guard, data, identity):
+    written = write(guard, data, identity)
+    assert not temporary
+    trace["records"].append([json.loads(data)["state"], creator is not None])
+    if identity is None and case == "pending":
+        replace()
+    return written
+
+
+def rollback_formation(*args):
+    failures = rollback(*args)
+    trace["rollback"].append(creator is not None)
+    return failures
+
+
+def fail_on_creator(operation):
+    def attempt(fd, *args):
+        if fd == creator:
+            if case in ("release-stat", "check-stat") and not trace["reads"]:
+                return operation(fd, *args)
+            raise OSError("marker " + case)
+        return operation(fd, *args)
+    return attempt
+
+
+def unlink(path, *args, **kwargs):
+    if path == str(marker):
+        raise OSError("marker remove")
+    return real_unlink(path, *args, **kwargs)
+
+
+os.open, os.close, os.lstat = opened, closed, observed
+subprocess.Popen = popen
+train_pr.read_state, train_pr.replace_record = read_state, replace_record
+train_pr.Formation.rollback = rollback_formation
+if case in ("write", "fsync", "fstat"):
+    setattr(os, case, fail_on_creator(getattr(os, case)))
+if case in ("release-stat", "check-stat"):
+    os.fstat = fail_on_creator(real_stat)
+if case == "remove":
+    real_unlink, os.unlink = os.unlink, unlink
+try:
+    sys.exit(train_pr.main(sys.argv[5:]))
+finally:
+    Path("trace.json").write_text(json.dumps(trace))
+'''
+
+
+def marker_probe(rig, count, case):
     first, second = two_members(rig)
-    (rig.dir / "replace-lock").write_text("12")
-    refused(rig.form(first, second), "train_lock_lost: ")
+    harness = rig.tmp / "marker.py"
+    harness.write_text(MARKER_PROBE)
+    argv = ["form", "--receipts", str(rig.store), "--scratch", str(rig.scratch),
+            *default_items(first, second), *first, *second]
+    result = subprocess.run(["python3", "-I", "-B", str(harness), str(rig.scripts), str(rig.lock()),
+                             str(count), case, *argv], cwd=rig.tmp, env=rig.env(), capture_output=True, text=True)
+    trace = json.loads((rig.tmp / "trace.json").read_text())
+    print({key: value for key, value in trace.items() if key != "content"},
+          [arg for call in rig.calls() if call[:2] == ["api", "graphql"] for arg in call if arg.startswith("number=")])
+    [(fd, original, inheritable)] = trace["opens"]
+    assert not inheritable and not trace["inherited"]
+    assert trace["closes"] == [fd]
+    changes = trace["replacements"]
+    assert len(changes) == count
+    previous = original
+    for before, after, pinned in changes:
+        assert before == previous and before != after
+        previous = after
+    return result, trace
+
+
+def assert_replacement(rig, trace):
+    status = rig.lock().lstat()
+    assert [status.st_dev, status.st_ino] == trace["replacements"][-1][1]
+    assert rig.lock().read_bytes() == trace["content"].encode()
+    assert all(pinned for _, _, pinned in trace["replacements"])
+    assert trace["collisions"] == []
+
+
+def lost_before_pending(rig, result):
+    assert refused(result, "train_lock_lost: ") == f"train_lock_lost: {rig.lock()} no longer names this formation"
     assert rig.pushes() == [] and rig.pr_creates() == [] and rig.manifests() == []
     assert rig.train_refs() == []
-    # The lock is the replacement, not this formation's: it stays.
+
+
+def test_form_refuses_a_lost_lock_before_the_push(rig):
+    result, trace = marker_probe(rig, 1, "replace")
+    lost_before_pending(rig, result)
+    assert_replacement(rig, trace)
+
+
+@pytest.mark.parametrize("case", ["replace", "recycle"])
+def test_form_refuses_two_marker_replacements(rig, case):
+    result, trace = marker_probe(rig, 2, case)
+    assert trace["reads"][:2] == [11, 12]
+    lost_before_pending(rig, result)
+    assert_replacement(rig, trace)
+
+
+def test_form_keeps_marker_until_formed(rig):
+    result, trace = marker_probe(rig, 0, "success")
+    formed(result)
+    assert trace["records"] == [["pending", True], ["formed", True]]
+    status = rig.lock().lstat()
+    assert [status.st_dev, status.st_ino] == trace["opens"][0][1]
+
+
+@pytest.mark.parametrize("case", ["missing", "observe", "check-stat", "symlink"])
+def test_form_cannot_verify_marker(rig, case):
+    result, _ = marker_probe(rig, 0, case)
+    lost_before_pending(rig, result)
+    assert rig.lock().exists() == (case != "missing")
+    assert rig.lock().is_symlink() == (case == "symlink")
+
+
+@pytest.mark.parametrize("case", ["write", "fsync", "fstat"])
+def test_form_closes_failed_marker_writer(rig, case):
+    result, _ = marker_probe(rig, 0, case)
+    assert refused(result, "train_lock_unavailable: ").endswith(f": marker {case}")
+    assert not rig.calls() and not rig.manifests()
+
+
+def test_interrupted_form_leaves_recycled_replacement(rig):
+    result, trace = marker_probe(rig, 2, "interrupt")
+    refused(result, "train_internal_error: Interrupted: signal ")
+    assert_replacement(rig, trace)
+    assert trace["rollback"] == [True]
+    assert not rig.manifests() and not rig.pushes() and not rig.pr_creates() and not rig.train_refs()
+
+
+@pytest.mark.parametrize("case", ["release-stat", "remove"])
+def test_form_closes_marker_after_rollback_failure(rig, case):
+    result, trace = marker_probe(rig, 0, case)
+    assert trace["rollback"] == [True]
+    assert result.returncode == 3, result.stderr
+    assert f"train-pr: rollback_failed: train_lock_remove_failed: {rig.lock()}: marker {case}" in result.stderr
     assert rig.lock().exists()
 
 
@@ -1338,33 +1560,6 @@ def test_a_forks_pull_request_on_a_branch_of_the_same_name_is_not_closed(rig):
 # and after the pull request; each refusal is the formation abort, and the
 # replacement lock, not this formation's, stays.
 
-REPLACE_LOCK_AFTER_RECORD = r'''
-import os, sys
-sys.path.insert(0, sys.argv[1])
-import train_pr
-
-lock = sys.argv[2]
-write = train_pr.replace_record
-
-
-def replace_record(path, data, identity):
-    # Once the pending record is written, another call replaces the lock:
-    # the same bytes, a new inode.
-    written = write(path, data, identity)
-    if identity is None:
-        with open(lock, "rb") as handle:
-            content = handle.read()
-        with open(lock + ".new", "wb") as handle:
-            handle.write(content)
-        os.replace(lock + ".new", lock)
-    return written
-
-
-train_pr.replace_record = replace_record
-sys.exit(train_pr.main(sys.argv[3:]))
-'''
-
-
 def lost_lock_abort(rig, result, number: int) -> tuple:
     """A formation that lost its lock after its pending record: refused, aborted, the replacement kept."""
     refused(result, "train_lock_lost: ")
@@ -1382,13 +1577,9 @@ def lost_lock_abort(rig, result, number: int) -> tuple:
 
 
 def test_form_refuses_a_lock_lost_after_the_pending_record_before_the_push(rig):
-    first, second = two_members(rig)
-    harness = rig.tmp / "replace-lock-after-record.py"
-    harness.write_text(REPLACE_LOCK_AFTER_RECORD)
-    argv = ["form", "--receipts", str(rig.store), "--scratch", str(rig.scratch),
-            *default_items(first, second), *first, *second]
-    result = subprocess.run(["python3", "-I", str(harness), str(rig.scripts), str(rig.lock()), *argv],
-                            env=rig.env(), capture_output=True, text=True)
+    result, trace = marker_probe(rig, 1, "pending")
+    assert_replacement(rig, trace)
+    assert trace["rollback"] == [True]
     lost_lock_abort(rig, result, 0)
     assert rig.pushes() == [] and rig.pr_creates() == [] and closes(rig) == []
 

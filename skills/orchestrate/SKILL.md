@@ -2907,6 +2907,13 @@ at a later handoff). A merge that skipped the gate bundle counts toward nothing.
   `spawns.tsv` and the PR **Review:** block. It bypasses only the stamped,
   allowlisted missing-prerequisite reason and grants no headless startup, live
   apply, merge, self-authorization, or installation authority.
+- **A Claude builder without an Agent call.** A Claude builder can also be
+  started without an Agent call: `scripts/roll-dispatch.sh ... --claude-lane
+  <full model id>`. It runs the hook check itself, starts one sandboxed lane
+  that cannot start agents, and stays in the foreground: run it in the
+  background and wait with the `LANE_WAIT_COMMAND` it prints. If the lane dies,
+  start a new round. Verify the return with `scripts/roll-verify.sh` as for any
+  builder.
 - **Resume, don't respawn.** An agent that stops early ("CI is running, I'll
   report back") gets a follow-up message telling it to finish — its context
   is intact and cheaper than a fresh spawn. An agent that returns boilerplate

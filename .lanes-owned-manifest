@@ -193,6 +193,8 @@ scripts/seat-open.sh
 scripts/seat-ping.sh
 scripts/seat_attrib.py
 scripts/seat_holder.py
+scripts/session-launch.sh
+scripts/session_launch.py
 scripts/summarize-handback
 scripts/tests/conftest.py
 scripts/tests/fixtures/apply_reviewed_patch/dot_claude/rules/harness-home.md
@@ -333,6 +335,7 @@ scripts/tests/test_director_tools.py
 scripts/tests/test_draft_round_required_jobs.py
 scripts/tests/test_ff_push.py
 scripts/tests/test_hardening_debt.py
+scripts/tests/test_install_loop.py
 scripts/tests/test_lane_engine.py
 scripts/tests/test_lane_engine_counterfactual.py
 scripts/tests/test_lane_engine_identity.py
@@ -385,6 +388,7 @@ scripts/tests/test_row_item.py
 scripts/tests/test_seat_attrib.py
 scripts/tests/test_seat_helpers.py
 scripts/tests/test_seat_open.py
+scripts/tests/test_session_launch.py
 scripts/tests/test_train_pr.py
 scripts/tests/test_train_reader.py
 scripts/tests/test_wait_lane_result_race.py
@@ -411,6 +415,7 @@ scripts/waste-audit.py
 scripts/watch-pane-prompt.py
 scripts/work_kind_model.py
 scripts/worktree-census.sh
+skills-upstream.pin
 skills/_lib/contract_grammar.py
 skills/_lib/election_record.py
 skills/_lib/lane_picks.py

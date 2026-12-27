@@ -166,10 +166,12 @@ def _complete(trees, paths, selected):
 def _git(root, *args, stdin=None, allow_one=False):
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
     env.update(GIT_NO_REPLACE_OBJECTS='1', GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
-               GIT_ALLOW_PROTOCOL='', LC_ALL='C')
+               GIT_ALLOW_PROTOCOL='', LC_ALL='C', GIT_GRAFT_FILE=os.devnull)
+    # Replace refs, grafts and a commit-graph file can each claim parents that a commit does not name.
+    options = ('--no-lazy-fetch', '--no-replace-objects', '-c', 'core.commitGraph=false',
+               '-c', 'advice.graftFileDeprecated=false')
     try:
-        proc = subprocess.run(['git', '--no-lazy-fetch', '--no-replace-objects', *args], cwd=root,
-                              input=stdin, capture_output=True, env=env)
+        proc = subprocess.run(['git', *options, *args], cwd=root, input=stdin, capture_output=True, env=env)
     except OSError as exc:
         raise ProjectionError(2, f'git {root}: {exc}') from exc
     if allow_one and proc.returncode == 1:

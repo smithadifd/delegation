@@ -34,9 +34,9 @@ bytes and receipt inputs; a conflicting final stamp refuses replacement.
   - **Final fresh-state guard — immediately before any stamp write.**
     After showing the report and proposed stamp, but before creating the
     stage-1 file, re-read each drafted PR's `headRefOid` with
-    `gh pr view --json headRefOid`; re-sample `omp usage`, the Grok Build meter,
-    Codex 7-day, and the live Claude plan meter (`python3
-    ~/claude-toolkit/scripts/lanes/anthropic_usage.py`, DE8); then run
+    `gh pr view --json headRefOid`; resample every key marked `required: true`
+    in `close-paths-meter.json` (even if unstamped) and any undeclared key
+    the stamp claims, as described under *Meter resample*; then run
     both checks below. The scripts make no live calls:
     the close supplies their JSON. **Both must print `PASS` and exit `0`; a
     `FAIL` (exit `1`) or process error is a STOP. There is no write-before-guard
@@ -338,14 +338,13 @@ bytes and receipt inputs; a conflicting final stamp refuses replacement.
   `gh pr view --json headRefOid` per drafted PR; the close makes that call,
   then invokes `pr_head_sha_check.py` under § 6's mandatory guard.
 - **Final meter resampling — sibling of the SHA check, in the same pre-write
-  guard (CC5; session #280 retro finding 9).** Guards a **meter line carried
-  from earlier in the sitting** rather than freshly sampled — #280 stamped
-  Grok Build at 0% while it read 23% at write. Re-sample `omp usage`, Grok
-  Build, Codex 7-day, and the live Claude plan meter (`anthropic_usage.py`,
-  DE8); feed stamp vs sample into `step9_meter_resample.py` under § 6's
-  mandatory guard. Only `omp usage` / Grok Build / Codex 7-day are
-  close-blocking; the Claude plan meter is advisory-only (DE8 r2) — see
-  § 6's *Meter resample* text above for why.
+  guard.** Pass the drafted claims and fresh readings to
+  `step9_meter_resample.py` as described in § 6's *Meter resample*.
+  Every key marked required in `close-paths-meter.json` needs a fresh,
+  nonblank sample even if unstamped. A required claim or an undeclared
+  claim must match its fresh sample after normalization. Report unconfirmed
+  claims on declared advisory keys (`required: false`) without blocking
+  the write.
 - **Catch attribution — three labels, never "self-caught" (#199 retro,
   2026-08-26).** Every orchestrator error a ledger stamp or A/B ledger
   records names which machinery caught it: **orchestrator-caught** (the

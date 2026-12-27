@@ -106,6 +106,8 @@
     "skills/session-handoff/config.json",
     "skills/work/work_loop.py",
     "scripts/loop_adapter.py",
+    "scripts/session-launch.sh",
+    "scripts/session_launch.py",
     "scripts/ledger",
     "skills/orchestrate/SKILL.md",
     "skills/orchestrate/references/reviewed-patch.md",

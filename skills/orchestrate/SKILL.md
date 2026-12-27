@@ -238,10 +238,10 @@ Two slots do persist:
   on the surface the close already reads when it stamps the row
   (`session-handoff` step 2's live-recon read of the PR), which is why it is
   still there to be read next week.
-- **The session's own ledger stamp**, for a session-scoped break with no row to
-  hang it on, and only when this ROLL writes its own close in the same session
-  (the common case; `session-handoff` § step 3). A later session's closer has
-  no source for it and will not invent one.
+- **The close packet**, for a session-scoped break with no row to hang it on:
+  the ROLL writes the `context-diet:` line into `handoff-<seat>.txt`, and the
+  fresh CLOSE process copies it into the session's ledger stamp. The closer
+  has no other source for it and will not invent one.
 
 **No durable slot, no break.** A break nobody can read back is
 indistinguishable from drift, which is the state this section exists to make

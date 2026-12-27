@@ -80,6 +80,8 @@ def test_default_close_shape_is_one_close_process():
     assert "own delivery" in receipt
     # The ROLL launches the close. A printed line is the exception and closes nothing.
     orchestrate = re.sub(r"\s+", " ", ORCHESTRATE.read_text(encoding="utf-8"))
+    if "ROLL writes its own close in the same session" in orchestrate:
+        raise AssertionError("ROLL must not close in the same session")
     last_act = orchestrate.split("**The ROLL's last act", 1)[1].split("### 10.", 1)[0]
     duty, exception = last_act.split("**One named exception: the launch is refused or not available.**")
     assert "BINDING — launches one fresh CLOSE process" in duty

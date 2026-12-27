@@ -21,12 +21,15 @@ This repository ships these parts:
   `scripts/launch-seat.sh`, the `scripts/roll-*.sh` dispatch and landing
   steps, and the merge entry `scripts/merge-pr.sh`) and the ask and notify
   helpers in `launchd-kit/`. `.loop-seats-manifest` lists this part's
-  files: the skills, scripts and helpers with their tests and fixtures. Its
-  guard data is on no member list: `guard-paths.json`,
-  `guard-path-examples.json`, and `seats.json` and `.keep` in
-  `guard-path-examples.d/`. The part's files that the core pin names are on no
-  member list either. `.lanes-owned-manifest` lists every file this repository
-  owns.
+  files: the skills, scripts and helpers with their tests and fixtures, and
+  two guard data files, `guard-paths.d/.keep` and `guard-paths.d/seats.json`,
+  because the release tool lists every new loop or seats file. The part's
+  other guard data was in the package before that rule and is on no member
+  list: `guard-paths.json`, `guard-path-examples.json`, and `seats.json` and
+  `.keep` in `guard-path-examples.d/`. The part's files that the core pin
+  names are on no member list either. `adapters.json` and `jobs.json` in
+  `guard-paths.d/` belong to parts that have no member list.
+  `.lanes-owned-manifest` lists every file this repository owns.
 - **The review runner, as it stands**: `scripts/review`, which runs one
   named review lane and records which model ran it, with the review policy and
   records modules beside it in `scripts/`. The receipt modules it uses, such as
@@ -45,7 +48,7 @@ them as a worked example rather than a product. The prerequisites below are
 those of the lanes tests; `.github/workflows/loop-seats.yml` also installs
 `pytest-timeout`, `jq` and GNU coreutils for the loop and seats suites. The
 test commands below that name a whole folder run the loop and seats suites in
-that folder too, and the installer copies the whole tree.
+that folder too, and `install.sh DEST` copies the whole tree.
 [Hosted workflows](#hosted-workflows) says where the loop and seats suites
 run.
 
@@ -62,7 +65,10 @@ make sense.
   claude-toolkit at that tag; VENDORING.md has the steps and names the files
   that change in another repository instead. The `adapters` and `jobs` files
   in the package, as the `parts` map in `layers.json` names them, are still
-  edited in claude-toolkit, except the ones a pin names. Both reviews of a
+  edited in claude-toolkit, except the ones a pin names. The guard pattern
+  files and their examples are the exception: `guard-paths.json`,
+  `guard-path-examples.json` and the two folders beside them change here
+  first, whatever part owns them. Both reviews of a
   release check its diff for the others because no command here refuses new
   bytes in them. Adding, removing or
   renaming a package file, or changing its mode, takes a line in
@@ -217,6 +223,81 @@ provider's credentials. Those live integrations are separate from the offline
 tests. No personal settings, credential store, database or model service is
 required by the offline tests.
 
+To see which prerequisites of the loop an account has, run
+`python3 -B scripts/check-loop-prereqs.py --github-account NAME --target-repo OWNER/NAME`
+from a checkout. Python's temporary-directory check creates and removes a
+short-lived probe file, leaving no file behind. The command prints one line
+per check, which begins
+`PASS`, `GAP`, `NOTE` or `NOT CHECKED`. It exits 0 with no `GAP`, 1 with any, and
+2 on bad arguments. It does not check the launcher config files described above,
+and its one `NOT CHECKED` line says so; the engine declaration is the exception:
+the script that the second-family line runs reads it.
+
+A `PASS` says no more than its line does:
+
+- The GitHub line says that the account can write to the target repository. The
+  token's own scope is not checked.
+- The hook line says that `skills/orchestrate/managed_hook_prereq.py` exited 0
+  for a Claude driver in this checkout. Whether the hook fires, another
+  project's settings and unattended runs are not checked.
+- The second-family line says that `scripts/lane_engine.py check` exited 0 and
+  printed one `lane_engine=ok` line. No engine is started: its version, its
+  login, the further checks that a launch makes and whether a review works are
+  not checked.
+- The harness root line runs `skills/session-handoff/harness_paths.py`, which
+  refuses without a root (`HARNESS_ROOT`, or `harness_root.root` in
+  `$HOME/.claude/skill-config/session-handoff.json`), both trust standards and
+  `close-paths-meter.json` in the `harness-core` configuration folder. The line
+  is a `GAP` when a file or folder that script resolves is not there, except for
+  five optional files: the wave file (`sot_path`), the calibration file
+  (`calibration_sot`), the needs-you file (`needs_you_path`), the autonomy
+  decision record (`autonomy_adr`) and the model-routing file
+  (`model_routing_standard`). Without one of those the line is a `NOTE`
+  that names it. A close that counts as headless stops at its push when the
+  autonomy decision record is absent; this check is for an attended run, so it
+  treats the record as optional. Seats are told to read the model-routing file,
+  and without it `scripts/seat-open.sh` reports that step as failed and exits 1.
+  A key set to `null` in that same `session-handoff.json` leaves its file out of
+  the check, but not the two trust standards: with `trust_ladder_standard` or
+  `trust_grants_standard` set to `null` the line is a `GAP`. The memory index,
+  the close's report folder and what the files hold are not checked.
+
+The loop's text names the fixed folder `~/claude-toolkit`, so `~/claude-toolkit`
+must be a symbolic link to the checkout you run this from; anything else there,
+or nothing, is a `GAP`.
+
+To make a new harness root, first put `close-paths-meter.json` in the
+`harness-core` configuration folder, as [Usage readings](#usage-readings) says:
+the first command below refuses without it. Then run both steps from a checkout,
+in one shell, with the folder you want in place of `$HOME/harness-root`:
+
+```sh
+export HARNESS_ROOT="$HOME/harness-root"
+python3 -B skills/session-handoff/harness_paths.py --init-root "$HARNESS_ROOT"
+```
+
+That makes the folders, an empty wave file and an empty needs-you file, and
+refuses a folder that already holds anything. It writes no standards. The loop
+refuses to run without two of them, so copy those from this checkout:
+
+```sh
+copy_absent() { [ -e "$2" ] || [ -L "$2" ] || cp "$1" "$2"; }
+copy_absent skills/orchestrate/references/contract-enums.md "$HARNESS_ROOT/standards/delegation-loop.md"
+copy_absent templates/harness-root/standards/trust-grants.md "$HARNESS_ROOT/standards/trust-grants.md"
+```
+
+A file that is already there is left as it is, and that is not an error.
+`delegation-loop.md` is a copy of the loop's own reference, because the loop
+compares one section of the two before it starts a builder. When an update of the
+checkout changes that section, the loop refuses until you replace the copy; the
+step above does not replace it. `trust-grants.md` says that nothing is granted: a
+person merges every pull request, and a step that needs a grant stops and asks.
+The trust-ladder standard comes with this repository and is not copied. The
+model-routing file, the calibration file and the autonomy decision record have no
+template, so the harness root line stays a `NOTE` that names them.
+A later shell needs `HARNESS_ROOT` set again, unless `harness_root.root` names the
+root as described above.
+
 ## Offline check and tests
 
 Run these from a git checkout of this repository, with the virtual environment
@@ -229,8 +310,10 @@ claude-toolkit's own workflows, not of the workflows in this repository.
 
 What works today and what does not: the first command below,
 `python3 -B scripts/check-lanes-core.py`, runs in a git checkout of this
-repository. `install.sh` does not work yet: it copies the files, then its own
-ownership check of the installed folder fails with
+repository. `install.sh --loop` is described under
+[Install the loop](#install-the-loop). `install.sh DEST`, the copy into a
+folder, does not work yet: it copies the files, then its own ownership check of
+the installed folder fails with
 `install: installed ownership verification failed`, because that check needs a
 git checkout and an installed folder has none. It leaves an incomplete folder
 and says so, so run the tests from the checkout, not from an installed folder.
@@ -396,14 +479,137 @@ or workspace path. An uploaded artifact does not mean a passing job: after a
 suite fails, the job still runs the suites that follow, uploads their reports
 and ends as failed. Read the job's own result as well.
 
+## Install the loop
+
+`install.sh --loop` makes the loop available to Claude Code in your account,
+from a git checkout of a tagged release of this repository. It adds links and one
+settings file; the code stays in the checkout and runs from there, so keep the
+checkout while you use the loop.
+
+You need Git, Python 3 and network access. Unset `CLAUDE_CONFIG_DIR` and
+`SKILLS_UPSTREAM_DIR`: the install refuses while either is set. Put the checkout
+at a path of letters, digits, `.`, `_`, `-` and `/` only, so without spaces, and
+check out a release tag that has this mode (v0.4.0 and earlier do not):
+
+```sh
+git clone https://github.com/smithadifd/delegation.git
+cd delegation
+git checkout TAG
+python3 -B scripts/check-lanes-core.py
+bash install.sh --loop
+```
+
+Run the offline check before the install, as above. Afterwards it refuses,
+because the install puts another git checkout inside this one.
+
+The installer checks `CLAUDE_CONFIG_DIR` and `SKILLS_UPSTREAM_DIR`, then
+creates the `.claude` folder if needed and locks it. Under the lock it checks
+the release, checkout path, pin and link targets. A refusal names its reason
+and adds no link or settings file. After those checks the installer:
+
+- fetches the skills repository at the tag and commit `skills-upstream.pin`
+  names, into `.skills-upstream` in the checkout. It checks that the commit
+  contains both reviewer files before switching to it;
+- links four skills (`chart-wave`, `orchestrate`, `work` and `session-handoff`)
+  and three agents (`contract-lint`, `reviewer` and `close-escalation-reviewer`)
+  into the `.claude` folder of your account;
+- writes `lane-protected-paths.json` in the `harness-core` configuration folder
+  to keep lanes from editing the checkout. If that folder or the older
+  `claude-toolkit` folder beside it already has the file, the installer keeps
+  it without checking it. Check that `deny_edit` includes the checkout path.
+
+The installer records only links it creates in `.claude/.loop-install-links.json`.
+That record is the only file it replaces in your account configuration.
+It leaves matching links alone and refuses if a link path is occupied by
+something else or the record is invalid. To update, check out the new tag
+and run the same command again. If the pin changes, Git may replace tracked
+files in `.skills-upstream` inside the checkout. If a write
+fails, inspect the listed changes and resolve the error before retrying.
+
+Removal takes the same lock. If another run holds it, the command stops immediately.
+Don't change these files with other tools during
+either command: a tool that ignores the lock can replace a link between the
+check and deletion, and removal would delete the replacement, even a regular file.
+
+The release check requires a tag at HEAD and checks only tracked files for
+changes. The skill links expose whole folders, including untracked files.
+Anyone can make a local tag, so the check does not verify the publisher.
+
+Two things follow from the settings file:
+
+- Keep the worktrees that lanes build in outside this checkout.
+- To work on this repository itself, use another clone.
+
+### Before you use the loop
+
+The loop's skills still name files under `~/claude-toolkit`. Make a link of that
+name to your own checkout, from inside the checkout and only if nothing has that
+name yet. The installer never makes or removes it:
+
+```sh
+ln -s "$PWD" ~/claude-toolkit
+```
+
+The merge entry, `scripts/merge-pr.sh`, needs at least these, which the install does
+not provide:
+
+- **The ledger-hooks plugin, with its `ledger` command on `PATH`.** The merge entry
+  finds the plugin through that command and refuses `ledger_plugin_missing`
+  without it. The plugin's version must be one that `SUPPORTED_VERSIONS` in
+  `skills/_lib/review_gate/ledger_runtime.py` lists; any other refuses
+  `ledger_version_unsupported`.
+- **`LEDGER_DB`**, an absolute path to an existing ledger database file outside
+  git work trees and temporary folders. It must hold the review records.
+- **PyYAML** importable by `python3 -I`. Install it in the active virtual
+  environment, not with `pip --user`.
+
+Before you run the merge entry on a pull request, link the pull request to its
+ledger item, with your own names after `--harness` and `--agent`:
+
+```sh
+bash scripts/row-item.sh link-pr ITEM PULL_REQUEST_URL --harness NAME --agent NAME
+```
+
+### Remove the loop
+
+```sh
+bash install.sh --loop --remove
+```
+
+Removal deletes only recorded links that still point to this checkout exactly
+as installed, and only settings that match this checkout's separate record.
+It names entries it keeps. A missing or invalid link record leaves all links
+in place. If installation stopped between creating a link or settings file and
+recording it, a retry won't claim it and removal will keep it.
+
+Limit: while the link record lists a link to this checkout, the next removal
+deletes an identical link at that path, even one you deleted and made again.
+Run `bash install.sh --loop` from the same checkout to restore it along with
+the rest of the loop.
+
+The settings file has the same limit, with or without a stopped removal.
+While this checkout's record `lane-protected-paths.loop-install` is beside
+it, removal deletes a `lane-protected-paths.json` in `harness-core` that
+matches the record, even one you deleted and wrote again with the same
+bytes. A removal that stops between deleting the settings file and deleting
+the record leaves the record. The next removal from this checkout deletes the
+record, and with it a matching settings file if one is there by then; a file
+there that does not match is kept, with the record, and both are named. To
+keep a file with those bytes, write it after a removal has deleted the record:
+with no record there, install and removal leave it as it is.
+
+Empty folders stay. Removal needs no network or tag. Your ledger and other
+settings are not touched. Check any links it kept before deleting the checkout
+and the `~/claude-toolkit` link you made by hand.
+
 ## Offline install and uninstall
 
-`install.sh` does not pass yet (see above); this is what it does. Set `DEST` to
+`install.sh DEST` does not pass yet (see above); this is what it does. Set `DEST` to
 a new absolute folder with an existing parent, outside temporary roots, in the
 same shell: for example `DEST="$HOME/lanes-installed"`. The installer verifies
 ownership before writing, creates the folder exclusively and preserves the
-declared file bytes and modes. It creates no home links or scheduled jobs and
-never fetches dependencies.
+declared file bytes and modes. This mode creates no home links or scheduled jobs
+and never fetches dependencies.
 
 ```sh
 bash install.sh "$DEST"

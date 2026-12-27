@@ -11,8 +11,10 @@ files, item closes) runs the shell beside a stub entry.
 from __future__ import annotations
 
 import atexit
+import builtins
 import contextlib
 import datetime
+import errno
 import hashlib
 import importlib.util
 import json
@@ -5331,8 +5333,10 @@ def _guard_paths_copy(tmp_path, payload=None):
     policy = scripts.parent / "guard-paths.json"
     if payload is None:
         shutil.copy2(SCRIPT.parent.parent / policy.name, policy)
+        shutil.copytree(SCRIPT.parent.parent / "guard-paths.d", scripts.parent / "guard-paths.d")
     else:
         policy.write_bytes(payload)
+        (scripts.parent / "guard-paths.d").mkdir()
     return path, policy
 
 
@@ -5362,6 +5366,9 @@ def test_guard_paths_load_from_script_root(tmp_path, monkeypatch):
     (decoy / "guard-paths.json").write_text(
         json.dumps({"version": 1, "patterns": ["external/decoy/**"]})
     )
+    # A folder read from the working directory would refuse this entry.
+    (decoy / "guard-paths.d").mkdir()
+    (decoy / "guard-paths.d" / "stray").write_text("")
     monkeypatch.chdir(decoy)
     module = _guard_paths_import(path)
     assert module.diff_tier(["external/selected/x.py"]) == ("guard", ["external/selected/x.py"])
@@ -5375,7 +5382,7 @@ def test_guard_paths_join_preserves_order(tmp_path):
     )
     module = _guard_paths_import(path)
     assert type(module.GUARD_PATTERNS) is tuple
-    assert module.GUARD_PATTERNS == module._STATIC_GUARD_PATTERNS + tuple(patterns)
+    assert module.GUARD_PATTERNS == GUARD_PATHS_FLOOR + tuple(patterns)
     assert module.diff_tier(["EXTERNAL/SECOND/x.py"]) == ("guard", ["EXTERNAL/SECOND/x.py"])
 
 
@@ -5385,6 +5392,8 @@ GUARD_PATHS_FLOOR = (
     "scripts/receipt-lane-folders.txt",
     "guard-paths.json",
     "guard-path-examples.json",
+    "guard-paths.d/**",
+    "guard-path-examples.d/**",
 )
 
 
@@ -5549,33 +5558,119 @@ def _invalidate_guard_paths(policy, mode, value):
         policy.write_text(json.dumps(value), encoding="utf-8")
 
 
-@pytest.mark.parametrize("mode, value, reason", GUARD_PATHS_INVALID)
-def test_guard_paths_loader_refuses_without_downgrade(tmp_path, mode, value, reason):
-    path, policy = _guard_paths_copy(tmp_path)
-    _invalidate_guard_paths(policy, mode, value)
+# The shared table of bad files, and one more: this key is not in the grammar.
+FILE_INVALID = [
+    *GUARD_PATHS_INVALID,
+    pytest.param("json", {"version": 1, "patterns": ["external/**"], "merge_path": ["external/**"]},
+                 "guard_paths_type_invalid", id="merge-path-key"),
+]
+
+
+# Loader cases use made-up parts: the scratch reader's part table is replaced,
+# so no case here names a real part's file.
+FRAGMENT_PARTS = {"alpha": ("alpha-a", "alpha-b"), "beta": ("beta",)}
+FRAGMENT_FILES = {"alpha": ["alpha-a/x"], "beta": ["beta/x"]}
+GUARD_PATHS_SLOTS = ("root", *FRAGMENT_PARTS)
+_GUARD_PART_TABLE = re.compile(r"^_GUARD_PART_SIGNALS = \{\n.*?^\}\n", re.MULTILINE | re.DOTALL)
+
+
+def _guard_table(*patterns):
+    return json.dumps({"version": 1, "patterns": list(patterns)})
+
+
+def _fragment_tree(tmp_path, root=("external/root/**",), fragments=None, signals=(), parts=FRAGMENT_PARTS):
+    """A scratch reader whose part table is `parts`, with these root patterns,
+    part files and signal directories."""
+    kit = tmp_path / "kit"
+    (kit / "scripts").mkdir(parents=True)
+    source = (SCRIPT.parent / "review_receipts.py").read_text(encoding="utf-8")
+    assert len(_GUARD_PART_TABLE.findall(source)) == 1
+    table = "_GUARD_PART_SIGNALS = %r\n" % (parts,)
+    path = kit / "scripts" / "review_receipts.py"
+    path.write_text(_GUARD_PART_TABLE.sub(lambda _: table, source), encoding="utf-8")
+    (kit / "guard-paths.json").write_text(_guard_table(*root))
+    folder = kit / "guard-paths.d"
+    folder.mkdir()
+    (folder / ".keep").write_text("")
+    for part, patterns in (fragments or {}).items():
+        (folder / (part + ".json")).write_text(_guard_table(*patterns))
+    for signal in signals:
+        (kit / signal).mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _guard_cli(path):
+    return subprocess.run([sys.executable, "-I", str(path), "identity"], capture_output=True, text=True)
+
+
+def _guard_import_refusal(path, reason):
+    """The import's refusal text; no table is left behind."""
     spec, module = _guard_paths_module(path)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
     try:
         spec.loader.exec_module(module)
     except Exception as exc:
-        assert type(exc).__name__ == "Refusal"
-        assert str(exc).split(":")[0] == reason
-        assert policy.name in str(exc)
-        assert not hasattr(module, "GUARD_PATTERNS")
+        assert type(exc).__name__ == "Refusal", repr(exc)
+        text = str(exc)
     else:
-        observed = [(real_path, module.diff_tier([real_path])) for real_path in EXTERNAL_GUARD_REAL_PATHS]
-        for real_path, tier in observed:
-            assert tier == ("guard", [real_path]), f"{reason}: lost guard tier: {observed}"
-        pytest.fail(f"{reason}: missing refusal despite complete guard coverage")
+        pytest.fail(f"{reason}: loaded without a refusal: {module.GUARD_PATTERNS}")
+    finally:
+        sys.dont_write_bytecode = previous
+    assert text.split(":")[0] == reason, text
+    assert not hasattr(module, "GUARD_PATTERNS")
+    return text
 
 
-@pytest.mark.parametrize("mode, value, reason", GUARD_PATHS_INVALID)
-def test_guard_paths_cli_refuses(tmp_path, mode, value, reason):
-    path, policy = _guard_paths_copy(tmp_path)
-    _invalidate_guard_paths(policy, mode, value)
-    result = subprocess.run([sys.executable, "-I", str(path), "identity"], capture_output=True, text=True)
+def _guard_refusal(path, reason):
+    """The refusal, at import and from the command, which exits 2 and prints it."""
+    text = _guard_import_refusal(path, reason)
+    result = _guard_cli(path)
     assert result.returncode == 2, result.stdout + result.stderr
-    assert result.stdout.startswith(reason + ":")
-    assert policy.name in result.stdout
+    assert result.stdout == text + "\n"
+    assert result.stderr == ""
+    return text
+
+
+def _guard_slot(tmp_path, slot):
+    """A tree whose every guard file is good, and the file `slot` names."""
+    path = _fragment_tree(tmp_path, fragments=FRAGMENT_FILES, signals=("alpha-a", "beta"))
+    kit = path.parent.parent
+    return path, kit / "guard-paths.json" if slot == "root" else kit / "guard-paths.d" / f"{slot}.json"
+
+
+def _slot_reason(slot, reason):
+    """A part file that is gone, or is a directory, refuses under the folder's own names."""
+    if slot == "root":
+        return reason
+    return {
+        "guard_paths_missing": "guard_paths_fragment_missing",
+        "guard_paths_unreadable": "guard_paths_entry_invalid",
+    }.get(reason, reason)
+
+
+def _slot_named(slot, mode, policy):
+    return slot if mode == "missing" and slot != "root" else policy.name
+
+
+@pytest.mark.parametrize("slot", GUARD_PATHS_SLOTS)
+@pytest.mark.parametrize("mode, value, reason", FILE_INVALID)
+def test_guard_paths_loader_refuses_without_downgrade(tmp_path, slot, mode, value, reason):
+    path, policy = _guard_slot(tmp_path, slot)
+    _invalidate_guard_paths(policy, mode, value)
+    text = _guard_import_refusal(path, _slot_reason(slot, reason))
+    assert _slot_named(slot, mode, policy) in text
+
+
+@pytest.mark.parametrize("slot", GUARD_PATHS_SLOTS)
+@pytest.mark.parametrize("mode, value, reason", FILE_INVALID)
+def test_guard_paths_cli_refuses(tmp_path, slot, mode, value, reason):
+    path, policy = _guard_slot(tmp_path, slot)
+    _invalidate_guard_paths(policy, mode, value)
+    result = _guard_cli(path)
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert result.stdout.startswith(_slot_reason(slot, reason) + ":")
+    assert _slot_named(slot, mode, policy) in result.stdout
     assert result.stderr == ""
 
 
@@ -5586,15 +5681,35 @@ def test_guard_paths_merge_refuses_before_gh(rig, mode, value, reason):
     verb_refused(result, reason)
 
 
-def test_guard_paths_scratch_reader_requires_policy(tmp_path):
+def test_guard_paths_scratch_reader_requires_policy(tmp_path, reader):
     scripts = receipt_rig.make(tmp_path)
     module = _guard_paths_import(scripts / "review_receipts.py")
+    assert module.GUARD_PATTERNS == reader.GUARD_PATTERNS
     for path in EXTERNAL_GUARD_REAL_PATHS:
         assert module.diff_tier([path]) == ("guard", [path])
+    folder = scripts.parent / "guard-paths.d"
+    folder.rename(scripts.parent / "moved-away")
+    with pytest.raises(Exception, match="guard_paths_dir_missing") as caught:
+        _guard_paths_import(scripts / "review_receipts.py")
+    assert type(caught.value).__name__ == "Refusal"
+    (scripts.parent / "moved-away").rename(folder)
     (scripts.parent / "guard-paths.json").unlink()
     with pytest.raises(Exception, match="guard_paths_missing") as caught:
         _guard_paths_import(scripts / "review_receipts.py")
     assert type(caught.value).__name__ == "Refusal"
+
+
+def test_guard_paths_rig_copies_the_folder_only_when_present(tmp_path):
+    source = receipt_rig.make(tmp_path / "source")
+    folder = source.parent / "guard-paths.d"
+    original = receipt_rig.SOURCE.parent / "guard-paths.d"
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == {
+        p.name: p.read_bytes() for p in original.iterdir()
+    }
+
+    folder.rename(folder.with_name("moved-away"))
+    scripts = receipt_rig.make(tmp_path / "destination", source=source)
+    _guard_import_refusal(scripts / "review_receipts.py", "guard_paths_dir_missing")
 
 
 def test_guard_paths_scratch_copy_honors_selected_source(tmp_path):
@@ -5604,6 +5719,364 @@ def test_guard_paths_scratch_copy_honors_selected_source(tmp_path):
     (source.parent / "guard-paths.json").unlink()
     with pytest.raises(FileNotFoundError, match="guard-paths.json"):
         receipt_rig.make(tmp_path / "destination", source=source)
+
+
+def test_the_merge_verb_refuses_without_the_guard_folder(rig):
+    folder = rig.script.parent.parent / "guard-paths.d"
+    folder.rename(folder.with_name("moved-away"))
+    verb_refused(merge_verb(rig), "guard_paths_dir_missing")
+
+
+# ---------------------------------------------------------------------------
+# The part files under guard-paths.d: the folder, when a part's file is
+# required, what it may name, and how it joins the table.
+
+
+def test_shipped_guard_table_is_the_floor_the_root_file_and_every_part_file(reader):
+    top = SCRIPT.parent.parent
+    expected = list(GUARD_PATHS_FLOOR)
+    expected += json.loads((top / "guard-paths.json").read_text())["patterns"]
+    names = [name for name in sorted(os.listdir(top / "guard-paths.d")) if not name.startswith(".")]
+    for name in names:
+        expected += json.loads((top / "guard-paths.d" / name).read_text())["patterns"]
+    assert reader.GUARD_PATTERNS == tuple(expected)
+
+
+def test_shipped_folder_names_are_exactly_the_reader_s_parts(reader):
+    # A tree without a part's directories loads without that part's file, so the
+    # reader alone would not miss a file that is gone from here.
+    names = sorted(os.listdir(SCRIPT.parent.parent / "guard-paths.d"))
+    assert names == sorted([".keep", *(part + ".json" for part in reader._GUARD_PART_SIGNALS)])
+
+
+def _joined(*segments):
+    return "/".join(segments)
+
+
+# Spelled from segments: the layer report counts a quoted path of another part.
+SHIPPED_PART_SIGNALS = {
+    "adapters": ("integrations", _joined("scripts", "adapters"), _joined("scripts", "unattended")),
+    "jobs": ("jobs",),
+    "seats": (_joined("skills", "launch-seat"), _joined("skills", "orchestrate", "references", "seat-cards")),
+}
+
+
+def test_shipped_part_table_is_exact(reader):
+    assert reader._GUARD_PART_SIGNALS == SHIPPED_PART_SIGNALS
+
+
+@pytest.mark.parametrize(
+    "part, signal",
+    [(part, signal) for part, signals in SHIPPED_PART_SIGNALS.items() for signal in signals],
+)
+def test_each_shipped_signal_requires_its_part_file(tmp_path, part, signal):
+    path, _ = _guard_paths_copy(tmp_path, _guard_table("external/other/**").encode())
+    (path.parent.parent / signal).mkdir(parents=True, exist_ok=True)
+    text = _guard_refusal(path, "guard_paths_fragment_missing")
+    assert text == f"guard_paths_fragment_missing: {part} ({signal} exists)"
+
+
+def test_a_copy_of_the_shipped_reader_carries_the_shipped_part_files(tmp_path, reader):
+    path, _ = _guard_paths_copy(tmp_path)
+    assert _guard_paths_import(path).GUARD_PATTERNS == reader.GUARD_PATTERNS
+
+
+def test_launchd_kit_alone_requires_no_part_file(tmp_path):
+    path, _ = _guard_paths_copy(tmp_path, _guard_table("external/other/**").encode())
+    (path.parent.parent / "launchd-kit").mkdir()
+    assert _guard_paths_import(path).GUARD_PATTERNS == GUARD_PATHS_FLOOR + ("external/other/**",)
+
+
+def test_part_table_is_a_loader_parameter(tmp_path):
+    path = _fragment_tree(tmp_path)
+    module = _guard_paths_import(path)
+    (path.parent.parent / "gamma").mkdir()
+    assert module._load_guard_patterns() == ("external/root/**",)
+    with pytest.raises(module.Refusal, match="guard_paths_fragment_missing: gamma"):
+        module._load_guard_patterns({"gamma": ("gamma",)})
+
+
+def test_part_files_join_after_the_root_file_in_part_name_order(tmp_path):
+    parts = {"zeta": ("zeta",), "alpha": ("alpha-a",)}
+    path = _fragment_tree(
+        tmp_path, fragments={"zeta": ["zeta/x"], "alpha": ["alpha-a/y", "alpha-a/x"]}, parts=parts
+    )
+    assert _guard_paths_import(path).GUARD_PATTERNS == GUARD_PATHS_FLOOR + (
+        "external/root/**", "alpha-a/y", "alpha-a/x", "zeta/x",
+    )
+
+
+@pytest.mark.parametrize(
+    "signals, fragments, part, signal",
+    [
+        pytest.param(("alpha-a",), {"beta": ["beta/x"]}, "alpha", "alpha-a", id="another-part-has-its-file"),
+        pytest.param(("alpha-b",), {"beta": ["beta/x"]}, "alpha", "alpha-b", id="second-signal-only"),
+        pytest.param(("beta",), {}, "beta", "beta", id="empty-folder"),
+    ],
+)
+def test_a_present_part_without_its_file_refuses(tmp_path, signals, fragments, part, signal):
+    path = _fragment_tree(tmp_path, fragments=fragments, signals=signals)
+    text = _guard_refusal(path, "guard_paths_fragment_missing")
+    assert text == f"guard_paths_fragment_missing: {part} ({signal} exists)"
+
+
+@pytest.mark.parametrize(
+    "fragments, loaded",
+    [
+        pytest.param({"beta": ["beta/x"]}, ("beta/x",), id="one-part-absent"),
+        pytest.param({}, (), id="every-part-absent"),
+    ],
+)
+def test_an_absent_part_is_run_without(tmp_path, fragments, loaded):
+    path = _fragment_tree(tmp_path, fragments=fragments, signals=tuple(fragments))
+    assert _guard_paths_import(path).GUARD_PATTERNS == GUARD_PATHS_FLOOR + ("external/root/**",) + loaded
+
+
+@pytest.mark.parametrize("shape", ["dangling-symlink", "file", "other-case"])
+def test_anything_at_a_signal_counts_as_present(tmp_path, shape):
+    path = _fragment_tree(tmp_path)
+    kit = path.parent.parent
+    if shape == "dangling-symlink":
+        (kit / "alpha-a").symlink_to(kit / "nowhere")
+    elif shape == "file":
+        (kit / "alpha-a").write_text("")
+    else:
+        (kit / "ALPHA-A").mkdir()
+    text = _guard_refusal(path, "guard_paths_fragment_missing")
+    assert text == "guard_paths_fragment_missing: alpha (alpha-a exists)"
+
+
+NESTED_PARTS = {"gamma": ("g/inner",)}
+
+
+def test_a_nested_signal_is_found_whatever_the_case_of_each_level(tmp_path):
+    path = _fragment_tree(tmp_path, signals=("G/INNER",), parts=NESTED_PARTS)
+    text = _guard_refusal(path, "guard_paths_fragment_missing")
+    assert text == "guard_paths_fragment_missing: gamma (g/inner exists)"
+
+
+@pytest.mark.parametrize("shape", ["parent-only", "parent-is-a-file"])
+def test_a_nested_signal_needs_every_level(tmp_path, shape):
+    path = _fragment_tree(tmp_path, parts=NESTED_PARTS)
+    if shape == "parent-only":
+        (path.parent.parent / "g").mkdir()
+    else:
+        (path.parent.parent / "g").write_text("")
+    assert _guard_paths_import(path).GUARD_PATTERNS == GUARD_PATHS_FLOOR + ("external/root/**",)
+
+
+def _fail_for(monkeypatch, owner, name, target):
+    """Make `owner.name` raise PermissionError for the one path `target`."""
+    real = getattr(owner, name)
+
+    def failing(path, *args, **kwargs):
+        if str(path) == str(target):
+            raise PermissionError(errno.EACCES, "injected", str(path))
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(owner, name, failing)
+
+
+def test_a_signal_that_cannot_be_probed_counts_as_present(tmp_path, monkeypatch):
+    path = _fragment_tree(tmp_path, fragments={"beta": ["beta/x"]})
+    _fail_for(monkeypatch, os, "listdir", os.path.realpath(path.parent.parent))
+    text = _guard_import_refusal(path, "guard_paths_fragment_missing")
+    assert text == "guard_paths_fragment_missing: alpha (alpha-a exists)"
+
+
+def test_a_part_file_is_read_even_when_its_part_is_absent(tmp_path):
+    path = _fragment_tree(tmp_path, fragments={"alpha": ["alpha-a/x"]})
+    assert "alpha-a/x" in _guard_paths_import(path).GUARD_PATTERNS
+
+
+def test_a_malformed_part_file_refuses_even_when_its_part_is_absent(tmp_path):
+    path = _fragment_tree(tmp_path)
+    (path.parent.parent / "guard-paths.d" / "alpha.json").write_text("{")
+    assert "alpha.json" in _guard_refusal(path, "guard_paths_not_json")
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        "scripts/x.sh", "beta/x", "alpha-ax/y", "**/alpha-a/x", "*/x",
+        "alpha-*/x", "alpha-?/x", "alpha-[a]/x",
+    ],
+)
+def test_a_pattern_outside_its_part_refuses(tmp_path, pattern):
+    path = _fragment_tree(tmp_path, fragments={"alpha": [pattern]}, signals=("alpha-a",))
+    text = _guard_refusal(path, "guard_paths_fragment_outside_part")
+    assert text == f"guard_paths_fragment_outside_part: alpha pattern 0 {pattern}"
+
+
+@pytest.mark.parametrize("char", ["*", "?", "["], ids=["star", "question-mark", "square-bracket"])
+def test_the_literal_prefix_stops_at_each_wildcard_character(tmp_path, char):
+    # The signal's own name holds the character, so only the stop keeps the
+    # pattern's prefix from being equal to that name.
+    signal = f"gamma-{char}a"
+    pattern = f"{signal}/x"
+    path = _fragment_tree(tmp_path, fragments={"gamma": [pattern]}, parts={"gamma": (signal,)})
+    text = _guard_refusal(path, "guard_paths_fragment_outside_part")
+    assert text == f"guard_paths_fragment_outside_part: gamma pattern 0 {pattern}"
+
+
+@pytest.mark.parametrize("pattern", ["alpha-a/*/x", "alpha-a/**", "alpha-a", "alpha-b/y?", "ALPHA-A/x"])
+def test_a_pattern_inside_its_part_loads(tmp_path, pattern):
+    path = _fragment_tree(tmp_path, fragments={"alpha": [pattern]}, signals=("alpha-a",))
+    assert pattern in _guard_paths_import(path).GUARD_PATTERNS
+
+
+def test_a_file_outside_its_part_s_directories_stays_guarded_when_the_part_goes(tmp_path):
+    path = _fragment_tree(
+        tmp_path, root=["scripts/x.sh"], fragments={"alpha": ["alpha-a/x"]}, signals=("alpha-a",)
+    )
+    assert _guard_paths_import(path).guard_match("scripts/x.sh") == ["scripts/x.sh"]
+    kit = path.parent.parent
+    (kit / "guard-paths.d" / "alpha.json").rename(tmp_path / "gone.json")
+    (kit / "alpha-a").rename(tmp_path / "gone")
+    assert _guard_paths_import(path).guard_match("scripts/x.sh") == ["scripts/x.sh"]
+
+
+@pytest.mark.parametrize(
+    "shape, reason",
+    [
+        ("missing", "guard_paths_dir_missing"),
+        ("symlink", "guard_paths_dir_invalid"),
+        ("file", "guard_paths_dir_invalid"),
+    ],
+)
+def test_the_guard_folder_must_be_a_real_directory(tmp_path, shape, reason):
+    path = _fragment_tree(tmp_path)
+    folder = path.parent.parent / "guard-paths.d"
+    folder.rename(tmp_path / "real-folder")
+    if shape == "symlink":
+        folder.symlink_to(tmp_path / "real-folder")
+    elif shape == "file":
+        folder.write_text("")
+    assert "guard-paths.d" in _guard_refusal(path, reason)
+
+
+@pytest.mark.parametrize("call", ["lstat", "listdir"])
+def test_a_guard_folder_that_cannot_be_read_refuses(tmp_path, monkeypatch, call):
+    path = _fragment_tree(tmp_path)
+    folder = os.path.join(os.path.realpath(path.parent.parent), "guard-paths.d")
+    _fail_for(monkeypatch, os, call, folder)
+    assert folder in _guard_import_refusal(path, "guard_paths_dir_unreadable")
+
+
+@pytest.mark.parametrize("owner, call", [(os, "lstat"), (builtins, "open")], ids=["lstat", "open"])
+def test_a_part_file_that_cannot_be_read_refuses(tmp_path, monkeypatch, owner, call):
+    path = _fragment_tree(tmp_path, fragments={"alpha": ["alpha-a/x"]})
+    part_file = os.path.join(os.path.realpath(path.parent.parent), "guard-paths.d", "alpha.json")
+    _fail_for(monkeypatch, owner, call, part_file)
+    assert part_file in _guard_import_refusal(path, "guard_paths_unreadable")
+
+
+def test_dot_names_in_the_guard_folder_are_skipped(tmp_path):
+    path = _fragment_tree(tmp_path, fragments=FRAGMENT_FILES)
+    folder = path.parent.parent / "guard-paths.d"
+    (folder / ".DS_Store").write_bytes(b"\xff")
+    (folder / ".hidden").mkdir()
+    assert _guard_paths_import(path).GUARD_PATTERNS == GUARD_PATHS_FLOOR + (
+        "external/root/**", "alpha-a/x", "beta/x",
+    )
+
+
+@pytest.mark.parametrize("name", ["gamma.json", "alpha.txt", "README", "Alpha.json"])
+def test_an_unknown_name_in_the_guard_folder_refuses(tmp_path, name):
+    path = _fragment_tree(tmp_path)
+    (path.parent.parent / "guard-paths.d" / name).write_text(_guard_table("alpha-a/x"))
+    text = _guard_refusal(path, "guard_paths_entry_unknown")
+    assert text.startswith(f"guard_paths_entry_unknown: {name}: "), text
+
+
+@pytest.mark.parametrize("shape", ["symlink", "directory"])
+def test_a_part_file_that_is_no_regular_file_refuses(tmp_path, shape):
+    path = _fragment_tree(tmp_path)
+    entry = path.parent.parent / "guard-paths.d" / "alpha.json"
+    if shape == "symlink":
+        (tmp_path / "good.json").write_text(_guard_table("alpha-a/x"))
+        entry.symlink_to(tmp_path / "good.json")
+    else:
+        entry.mkdir()
+    assert "alpha.json" in _guard_refusal(path, "guard_paths_entry_invalid")
+
+
+def test_a_pattern_repeated_inside_a_part_file_refuses(tmp_path):
+    path = _fragment_tree(tmp_path, fragments={"alpha": ["alpha-a/x", "alpha-a/x"]})
+    assert "alpha.json pattern 0" in _guard_refusal(path, "guard_paths_duplicate")
+
+
+def test_a_pattern_repeated_across_files_names_both_places(tmp_path):
+    path = _fragment_tree(tmp_path, root=["alpha-a/x"], fragments={"alpha": ["ALPHA-A/X"]})
+    kit = Path(os.path.realpath(path.parent.parent))
+    text = _guard_refusal(path, "guard_paths_duplicate")
+    assert f"{kit / 'guard-paths.d' / 'alpha.json'}: pattern 0 " in text, text
+    assert text.endswith(f"held by {kit / 'guard-paths.json'} pattern 0"), text
+
+
+def test_a_part_file_repeating_the_code_floor_refuses_as_a_duplicate(tmp_path):
+    path = _fragment_tree(tmp_path, fragments={"alpha": ["SCRIPTS/REVIEW"]})
+    assert _guard_refusal(path, "guard_paths_duplicate").endswith("held by the code-held floor")
+
+
+@pytest.mark.parametrize("changed", ["guard-paths.d/beta.json", "guard-path-examples.d/beta.json"])
+def test_a_part_file_is_guard_tier_by_the_floor_alone(tmp_path, changed):
+    module = _guard_paths_import(_fragment_tree(tmp_path, root=["external/other/**"]))
+    assert module.diff_tier([changed]) == ("guard", [changed])
+    assert module.guard_rename_problem(changed, "beta.json") is not None
+
+
+# A change to one part file: the merge train refuses a member that holds it, and
+# a design row naming it is held to the merge-path floor. Read from the shipped
+# modules.
+DESIGN_ROW = (
+    "Row R1: change one part's guard patterns.\n"
+    "Collision group: %s\n\n"
+    "DESIGN:\n"
+    "- Invariant: a merge never lands without both receipts on the head.\n"
+    "- Observable inputs: the two receipt files and the head sha.\n"
+    "- Grammar: a 40-hex head sha and one receipt per family.\n"
+    "- Fail-closed default: a missing or stale receipt refuses the merge.\n"
+    "DESIGN-TIER: 1\n"
+)
+
+
+def _shipped(monkeypatch, path):
+    """One shipped module. After the test the search path and this module's own entry are
+    restored; modules the loaded code imports stay loaded."""
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    spec, module = _guard_paths_module(path)
+    monkeypatch.setitem(sys.modules, spec.name, module)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("name", [".keep", "beta.json"])
+def test_a_part_file_change_is_guard_work(reader, name):
+    path = f"guard-paths.d/{name}"
+    assert reader.diff_tier([path]) == ("guard", [path])
+
+
+@pytest.mark.parametrize("name", [".keep", "beta.json"])
+def test_a_part_file_change_rides_no_merge_train(monkeypatch, name):
+    path = f"guard-paths.d/{name}"
+    train = _shipped(monkeypatch, ROOT / "scripts" / "train_pr.py")
+    with pytest.raises(Exception) as caught:
+        train.solo_problem([(12, {"paths": [path]})])
+    assert type(caught.value).__name__ == "Refusal"
+    assert str(caught.value) == f"train_member_solo_path: #12 {path}"
+
+
+@pytest.mark.parametrize("name", [".keep", "beta.json"])
+def test_a_part_file_change_is_held_to_the_merge_path_design_floor(monkeypatch, name):
+    path = f"guard-paths.d/{name}"
+    tier = _shipped(monkeypatch, ROOT / "skills" / "orchestrate" / "design_tier.py")
+    with pytest.raises(tier.Refused) as caught:
+        tier.assess("R1", DESIGN_ROW % path)
+    assert str(caught.value) == (
+        f"design_tier_below_floor: R1 (declared 1, floor 2: merge-path={path}\u2192guard-paths.d/**)"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -5990,7 +6463,16 @@ def load_guard_examples(root, parts=GUARD_EXAMPLE_PARTS):
 
 
 GUARD_EXAMPLES = load_guard_examples(ROOT)
-EXTERNAL_GUARD_ROOT = GUARD_EXAMPLES[0][0].removesuffix("/**")
+
+
+def _external_guard_pair(examples):
+    """The one example whose path ends in /transport.py, wherever it sits."""
+    matches = [pair for pair in examples if pair[1].endswith("/transport.py")]
+    assert len(matches) == 1, f"expected one example that ends in /transport.py: {matches}"
+    return matches[0]
+
+
+EXTERNAL_GUARD_ROOT = _external_guard_pair(GUARD_EXAMPLES)[0].removesuffix("/**")
 EXTERNAL_GUARD_REAL_PATHS = [
     EXTERNAL_GUARD_ROOT + "/transport.py",
     EXTERNAL_GUARD_ROOT + "/tests/test_transport.py",
@@ -6027,9 +6509,10 @@ def test_every_guard_pattern_has_an_example_it_covers(reader):
 
 
 def test_root_guard_example_first_pair_stays_first():
-    # EXTERNAL_GUARD_ROOT is read from the first pair by position.
-    assert GUARD_EXAMPLES[0] == (EXTERNAL_GUARD_ROOT + "/**", EXTERNAL_GUARD_ROOT + "/transport.py"), (
-        "the root file's first example pair moved"
+    # EXTERNAL_GUARD_ROOT is read from this pair by its content, so the pair
+    # may sit anywhere, and there is exactly one.
+    assert _external_guard_pair(GUARD_EXAMPLES) == (
+        EXTERNAL_GUARD_ROOT + "/**", EXTERNAL_GUARD_ROOT + "/transport.py"
     )
 
 
@@ -6064,11 +6547,9 @@ def test_every_guard_example_file_is_guard_tier(reader):
         assert reader.diff_tier([path]) == ("guard", [path]), path
 
 
-# Root-file pairs that name another part's file, kept where they are: the first
-# pair is read by position (test_root_guard_example_first_pair_stays_first), and
-# the second is a pair that has not yet moved to its part's fragment.
+# Root-file pairs that name another part's file, kept where they are: this pair
+# has not yet moved to its part's fragment.
 GUARD_EXAMPLE_ROOT_EXCEPTIONS = {
-    EXTERNAL_GUARD_ROOT + "/transport.py": "adapters",
     "skills/chart-wave/triage_wave.py": "jobs",
 }
 
@@ -6295,7 +6776,7 @@ def test_guard_match_keeps_written_pattern_when_parent_cancels_wildcard(reader, 
     ("../../", "../../", True),
 ])
 def test_guard_match_preserves_posix_roots_and_leading_parents(reader, monkeypatch, prefix, spelling, covered):
-    pattern, path = GUARD_NORMALIZE_EXAMPLES[0]
+    pattern, path = next(pair for pair in GUARD_EXAMPLES if pair[0] == EXTERNAL_GUARD_ROOT + "/**")
     written = prefix + pattern
     monkeypatch.setattr(reader, "GUARD_PATTERNS", (written,))
     assert reader.guard_match(spelling + path) == ([written] if covered else [])

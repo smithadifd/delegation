@@ -68,6 +68,7 @@ class Rig:
             shutil.copy2(ROOT / name, self.tree / name)
         assert (self.tree / LANE_FOLDERS).is_file() or not os.path.lexists(ROOT / LANE_FOLDERS), (
             f"the rig tree lacks {LANE_FOLDERS}, which the source tree has")
+        shutil.copytree(ROOT / "guard-paths.d", self.tree / "guard-paths.d")
         self.config = self.tmp / "config" / "harness-core"
         self.config.mkdir(parents=True)
         shutil.copy2(ROOT / "scripts/lanes/tests/fixtures/close-config/close-evidence.json", self.config / "close-evidence.json")

@@ -853,6 +853,7 @@ def _toolkit(tmp_path: Path, name: str, roll_land_text: str) -> Path:
             continue
         shutil.copy2(receipt_rig.SOURCE / name, scripts / name)
     shutil.copy2(receipt_rig.SOURCE.parent / "guard-paths.json", root / "guard-paths.json")
+    shutil.copytree(receipt_rig.SOURCE.parent / "guard-paths.d", root / "guard-paths.d")
     receipt_rig.write_temp_roots(scripts, [tmp_path / receipt_rig.LANE_TMP])
     (root / "skills").symlink_to(ROOT / "skills")
     script = scripts / "roll-land.sh"

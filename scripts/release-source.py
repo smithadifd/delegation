@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Rebuild the package records from a commit, or check a commit before tagging it.
 
-    release-source.py refresh --previous TAG
-    release-source.py check --previous TAG [COMMIT]
+    release-source.py refresh --previous TAG [--gate-source DIR]
+    release-source.py check --previous TAG [--gate-source DIR] [COMMIT]
 
 The recorded source S is a commit of this repository. lanes.manifest holds
 `sha S` and one `blob path` line per package file; delegation-source.pin holds
@@ -31,12 +31,22 @@ declaration that is absent or names another tag declares nothing; one that break
 this grammar is refused. Every new file needs a line, the lists and the
 declaration itself included.
 
-The core, review-gate and job-host pins must equal TAG's. A file that one of
-those three pins names at TAG must not be added, changed or removed here, in the
-package or not, whatever any other list or the declaration says. Any other
-changed package file must be a member at TAG, or be named by the ownership list
-of COMMIT (of HEAD for refresh). check also refuses any other file added or
-changed since TAG unless it is a regular file that the same list names.
+The core, review-gate and job-host pins must equal TAG's, with one exception
+below. A file that one of those three pins names at TAG must not be added, changed
+or removed here, in the package or not, whatever any other list or the declaration
+says. Any other changed package file must be a member at TAG, or be named by the
+ownership list of COMMIT (of HEAD for refresh). check also refuses any other file
+added or changed since TAG unless it is a regular file that the same list names.
+
+The exception is a review-gate pin that moved and matches its own repository. DIR
+is a full checkout of that repository, read only when the pin differs from TAG's.
+The pin's tag must resolve there to its commit, which must be on origin/main and
+descend from TAG's pinned commit, and the pin, the files under
+skills/_lib/review_gate/ and that commit's review_gate/ must agree in every path,
+blob and mode. Then the files that the old or the new pin names may differ from
+TAG's, with no line in the declaration; a line that names one is refused. A release
+is tied to the published repository only when DIR is a new clone made as
+VENDORING.md says: this script reads DIR's origin address, which proves nothing.
 
 Everything is read from committed objects, never the working tree or the index.
 Nothing is fetched: fetch origin first. An origin/main that is behind can only
@@ -72,11 +82,17 @@ MEMBERS = {
 LISTS = (*MEMBERS, *(executables for executables, _ in MEMBERS.values()))
 # Every other pair of lists may be absent.
 REQUIRED = ('.lanes-manifest', '.lanes-executables')
+GATE = 'review-gate-vendor.pin'
 # Pin file: its repository, and the folder here that its paths are relative to.
 VENDORS = {
-    'review-gate-vendor.pin': ('smithadifd/review-gate', 'skills/_lib/review_gate/'),
+    GATE: ('smithadifd/review-gate', 'skills/_lib/review_gate/'),
     'job-host-vendor.pin': ('smithadifd/job-host', ''),
 }
+GATE_REPO, GATE_FOLDER = VENDORS[GATE]
+# The folder in that repository, and every address that names the repository.
+GATE_TREE = 'review_gate/'
+GATE_ORIGINS = (f'https://github.com/{GATE_REPO}', f'https://github.com/{GATE_REPO}.git',
+                f'git@github.com:{GATE_REPO}.git', f'ssh://git@github.com/{GATE_REPO}.git')
 
 
 # Declaration verb: how many paths it names, and what must follow them.
@@ -118,10 +134,19 @@ def _ref(root, name):
     return core._git(root, 'rev-parse', '--verify', refs[name] + '^{commit}').decode().strip()
 
 
-def _previous(root, name):
+def _full(root):
     core._top(root)
     if core._git(root, 'rev-parse', '--is-shallow-repository') != b'false\n':
         _refuse('shallow_clone', 'fetch the full history first')
+
+
+def _is_commit(root, sha):
+    # An unknown id is reported as missing on stdout, with exit 0.
+    return core._git(root, 'cat-file', '--batch-check=%(objecttype)', stdin=sha.encode() + b'\n') == b'commit\n'
+
+
+def _previous(root, name):
+    _full(root)
     if not core.TAG.fullmatch(name):
         _refuse('tag_invalid', name)
     return _ref(root, 'refs/tags/' + name)
@@ -150,21 +175,77 @@ def _owned(root, tree, sha):
     return core._body(core._lines(_control(root, tree, sha, core.OWN), core.OWN), core.OWN)
 
 
-def _pinned(root, tree, sha):
-    """Return every path that a pin at SHA names; those files change in their own repository.
+def _vendor(root, tree, sha, pin):
+    """Return a vendor pin at SHA, with its paths as they are here.
 
-    The core pin has its own parser. The other two are comments and blank lines,
-    then `repo`, `tag` and `sha` in that order, then sorted `blob path` lines.
+    It is comments and blank lines, then `repo`, `tag` and `sha` in that order, then
+    sorted `blob path` lines.
     """
-    named = set(core._core(_control(root, tree, sha, core.PIN)).blobs)
-    for pin, (repo, folder) in VENDORS.items():
-        text = '\n'.join(core._lines(_control(root, tree, sha, pin), pin)) + '\n'
-        body = re.fullmatch(rf'(?:(?:#.*)?\n)*repo {re.escape(repo)}\ntag {core.TAG.pattern}\nsha {core.OID.pattern}\n'
-                            rf'((?:{core.OID.pattern} \S+\n)+)', text)
-        if not body:
-            _refuse('pin_malformed', f'{pin} at {sha}')
-        named.update(folder + path for path in core._body([line[41:] for line in body[1].split('\n')[:-1]], pin))
-    return named
+    repo, folder = VENDORS[pin]
+    text = '\n'.join(core._lines(_control(root, tree, sha, pin), pin)) + '\n'
+    body = re.fullmatch(rf'(?:(?:#.*)?\n)*repo {re.escape(repo)}\ntag ({core.TAG.pattern})\nsha ({core.OID.pattern})\n'
+                        rf'((?:{core.OID.pattern} \S+\n)+)', text)
+    if not body:
+        _refuse('pin_malformed', f'{pin} at {sha}')
+    lines = body[3].split('\n')[:-1]
+    core._body([line[41:] for line in lines], pin)
+    return core.Pin(body[1], body[2], [], {folder + line[41:]: line[:40] for line in lines})
+
+
+def _pins(root, tree, sha):
+    """Return every pin at SHA. The files they name change in their own repository."""
+    return {core.PIN: core._core(_control(root, tree, sha, core.PIN)),
+            **{pin: _vendor(root, tree, sha, pin) for pin in VENDORS}}
+
+
+def _moved(root, source, pins, before, commit, tree):
+    """Compare the review-gate pin at COMMIT with SOURCE, a checkout of its repository.
+
+    PINS and BEFORE are TAG's pins and files. Return the paths that the new pin
+    names, and findings; without findings the pin and its files are the ones of
+    the commit it names.
+    """
+    _full(source)
+    if GATE not in tree or tree[GATE][0] != core.REG:
+        return set(), [('control', GATE)]
+    findings = []
+    old, new = pins[GATE], _vendor(root, tree, commit, GATE)
+    urls = core._git(source, 'config', '--get-all', 'remote.origin.url', allow_one=True)
+    if urls is None:
+        _refuse('gate_origin_missing', source)
+    if urls.decode(errors='replace') not in [url + '\n' for url in GATE_ORIGINS]:
+        # The address is not printed: it can hold a password.
+        findings.append(('gate-origin', f'the origin of the source is not {GATE_REPO} on github.com alone'))
+    main = _ref(source, core.MAIN)
+    tagged = _ref(source, 'refs/tags/' + new.tag)
+    if tagged != new.sha:
+        # The source need not hold the pinned commit, so there is nothing more to compare.
+        return new.blobs.keys(), [*findings, ('gate-tag', f'{new.tag} is {tagged}, pinned as {new.sha}')]
+    findings.extend(_ancestor(source, (new.tag, new.sha), ('origin/main', main)))
+    if _is_commit(source, old.sha):
+        findings.extend(_ancestor(source, (old.tag, old.sha), (new.tag, new.sha)))
+    else:
+        findings.append(('gate-absent', f'{old.tag} {old.sha}'))
+
+    theirs = {GATE_FOLDER + path.removeprefix(GATE_TREE): entry
+              for path, entry in core._entries(source, new.sha).items() if path.startswith(GATE_TREE)}
+    here = {path: entry for path, entry in tree.items() if path.startswith(GATE_FOLDER)}
+    listed = new.blobs.keys()
+    findings.extend(('gate-list', path) for path in listed | theirs.keys()
+                    if path not in theirs or new.blobs.get(path) != theirs[path][1])
+    findings.extend(('gate-files', path) for path in listed ^ here.keys())
+    findings.extend(('gate-differs', path) for path in here.keys() & theirs.keys()
+                    if here[path] != theirs[path] or here[path][0] not in FILE_MODES)
+    findings.extend(('gate-overlap', f'{pin} {path}') for pin in pins.keys() - {GATE}
+                    for path in pins[pin].blobs if path.startswith(GATE_FOLDER))
+    findings.extend(('gate-not-new', path) for path in (listed - old.blobs.keys()) & before.keys())
+
+    init = GATE_FOLDER + '__init__.py'
+    text = _control(root, tree, commit, init).decode(errors='replace') if init in here else ''
+    versions = [line for line in text.split('\n') if line.lstrip().startswith('__version__')]
+    if not re.fullmatch('v[0-9]+[.][0-9]+[.][0-9]+', new.tag) or versions != [f'__version__ = "{new.tag[1:]}"']:
+        findings.append(('gate-version', f'{init} does not give {new.tag} once'))
+    return listed, findings
 
 
 def _names(before, after):
@@ -334,9 +415,10 @@ def _rebuild(package, members):
     return lists, findings
 
 
-def _scope(root, previous, tag, commit, tree, writing):
+def _scope(root, previous, tag, commit, tree, source, writing):
     """Return the package COMMIT must have, its lists, every way COMMIT differs, and notes.
 
+    SOURCE is the review-gate checkout, or None. It is read only when that pin moved.
     WRITING is for refresh: the lists may still lack declared changes, and the files
     refresh is about to write count as present.
     """
@@ -346,7 +428,8 @@ def _scope(root, previous, tag, commit, tree, writing):
     for path in REQUIRED:
         _control(root, before, tag, path)
     # Pins and members come from TAG, so that a commit cannot free a file by editing a list.
-    pinned = _pinned(root, before, tag)
+    pins = _pins(root, before, tag)
+    pinned = {path for pin in pins.values() for path in pin.blobs}
     held = _members(root, before, tag, released)
     was_member = set().union(*held.values())
     changes = _changes(root, tree, commit, previous)
@@ -354,7 +437,19 @@ def _scope(root, previous, tag, commit, tree, writing):
     package = {path: before[path][0] if path in before else None for path in released}
     findings, notes = _apply(changes, parts, before, tree, package, held)
     named = {path for verb, lines in changes.items() for words in lines for path in words[:VERBS[verb][0]]}
-    findings.extend(('pinned', path) for path in named & pinned)
+    arrived, freed = set(), set()
+    if source is not None and before[GATE] != tree.get(GATE):
+        arrived, more = _moved(root, source, pins, before, commit, tree)
+        findings.extend(more)
+        if not more:
+            freed = pins[GATE].blobs.keys() | arrived
+    findings.extend(('pinned', path) for path in named & (pinned | arrived))
+    pinned -= freed
+    for path in freed - arrived:
+        package.pop(path, None)
+        for paths in held.values():
+            paths.discard(path)
+    package.update((path, tree[path][0]) for path in freed & arrived)
     lists, more = _rebuild(package, held)
     findings.extend(more)
 
@@ -378,7 +473,7 @@ def _scope(root, previous, tag, commit, tree, writing):
     lists[core.OWN] = (((was_owned - released) & present) | (was_owned & package.keys())
                        | (package.keys() - released) | shell)
     for path in (core.PIN, *VENDORS):
-        if before.get(path) != tree.get(path):
+        if before.get(path) != tree.get(path) and not (path == GATE and freed):
             findings.append(('control', path))
     for path, old, now, new in ((core.PKG, released, recorded, package.keys()),
                                 *((name, _listed(root, before, tag, name), _listed(root, tree, commit, name),
@@ -439,11 +534,11 @@ def _write(path, data):
         stream.write(data)
 
 
-def refresh(root, previous):
+def refresh(root, previous, gate=None):
     tag = _previous(root, previous)
     head = core._git(root, 'rev-parse', '--verify', 'HEAD^{commit}').decode().strip()
     tree = core._entries(root, head)
-    package, lists, findings, notes = _scope(root, previous, tag, head, tree, writing=True)
+    package, lists, findings, notes = _scope(root, previous, tag, head, tree, gate, writing=True)
     findings.extend(_ancestor(root, (previous, tag), ('HEAD', head)))
     if not findings:
         core._objects(root, {tree[p][1] for p in package})
@@ -467,7 +562,7 @@ def _source(root, tree, commit):
     return pin[2].decode()
 
 
-def check(root, previous, commit):
+def check(root, previous, commit, gate=None):
     tag = _previous(root, previous)
     if commit is not None and not core.OID.fullmatch(commit):
         _refuse('commit_invalid', commit)
@@ -482,10 +577,9 @@ def check(root, previous, commit):
     recorded = core._package_record(manifest)
     if manifest[4:44].decode() != source:
         _refuse('source_disagrees', f'{core.PKG} and {SOURCE} at {commit}')
-    # An unknown id is reported as missing on stdout, with exit 0.
-    if core._git(root, 'cat-file', '--batch-check=%(objecttype)', stdin=source.encode() + b'\n') != b'commit\n':
+    if not _is_commit(root, source):
         _refuse('source_absent', source)
-    package, _, findings, notes = _scope(root, previous, tag, commit, tree, writing=False)
+    package, _, findings, notes = _scope(root, previous, tag, commit, tree, gate, writing=False)
     findings.extend(_unowned(root, tag, commit, tree, package))
     for old, new in (((previous, tag), ('commit', commit)), (('source', source), ('commit', commit)),
                      (('source', source), ('origin/main', main)), (('commit', commit), ('origin/main', main))):
@@ -516,14 +610,18 @@ def main():
     for name in ('refresh', 'check'):
         command = commands.add_parser(name, allow_abbrev=False)
         command.add_argument('--previous', required=True, metavar='TAG')
+        command.add_argument('--gate-source', action='append', default=[], type=Path, metavar='DIR')
         if name == 'check':
             command.add_argument('commit', nargs='?', metavar='COMMIT')
     args = parser.parse_args()
+    if len(args.gate_source) > 1:
+        parser.error('--gate-source is given more than once')
+    gate = args.gate_source[0] if args.gate_source else None
     try:
         if args.command == 'refresh':
-            findings, done = refresh(ROOT, args.previous)
+            findings, done = refresh(ROOT, args.previous, gate)
         else:
-            findings, done = check(ROOT, args.previous, args.commit)
+            findings, done = check(ROOT, args.previous, args.commit, gate)
     except (OSError, core.ProjectionError) as exc:
         print(exc, file=sys.stderr)
         return 2

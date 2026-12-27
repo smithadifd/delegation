@@ -184,6 +184,7 @@ if [ -e "$READER_SOURCE/$LANE_FOLDERS" ] || [ -L "$READER_SOURCE/$LANE_FOLDERS" 
   fi
 fi
 cp "$READER_SOURCE/../guard-paths.json" "$MIRROR/guard-paths.json"
+cp -R "$READER_SOURCE/../guard-paths.d" "$MIRROR/guard-paths.d"
 printf '# test rig: the temp roots this copy refuses\n%s\n' "$LANE_TMP" > "$MIRROR/scripts/receipt-temp-roots.txt"
 ln -s "$ROOT/skills" "$MIRROR/skills"
 FLIP_SCRIPT="$MIRROR/scripts/roll-land.sh"

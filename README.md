@@ -289,8 +289,9 @@ alone, including links in either configuration folder. A retained entry
 is not necessarily valid: the declaration readers require regular files,
 not links. Inspect any partial copy after an interruption before retrying.
 
-First install the three declarations. Initialization already needs the
-paths and meters; a written close also needs the other two.
+First install the three declarations and the close's own settings.
+Initialization already needs the paths and meters; a written close also
+needs the other two.
 
 ```sh
 case ${XDG_CONFIG_HOME-} in
@@ -321,7 +322,17 @@ declare_absent() {
 declare_absent close-paths-meter.json
 declare_absent close-evidence.json
 declare_absent close-roots.json
+mkdir -p "$HOME/.claude/skill-config"
+copy_absent templates/harness-core/session-handoff.json "$HOME/.claude/skill-config/session-handoff.json"
+mkdir -p "$HOME/delegation-example/reports" "$HOME/delegation-example/mirror"
 ```
+
+The last three lines install `session-handoff.json` into the skill-config
+folder, leaving an existing entry there alone, and create the sample report
+and mirror folders it names. `close-paths-meter.json` and
+`session-handoff.json` must name the same directories: whoever changes one
+changes the other. The optional mirror is written only when your home has a
+`Desktop` folder, which these steps do not create.
 
 Next initialize the root, once:
 

@@ -43,6 +43,14 @@ account, failed write or override refuses (roll_dispatch_identity_failed).
 Local settings are shared by linked worktrees and persist on a later stop;
 a retry checks visibility again and reapplies both settings for public repos.
 
+The repository is the one the fetch address of origin names, and the push
+address must name the same one. One other push address is accepted, for a clone
+whose push is blocked on purpose. It is, letter for letter,
+  no-upload.invalid:blocked
+and it must be the only push address git reports. The repository then comes
+from the fetch address. Every other address is judged as before. The launcher
+accepts the block; it does not require it or check that it is there.
+
 Exactly one of --row-lines FILE and --item ITEM names the row lines
 (roll_dispatch_row_source otherwise, both or neither, before anything is
 created). --row-lines FILE is a file the seat wrote, as for a ticket still in
@@ -1299,8 +1307,21 @@ def origin(*flags):
         refuse("roll_dispatch_visibility_unknown")
     return match[1]
 
+# The one blocked push address accepted (see the usage text).
+BLOCKED_PUSH = b"no-upload.invalid:blocked"
+
+def push_blocked():
+    # Raw bytes: the text mode of run() turns CR LF into LF, so an address that
+    # ends in a CR would pass as the blocked one.
+    try:
+        result = subprocess.run(("git", "remote", "get-url", "--all", "--push", "origin"), cwd=sys.argv[1],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0 and result.stdout == BLOCKED_PUSH + b"\n"
+
 slug = origin()
-if origin("--push") != slug:
+if not push_blocked() and origin("--push") != slug:
     refuse("roll_dispatch_visibility_unknown")
 visibility = run("gh", "repo", "view", "github.com/" + slug, "--json", "visibility", "--jq", ".visibility")
 if visibility in ("PRIVATE", "INTERNAL"):

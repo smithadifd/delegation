@@ -47,6 +47,7 @@ render, not a replacement for anything.
   Under the headless launcher envelope, the local wake-up report and ledger
   instead land in the supplied scratch directory, with the configured
   `report_dir` recorded as a no-op in the stamp.
+  No `report_dir` in the `harness_paths.py` print means stop and show its stderr reason, never the default folder.
   Its write-back to the SoT is **four scoped edits**
   (widened from three at AZ12, `delegation-loop.md` § *Live-chartered rows get
   a contract block at close*): the appended

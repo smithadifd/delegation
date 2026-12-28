@@ -354,17 +354,34 @@ def test_every_shell_call_site_builds_through_the_check(caller: str) -> None:
 # Prose that spells a call is reported too, in a message, a comment after code or a
 # commented-out Python call, on purpose: telling prose from code by guessing hid
 # real calls. So nothing is taken out of a shell script on a guess; reword the prose
-# instead. The one thing left out is the start of a line that begins with a hash
-# sign, up to its first quote, backtick or dollar sign, where a quoted text that
-# began on an earlier line could end. Every line is searched as it stands, and again
+# instead. The exception is a quoted message that begins with the word cmux and stands
+# as the argument of another command. The one thing left out is the start of a line
+# that begins with a hash sign, up to its first quote, backtick or dollar sign, where a
+# quoted text that began on an earlier line could end. Every line is searched as it
+# stands, and again
 #   - with its messages (quoted texts that hold a space) taken out
 #   - with each quoted text read as code of its own, when a pipe, a here-string or a
 #     process substitution stands on the line where the text or its command starts or
 #     ends, whichever program reads it
 #
 # Limits, not matched:
-#   - a call assembled from pieces
-#   - a call handed to `eval` or `sh -c` as text
+#   - a call assembled from pieces, or spelled oddly: $'cmux', cm"ux", {cmux,ping},
+#     "$folder"cmux, \list-workspaces
+#   - a call that stands at the very start of quoted text another program runs (eval,
+#     sh, bash or zsh with -c, "$SHELL" -c, su -c, trap, a quoted ssh command) is not
+#     reported. A here-string, a pipe and a process substitution into a shell are.
+#   - other quoted text that begins with cmux: say "cmux list-workspaces;"
+#   - `"$program" send` without the `--` or an option after it, when nothing in the
+#     script says that the variable holds cmux
+#   - a program looked up in another way than the one below: `/usr/bin/which cmux`,
+#     `builtin type -P cmux`, `whence cmux`, a lookup inside a lookup or with a line
+#     end inside it, or of a variable whose name does not hold "cmux"
+#   - an option other than --id-format before the subcommand (cmux --json
+#     list-workspaces), unless the cmux program starts the shell command
+#   - an unusual redirection beside the program: to a named descriptor ({fd}>file) or
+#     to a quoted name that holds a space
+#   - a subcommand with more text glued to it, such as a brace, a comma, a full stop or
+#     a variable; to the shell that is another word
 #   - printed text that is read somewhere else: by a group or loop that closes on a
 #     later line, from a file or from a variable
 #   - a next word that is no known subcommand (WORDS), such as rename-workspace,
@@ -373,9 +390,12 @@ def test_every_shell_call_site_builds_through_the_check(caller: str) -> None:
 #     subcommand follows cmux
 #
 # A cmux program is the word cmux, a path that ends in /cmux (its folder may hold
-# quotes and variables), either one after a backslash, or a variable whose name holds
-# "cmux", whose default is cmux, or that the script sets to one of these. A
-# subcommand may stand in quotes. Shell forms:
+# quotes and variables), either one after a backslash, a lookup that stands in the
+# program's place (`command -v`, `which` or `type -P` of a word that holds cmux, in $()
+# or backticks), or a variable whose name holds "cmux", whose default is cmux, or that
+# the script sets to one of these. A redirection may stand between the program and what
+# follows it. A subcommand may stand in quotes, and an operator, a redirection or a
+# backtick may be glued to its end. Shell forms:
 #   S1  a cmux program where a command starts, with an argument after it. A command
 #       starts at a line's start, after an operator, a keyword or a case pattern, and
 #       after a launcher (LAUNCHERS) with its options; assignments and redirections
@@ -406,11 +426,15 @@ _VARIABLE = (r"\$(?:(?!cmux_call\b)\w*cmux\w*"
 _QUOTED = r"""(?:"{0}"|'{0}'|{0})"""
 _VARIABLE_WORD = _QUOTED.replace("{0}", _VARIABLE)
 _FOLDER = r"""(?:(?:"[^"]*"|'[^']*'|\\.|[\w.~/$@%+:,{}-])*/)?"""
-_LITERAL_WORD = rf"""{_FOLDER}(?:"(?:[^"]*/)?cmux"|'(?:[^']*/)?cmux'|\\?cmux)"""
+_LOOKS_UP = r"\s*(?:command\s+-\w*v|which|type\s+-\w*P)\s+"
+_LOOKUP = rf"""["']?(?:\$\({_LOOKS_UP}[^)]*cmux[^)]*\)|`{_LOOKS_UP}[^`]*cmux[^`]*`)["']?"""
+_LITERAL_WORD = rf"""(?:{_FOLDER}(?:"(?:[^"]*/)?cmux"|'(?:[^']*/)?cmux'|\\?cmux)|{_LOOKUP})"""
 _Q = r"[\"']?"
-_SUBCOMMAND = rf"\s+{_Q}(?:" + "|".join(WORDS) + r")(?=[\s\"')]|$)"
+_GAP = r"(?:(?:\s+\d+|\s*&?)[<>][<>&|]*\s*[^\s<>&|;]+)*\s+"  # may hold redirections
+_END = r"(?=[\s\"')`;&|<>]|$)"
+_SUBCOMMAND = rf"{_GAP}{_Q}(?:" + "|".join(WORDS) + rf"){_END}"
 _UNMISTAKABLE = (
-    rf"\s+(?:{_Q}--id-format{_Q}\s+\S+\s+)?{_Q}(?:(?:" + "|".join(SINGLE) + r")(?=[\s\"')]|$)"
+    rf"{_GAP}(?:{_Q}--id-format{_Q}\s+\S+\s+)?{_Q}(?:(?:" + "|".join(SINGLE) + rf"){_END}"
     rf"|send{_Q}\s+{_Q}--|" + "|".join(rf"{one}{_Q}\s+{_Q}{two}\b" for one, two in PAIRS) + ")"
 )
 _ASSIGNMENT = (
@@ -424,10 +448,10 @@ _START = (
     rf"|\b(?:{'|'.join(LAUNCHERS)})\s+{_OPTIONS}|\btimeout\s+{_OPTIONS}\S+\s)\s*{_BEFORE}"
 )
 SHELL_FORMS = tuple(re.compile(form, re.IGNORECASE) for form in (
-    rf"{_START}{_VARIABLE_WORD}\s+[^\s)=]",
+    rf"{_START}{_VARIABLE_WORD}{_GAP}[^\s)=]",
     rf"{_VARIABLE_WORD}{_SUBCOMMAND}",
     r"\$\{?\w+(?:\[[^\]]*\])?\}?[\"']?" + _UNMISTAKABLE,
-    rf"{_START}{_LITERAL_WORD}\s+[^\s)=]",
+    rf"{_START}{_LITERAL_WORD}{_GAP}[^\s)=]",
     rf"(?:^|[\s(]){_LITERAL_WORD}{_SUBCOMMAND}",
 ))
 MESSAGE = re.compile(
@@ -440,8 +464,7 @@ SHELL_PYTHON = re.compile(
 COMMENT_START = re.compile(r"""\s*#[^'"`$]*""")
 CHECKED_BUILD = re.compile(r"\bcmux_build\s+cmux_call_\w+\s+\"\$\w+\"")
 SET_TO_CMUX = re.compile(
-    rf"""\b(\w+)=(?:{_VARIABLE_WORD}|{_LITERAL_WORD}"""
-    r"""|["']?\$\((?:command\s+-v|which|type\s+-P)\s+cmux\b[^)]*\)["']?)(?=[\s;&|)]|$)""",
+    rf"""\b(\w+)=(?:{_VARIABLE_WORD}|{_LITERAL_WORD})(?=[\s;&|)]|$)""",
     re.IGNORECASE | re.MULTILINE,
 )
 QUOTED_TEXT = re.compile(r"""'[^']*'|"(?:[^"\\]|\\[\s\S])*\"""")
@@ -716,6 +739,30 @@ def test_the_part_makes_no_direct_cmux_call_outside_the_calls_files() -> None:
     'tool=cmux; "$tool" ping',
     'tool="${CMUX_BIN:-cmux}"; ${tool} ping',
     'tool=$(command -v cmux); $tool ping',
+    # An operator, a backtick or a redirection glued to the subcommand.
+    'retire_run "$cmux_bin" list-workspaces;',
+    'retire_run cmux list-workspaces& wait',
+    'retire_run cmux list-workspaces|wc',
+    'echo `retire_run cmux list-workspaces`',
+    'retire_run cmux list-workspaces>/dev/null',
+    'retire_run cmux read-screen</dev/null',
+    '"$program" list-workspaces;',
+    # A lookup in the program's place.
+    '"$(command -v cmux)" workspace list',
+    '$(which cmux) send --workspace x -- hi',
+    '"$(type -P cmux)" close-workspace --workspace "$ws"',
+    '`command -v cmux` send-key --surface x enter',
+    '$(command -v "$cmux_bin") ping',
+    'retire_run "$(command -v cmux)" surface focus',
+    'retire_run "`which cmux`" list-workspaces;',
+    'xargs $(which cmux) ping',
+    'tool=`command -v cmux`; $tool ping',
+    # A redirection between the program and what follows it.
+    'cmux>out ping',
+    '"$cmux_bin"</dev/null ping',
+    'retire_run cmux >out list-workspaces',
+    'retire_run "$cmux_bin" 2>&1 </dev/null surface focus',
+    '"$program" &>>log read-screen --surface "$surface"',
 ])
 def test_a_direct_shell_call_is_found(line: str) -> None:
     assert shell_direct_calls(f"first=1\n{line}\nlast=1\n") == [2]
@@ -737,6 +784,8 @@ def test_a_direct_shell_call_is_found(line: str) -> None:
     '# then cmux send types the text',
     'echo "$a" cmux 1 2\necho "$b" | wc',
     'refuse "cmux send to $target failed" || true',
+    '[ -x "$(command -v cmux)" ] || exit 2',
+    'printf "%s" "$target" >&2; send-key "$surface" enter',
 ])
 def test_a_shell_line_that_makes_no_direct_call_is_left_alone(line: str) -> None:
     assert shell_direct_calls(line + "\n") == []
@@ -782,6 +831,7 @@ def test_printed_lines_still_count_in_the_line_number() -> None:
     'run(["/Applications/a directory/cmux", "ping"])',
     'os.system("timeout 10 cmux send --workspace workspace:7 hello")',
     'os.system("\'/Applications/a directory/cmux\' \'send\' hello")',
+    'os.system("$(command -v cmux) send --workspace workspace:7 hello")',
 ])
 def test_a_direct_python_call_is_found(line: str) -> None:
     assert python_direct_calls(f"first = 1\n{line}\n") == [2]

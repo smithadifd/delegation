@@ -534,8 +534,11 @@ bash test-pool-gate.sh
 ```
 
 The workflow runs each of these commands as one job, on both Ubuntu 24.04 and
-macOS 15. It runs the first command as it is. It runs every test command
-through `scripts/ci/min-tests.sh`, which shows the command's output and fails
+macOS 15. It adds `--records-since HEAD^1` to the first command: when neither
+release record file (`lanes.manifest`, `delegation-source.pin`) differs from the
+first parent, package files are not compared with the manifest. Between releases
+the command as written above can therefore report `package` lines on main. The
+workflow runs every test command through `scripts/ci/min-tests.sh`, which shows the command's output and fails
 the job unless the command exits 0 and passes at least the number of tests the
 job pins: for pytest, the last summary line must count at least that many
 passed and no failed or error; for a shell suite, at least that many lines must

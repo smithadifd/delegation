@@ -1024,6 +1024,7 @@ skills/work/work_wave.py
 templates/harness-core/close-evidence.json
 templates/harness-core/close-paths-meter.json
 templates/harness-core/close-roots.json
+templates/harness-core/session-handoff.json
 templates/harness-root/scripts/public-optics-patterns.tsv
 templates/harness-root/standards/trust-grants.md
 test-launch-seat.sh

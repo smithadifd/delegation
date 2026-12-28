@@ -20,8 +20,13 @@ python3 ~/claude-toolkit/skills/session-handoff/harness_paths.py
 `$(...)` substitution; `--json` prints one object.) `<roadmaps>` /
 `<standards>` / `<decisions>` / `<topics>` below name that print's subkey
 directories; the bare names in parentheses are `config.json`'s own keys.
-`handoff_mirror_path`, `handoff_mirror_index_path` and `report_dir` stay
-outside the root (Desktop and local log paths), read from `config.json`.
+`handoff_mirror_path` and `handoff_mirror_index_path` stay outside the root
+(Desktop paths), read from `config.json`. `report_dir`, the folder the close
+writes into, is outside the root too, but take it from the same print, where it
+is the last key: the `--report-dir` flag when given, else the user's settings
+override, else the packaged value, with a leading `~` expanded. Never read it
+from `config.json`, which holds only the packaged default.
+No `report_dir` in the `harness_paths.py` print means stop and show its stderr reason, never the default folder.
 `harness_root.delivery` always includes `local`; mirror configuration selects
 Desktop and `wakeup_report` selects the declared question adapter's status.
 Missing targets produce the adapter-owned skip stamps, never a close failure.
@@ -100,6 +105,6 @@ fatal: a missing reference never blocks the handoff.
 | NEEDS-YOU scratchpad | `<roadmaps>/needs-you.md` (config `needs_you_path`) | the standing durable backlog of Andrew-facing asks — the RATIFIED loop-chaining brief's Must-do (`<roadmaps>/sharpen-loop-chaining-2026-08-20.md` § *Must-dos*). Steps 3b(a) and 5b **render the NEEDS-YOU banner from this file** after reconciling it against this close's own aggregation: new asks appended, observed-answered entries moved to `## Resolved`. Read **and** written — a fourth named write surface of its own, never a fifth wave-SoT edit; append-only, nothing is ever deleted |
 | Loop-chaining brief | `<roadmaps>/sharpen-loop-chaining-2026-08-20.md` | RATIFIED 2026-08-20 — the normative origin of the standing scratchpad above (§ *Must-dos*): *"per-close banners become renders of it rather than the only record"* (read-only) |
 | Live state | `gh`, CI, `git worktree list`, logs | ground truth that overrides the doc |
-| Report | `~/.claude/logs/session-handoff/<date>.md` | the dry-run's write target; the v3 HANDOFF layer (banner/projection) and the wave-card artifact render as part of this same report output |
+| Report | `<report_dir>/<date>.md` (`report_dir` from the `harness_paths.py` print) | the dry-run's write target; the v3 HANDOFF layer (banner/projection) and the wave-card artifact render as part of this same report output |
 
 <!-- headless-close: registry begin -->

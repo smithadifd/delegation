@@ -402,9 +402,11 @@ external resources — which the close redirects to a file and then publishes.
 `teach` uses) as the primary path — a generated file nobody opens doesn't
 satisfy the 07-21 visibility election (a narrative plus the wave card);
 publishing is what makes the card actually visible, not just produced. Only
-fall back to a plain file under `report_dir/wave-cards/<date>.html` if no
+fall back to a plain file under `<report_dir>/wave-cards/<date>.html` if no
 Artifact-publishing tool is available in the running session, and say so
-explicitly in the report so the reduced visibility is never silent. Either
+explicitly in the report so the reduced visibility is never silent.
+No `report_dir` in the `harness_paths.py` print means stop and show its stderr reason, never the default folder.
+Either
 way this is a report deliverable, not a SoT edit.
 
 **d. The calibration-checkpoint section on the card.** The card gains one more

@@ -877,7 +877,8 @@ def judge_harness_paths(paths):
     without a root or ``close-paths-meter.json``, or when a trust standard it
     is told to find is not there. It leaves out a key that is set to null, and
     only joins the other names, so what is there is looked at here. The memory
-    index is no file of the root, and a new account has none yet. An optional
+    index is no file of the root, and a new account has none yet. The report
+    folder is no part of the root either, and the close makes it. An optional
     file may be absent, but one that cannot be looked at is still a reason.
     """
     if "harness_root" not in paths:
@@ -886,7 +887,8 @@ def judge_harness_paths(paths):
     if not all(key in paths for key in TRUST_PATHS):
         return ("skills/session-handoff/harness_paths.py leaves out a trust standard: "
                 "trust_ladder_standard and trust_grants_standard must both be set")
-    wanted = {key: path for key, path in paths.items() if key != "memory_index"}
+    wanted = {key: path for key, path in paths.items()
+              if key not in ("memory_index", "report_dir")}
     if not all(isinstance(path, str) and os.path.isabs(path) for path in wanted.values()):
         return "skills/session-handoff/harness_paths.py gives a path that is not absolute"
     try:

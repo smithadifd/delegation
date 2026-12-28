@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rebuild the package records from a commit, or check a commit before tagging it.
 
-    release-source.py refresh --previous TAG [--gate-source DIR]
+    release-source.py refresh --previous TAG [--gate-source DIR] [--trial | --lists-only]
     release-source.py check --previous TAG [--gate-source DIR] [COMMIT]
 
 The recorded source S is a commit of this repository. lanes.manifest holds
@@ -9,11 +9,14 @@ The recorded source S is a commit of this repository. lanes.manifest holds
 exactly `repo smithadifd/delegation` and `sha S`, both lines LF ended.
 
 refresh writes both files with S = HEAD, and rebuilds the member, executables
-and ownership lists. check passes a COMMIT (40 hex digits, HEAD when absent) only
-when both files name the same S, S is an ancestor of COMMIT, both are on
-origin/main, the records rebuilt from S equal lanes.manifest byte for byte, no
-package blob or mode differs between S and COMMIT, and every list equals the
-rebuilt one.
+and ownership lists. With --lists-only it writes those lists and neither record
+file. With --trial it writes nothing, and also names each of those lists that is
+not, as committed at HEAD, the rebuilt one: `list-stale NAME`.
+
+check passes a COMMIT (40 hex digits, HEAD when absent) only when both files name
+the same S, S is an ancestor of COMMIT, both are on origin/main, the records
+rebuilt from S equal lanes.manifest byte for byte, no package blob or mode differs
+between S and COMMIT, and every list equals the rebuilt one.
 
 TAG is the last checked release. The package is TAG's package changed by the
 declaration, package-changes.txt at COMMIT (at HEAD for refresh), and nothing
@@ -534,23 +537,32 @@ def _write(path, data):
         stream.write(data)
 
 
-def refresh(root, previous, gate=None):
+def refresh(root, previous, gate=None, *, trial=False, lists_only=False):
     tag = _previous(root, previous)
     head = core._git(root, 'rev-parse', '--verify', 'HEAD^{commit}').decode().strip()
     tree = core._entries(root, head)
     package, lists, findings, notes = _scope(root, previous, tag, head, tree, gate, writing=True)
     findings.extend(_ancestor(root, (previous, tag), ('HEAD', head)))
+    # None for a list that must not exist.
+    rebuilt = {name: ''.join(f'{p}\n' for p in sorted(lists[name])).encode() if name in lists else None
+               for name in (core.OWN, *LISTS)}
     if not findings:
         core._objects(root, {tree[p][1] for p in package})
         _writable(root, (core.PKG, SOURCE, core.OWN, *LISTS))
-        _write(root / core.PKG, _records(head, tree, package))
-        _write(root / SOURCE, f'repo {REPO}\nsha {head}\n'.encode())
-        for name in (core.OWN, *LISTS):
-            if name in lists:
-                _write(root / name, ''.join(f'{p}\n' for p in sorted(lists[name])).encode())
+    if trial:
+        findings.extend(('list-stale', name) for name, data in rebuilt.items()
+                        if data != (_control(root, tree, head, name) if name in tree else None))
+        return findings, '\n'.join([f'trial at {head}, nothing written', *notes])
+    if not findings:
+        if not lists_only:
+            _write(root / core.PKG, _records(head, tree, package))
+            _write(root / SOURCE, f'repo {REPO}\nsha {head}\n'.encode())
+        for name, data in rebuilt.items():
+            if data is not None:
+                _write(root / name, data)
             else:
                 (root / name).unlink(missing_ok=True)
-    return findings, '\n'.join([f'recorded source {head}', *notes])
+    return findings, '\n'.join([f'{"lists rebuilt from" if lists_only else "recorded source"} {head}', *notes])
 
 
 def _source(root, tree, commit):
@@ -613,13 +625,17 @@ def main():
         command.add_argument('--gate-source', action='append', default=[], type=Path, metavar='DIR')
         if name == 'check':
             command.add_argument('commit', nargs='?', metavar='COMMIT')
+        else:
+            modes = command.add_mutually_exclusive_group()
+            modes.add_argument('--trial', action='store_true')
+            modes.add_argument('--lists-only', action='store_true')
     args = parser.parse_args()
     if len(args.gate_source) > 1:
         parser.error('--gate-source is given more than once')
     gate = args.gate_source[0] if args.gate_source else None
     try:
         if args.command == 'refresh':
-            findings, done = refresh(ROOT, args.previous, gate)
+            findings, done = refresh(ROOT, args.previous, gate, trial=args.trial, lists_only=args.lists_only)
         else:
             findings, done = check(ROOT, args.previous, args.commit, gate)
     except (OSError, core.ProjectionError) as exc:

@@ -71,10 +71,12 @@ selects Desktop. Explicit channel selections are filtered from adapter-owned
 status. Configured presence stamps retain their existing bytes, but a presence
 stamp is compatibility reporting, **not a send receipt**. Status calls no sender.
 The bounded pending delivery region, cutover guard and ledger dual-write remain
-unchanged. Run the existing close delivery invocation:
+unchanged. Run the existing close delivery invocation, with the `report_dir`
+that `harness_paths.py` printed.
+No `report_dir` in the `harness_paths.py` print means stop and show its stderr reason, never the default folder.
 
 ```
-python3 skills/session-handoff/delivery.py --stage1 <stage1-file> [--paste-block <paste-block-file>] --report-dir <config report_dir> --wakeup-body <step 5b banner> --date <YYYY-MM-DD> --session <N> [--scratch <this session's scratch dir>]
+python3 skills/session-handoff/delivery.py --stage1 <stage1-file> [--paste-block <paste-block-file>] --report-dir <printed report_dir> --wakeup-body <step 5b banner> --date <YYYY-MM-DD> --session <N> [--scratch <this session's scratch dir>]
 ```
 
 After the stamp lands, the existing `session.closed` dual-write uses `--db` or

@@ -64,9 +64,11 @@
   else this skill writes one dated line —
   `CLOSE FAILURE <YYYY-MM-DD HH:MM ET>: <step name> failed (<error>) — <what
   was being attempted>` (local time, ET — matching every other dated token in
-  this file) — to **`~/.claude/logs/session-handoff/<date>.md`**
-  (`report_dir`), a surface this skill already writes every close and whose
-  write does not depend on the SoT edit succeeding. The **same line also
+  this file) — to **`<report_dir>/<date>.md`** (`report_dir` from the
+  `harness_paths.py` print), a surface this skill already writes every close
+  and whose write does not depend on the SoT edit succeeding.
+  No `report_dir` in the `harness_paths.py` print means stop and show its stderr reason, never the default folder.
+  The **same line also
   ships in the close's own final message** (the surface the NEEDS-YOU banner
   and step 7's verdict lines already own — never only the transcript).
   **The mirror per-session file is deliberately NOT this trace's immediate

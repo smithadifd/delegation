@@ -12,6 +12,7 @@ launchd-kit/test-elect.sh
 launchd-kit/test-elicitation.py
 launchd-kit/test-records.py
 launchd-kit/test_elect_identity.py
+launchd-kit/test_question_socket_drift.py
 scripts/adapter_registry.py
 scripts/apply-reviewed-patch.sh
 scripts/apply_reviewed_patch.py
@@ -405,6 +406,7 @@ skills/launch-seat/tests/launch-rows-cases.sh
 skills/launch-seat/tests/test_burn_directive.py
 skills/launch-seat/tests/test_design_trigger_registration.py
 skills/launch-seat/tests/test_launch_rows.py
+skills/launch-seat/tests/test_launch_rows_seats.py
 skills/launch-seat/tests/test_skill_size.py
 skills/orchestrate/SKILL.md
 skills/orchestrate/brief_invariants.py

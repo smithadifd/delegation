@@ -34,9 +34,9 @@ bytes and receipt inputs; a conflicting final stamp refuses replacement.
   - **Final fresh-state guard — immediately before any stamp write.**
     After showing the report and proposed stamp, but before creating the
     stage-1 file, re-read each drafted PR's `headRefOid` with
-    `gh pr view --json headRefOid`; re-sample `omp usage`, the Grok Build meter,
-    Codex 7-day, and the live Claude plan meter (`python3
-    ~/claude-toolkit/scripts/lanes/anthropic_usage.py`, DE8); then run
+    `gh pr view --json headRefOid`; resample every key marked `required: true`
+    in `close-paths-meter.json` (even if unstamped) and any undeclared key
+    the stamp claims, as described under *Meter resample*; then run
     both checks below. The scripts make no live calls:
     the close supplies their JSON. **Both must print `PASS` and exit `0`; a
     `FAIL` (exit `1`) or process error is a STOP. There is no write-before-guard
@@ -57,38 +57,25 @@ bytes and receipt inputs; a conflicting final stamp refuses replacement.
     counterpart, malformed token, or mismatch stops the write. An empty drafted
     list passes; extra live-only PRs are ignored.
 
-    **Meter resample.** Assemble `{"stamp": {"omp_usage",
-    "grok_build", "codex_7d", "anthropic_usage", ...}, "step9": {the
-    same keys, just sampled}}` and run:
+    **Meter resample.** Read the keys and `required` flags in the installation's
+    `close-paths-meter.json`. Immediately before writing, pass a JSON object
+    on stdin with `stamp` (the drafted meter claims) and `step9` (the fresh
+    samples), each a map from meter key to value. Run:
 
     ```
     python3 ~/claude-toolkit/skills/session-handoff/step9_meter_resample.py
     ```
 
-    The live sample must carry nonblank normalized values for the three
-    REQUIRED keys (`omp_usage`, `grok_build`, `codex_7d`), even when the
-    stamp omits one. A stamp claim on one of those three that goes
-    unresampled, a null/blank required sample, or a normalized mismatch
-    stops the write. Empty stamp meters pass only with a complete, nonblank
-    required sample; extra live-only sample keys are fine.
+    Resample **every key marked required**, even one the stamp omits.
+    A missing, null or blank required sample stops the write, as does a
+    normalized mismatch with a required claim. Extra live-only samples are
+    fine. With no stamp claims, the required samples still have to be complete.
 
-    `anthropic_usage` (read fresh via `anthropic_usage.py`, DE8) is
-    carried on the same stamp/sample pair but is **advisory, never
-    close-blocking (DE8 r2)** — informational at seat open exactly as this
-    board already is, never gating here either. A missing, blank, or
-    `UNAVAILABLE` `anthropic_usage` sample never stops the write;
-    `UNAVAILABLE` is that script's own documented failure value, a
-    legitimate recorded reading rather than a missing one. A stamp claim
-    about it that the fresh sample cannot confirm is still printed, on
-    both PASS and FAIL, so nothing is silently dropped — it just never
-    turns a PASS into a FAIL. The reason: the endpoint behind it is a
-    third-party service outside this repo's control, and on an outage a
-    close could transcribe the failure two equally natural ways — pasting
-    the tool's own `UNAVAILABLE` string (a gate that treats it as required
-    would let that through) or leaving the key off entirely (the same gate
-    would hard-stop the write) — so whether the write completed would come
-    down to chance on exactly the kind of outage this meter exists to
-    survive.
+    Only declared `required: false` keys are advisory. A missing, blank
+    or differing advisory reading does not gate the write. Report unconfirmed
+    claims on both PASS and FAIL. For plan usage, use a fresh
+    `anthropic_usage.py` result when available; never invent a reading.
+    A claim on an undeclared key still needs a matching fresh sample.
 
     Record a catch here with its attribution (step 6 § *Catch attribution*),
     same discipline as the other close-blocking rails. The focused fixtures are
@@ -351,14 +338,13 @@ bytes and receipt inputs; a conflicting final stamp refuses replacement.
   `gh pr view --json headRefOid` per drafted PR; the close makes that call,
   then invokes `pr_head_sha_check.py` under § 6's mandatory guard.
 - **Final meter resampling — sibling of the SHA check, in the same pre-write
-  guard (CC5; session #280 retro finding 9).** Guards a **meter line carried
-  from earlier in the sitting** rather than freshly sampled — #280 stamped
-  Grok Build at 0% while it read 23% at write. Re-sample `omp usage`, Grok
-  Build, Codex 7-day, and the live Claude plan meter (`anthropic_usage.py`,
-  DE8); feed stamp vs sample into `step9_meter_resample.py` under § 6's
-  mandatory guard. Only `omp usage` / Grok Build / Codex 7-day are
-  close-blocking; the Claude plan meter is advisory-only (DE8 r2) — see
-  § 6's *Meter resample* text above for why.
+  guard.** Pass the drafted claims and fresh readings to
+  `step9_meter_resample.py` as described in § 6's *Meter resample*.
+  Every key marked required in `close-paths-meter.json` needs a fresh,
+  nonblank sample even if unstamped. A required claim or an undeclared
+  claim must match its fresh sample after normalization. Report unconfirmed
+  claims on declared advisory keys (`required: false`) without blocking
+  the write.
 - **Catch attribution — three labels, never "self-caught" (#199 retro,
   2026-08-26).** Every orchestrator error a ledger stamp or A/B ledger
   records names which machinery caught it: **orchestrator-caught** (the

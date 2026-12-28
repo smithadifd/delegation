@@ -9,50 +9,31 @@ Normative sources:
     read 23% at write time (35% by retro). Carrying an earlier sample
     into the stamp is the defect; final resampling and failing the write
     on a mismatch is the rail.
-  This SKILL.md § 6 — the final pre-write guard re-samples host usage,
-    the build-pool meter, and the review-pool meter (the caller's job) and feeds the
-    drafted stamp values plus those fresh samples into this module. A
-    mismatch, missing, or blank required sample STOPs the write.
+  SKILL.md § 6 — immediately before writing, the caller supplies the
+    drafted claims and fresh samples. `close-paths-meter.json` determines
+    which keys require a reading and which are advisory.
   `pr_count_autodiff.py` / `pr_head_sha_check.py` — the sibling shape:
     pure-function core, caller-assembled JSON, CLI stdin/file, PASS/FAIL
     exit 0/1, no live meter command inside the module.
 
-The four named meters (keys the close uses in JSON):
+Example keys for the four meter roles:
 
   omp_usage         host usage
   grok_build        build-pool meter
   codex_7d          review-pool meter
-  anthropic_usage   the live Claude plan meter (`anthropic_usage.py`, DE8)
+  anthropic_usage   the live Claude plan meter (`anthropic_usage.py`)
 
-The first three are REQUIRED: they MUST exist in the final live sample
-**with a nonblank normalized value** — omission or null/blank input of any
-one FAILs the write, even when the stamp does not claim that meter. Empty
-stamp meters are a pass only when the sample still carries all three
-complete required values (no claim to contradict). Extra sample keys not in
-the stamp are fine. A stamp key missing from the live sample FAILs for a
-required key — that is a carried-or-unsampled claim. Values compare after a
-tight normalize (strip, lowercase, drop a trailing `%`, stringify numbers)
-so `0` and `0%` match each other but not `23%`.
+Every key marked `required: true` needs a fresh sample, even if the
+stamp claims no meters. A missing, null or normalized blank required
+reading fails the write. Extra readings are fine.
 
-`anthropic_usage` is deliberately NOT required (DE8 r2, reversing DE8 r1's
-own choice to wire it the same way as the other three). The live endpoint
-behind it is a third-party service this repo does not control, and an
-outage there can be transcribed two equally natural ways: pasting the
-tool's own `UNAVAILABLE` failure string (nonblank — a required-key gate
-would pass it) or leaving the key off the sample entirely (a required-key
-gate would hard-stop the write). Nothing told a close which transcription
-was correct, so whether the write completed came down to chance on exactly
-the outage this meter exists to survive — a gate must not work that way.
-`UNAVAILABLE` is `anthropic_usage.py`'s own documented failure value (see
-that module's docstring): a LEGITIMATE recorded reading, not a missing one,
-and this module treats it accordingly — present, nonblank, comparable, and
-never a reason to fail the write on its own.
+Required and undeclared claims must match a fresh sample. Comparison
+ignores case, whitespace and a trailing `%`, so `0` and `0%` match
+each other but not `23%`.
 
-A missing, blank, or `UNAVAILABLE` `anthropic_usage` sample therefore never
-fails the write. A stamp claim about `anthropic_usage` that the final
-sample cannot confirm — because the sample omits it, or the normalized
-values differ — is still surfaced in `MeterCheckResult.advisory`: report
-the mismatch by name, never raise it to a violation.
+Only keys declared `required: false` are advisory. A missing, blank
+or differing advisory reading never blocks the write. Report unconfirmed
+claims in `MeterCheckResult.advisory` on both PASS and FAIL.
 
 The supplied declaration supplies the ordered external keys and
 required flags. Concrete public tuples retain their original types; source
@@ -135,7 +116,7 @@ class MeterCheckResult:
     violation (a required-key omission/blank, an unresampled or mismatched
     required stamp claim) — `passed` is True iff `message` is None.
     `advisory` carries the same kind of note for the keys in
-    ADVISORY_METER_KEYS (currently just `anthropic_usage`); it is populated
+    ADVISORY_METER_KEYS as declared in `close-paths-meter.json`; it is populated
     independently of `passed` and never turns a PASS into a FAIL."""
 
     passed: bool
@@ -168,10 +149,9 @@ def check_step9_meter_resample(
     step9: dict[str, object],
 ) -> MeterCheckResult:
     """Compare every meter the drafted stamp claims against the final
-    pre-write resample. Requires the live sample to carry all three
-    REQUIRED_LIVE_METER_KEYS, nonblank; a missing, blank, or mismatched
-    `anthropic_usage` (the one ADVISORY_METER_KEYS entry) is reported but
-    never fails the write — see the module docstring for why.
+    pre-write resample. The declaration determines which keys require
+    readings. Only declared advisory claims can go unconfirmed without
+    failing the write.
 
     `step9` must contain every key in `REQUIRED_LIVE_METER_KEYS` with a
     nonblank normalized value. Omitting one — or supplying null, an empty
@@ -192,9 +172,9 @@ def check_step9_meter_resample(
       - a REQUIRED_LIVE_METER_KEYS entry present but normalized value
         differs → FAIL (stamped an earlier reading; #280's build-pool 0% vs 23%
         at write).
-      - an ADVISORY_METER_KEYS entry (`anthropic_usage`) missing from
-        `step9`, or present but differing → reported in `.advisory`, never
-        a FAIL.
+      - an ADVISORY_METER_KEYS entry missing from `step9` or differing
+        after normalization → reported in `.advisory`, never a FAIL.
+      - an undeclared key missing from `step9` or differing → FAIL.
 
     Extra `step9` keys not in `stamp` are ignored — resampling more than the
     stamp claims is fine. Comparison is on the normalized value, not the raw
@@ -259,9 +239,9 @@ def _main(argv: list[str] | None = None) -> int:
          "step9": {"omp_usage", "grok_build", "codex_7d", "anthropic_usage", ...}}
 
     — and runs `check_step9_meter_resample`, printing PASS/FAIL followed by
-    any blocking message, then any advisory note (`anthropic_usage`
-    mismatches — printed on both PASS and FAIL, since they never change the
-    verdict). Exit 0 on pass, 1 on fail. Never shells out to host usage,
+    any blocking message, then any advisory note. Unconfirmed advisory
+    claims are reported on both PASS and FAIL without changing the verdict.
+    Exit 0 on pass, 1 on fail. Never shells out to host usage,
     `anthropic_usage.py`, or a meter command; step 6's final pre-write
     resample is the caller's job.
     """
@@ -270,9 +250,10 @@ def _main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="step9_meter_resample.py",
         description=(
-            "Final meter resample: PASS/FAIL a drafted stamp's meter line "
-            "against host usage / build-pool meter / review-pool meter sampled at write "
-            "time. See this module's docstring and SKILL.md § 6."
+            "Final meter resample: every required key in close-paths-meter.json "
+            "needs a fresh nonblank reading, even if unstamped. Required and "
+            "undeclared claims must match. Declared advisory mismatches do not "
+            "block the write."
         ),
     )
     parser.add_argument(

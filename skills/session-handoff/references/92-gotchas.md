@@ -53,7 +53,9 @@
   end-of-flow write ordering — and when it also needs the Desktop, it lands
   in its own distinctly-named file, never the standard per-session file step
   6 regenerates whole (Safety rails, AZ10, "why it targets the report, not
-  the mirror, first"). A close in trouble cannot be trusted to still be
+  the mirror, first").
+  No `report_dir` in the `harness_paths.py` print means stop and show its stderr reason, never the default folder.
+  A close in trouble cannot be trusted to still be
   running by the time it would otherwise get around to writing something
   down, and the standard mirror file cannot be trusted to still hold what was
   written to it once step 6 runs its own normal pass over it.

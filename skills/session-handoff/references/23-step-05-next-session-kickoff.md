@@ -293,10 +293,12 @@ Same register as the others; the parts that are specific to a sitting:
   row exists to close, so checkpointing cannot itself wait for the end: the
   moment each PR on the list merges or Andrew declines it, append that
   outcome to this skill's own report log (step 6's always-on
-  `~/.claude/logs/session-handoff/<date>.md` write, made with no flag
+  `<report_dir>/<date>.md` write, made with no flag
   required) before moving to the next PR — a durable, disk-persisted record
   that survives the sitting stopping early, so a sitting cut short after its
-  third merge leaves three outcomes already on disk, not zero. Then, as its
+  third merge leaves three outcomes already on disk, not zero.
+  No `report_dir` in the `harness_paths.py` print means stop and show its stderr reason, never the default folder.
+  Then, as its
   **last act** — once every PR on the list has merged, been declined, or the
   sitting is otherwise ending — it consolidates those checkpoints into the
   one real close, exactly as any other session does: (1) stamp this sitting's

@@ -1,10 +1,13 @@
 ### 1. Locate the SoT
 Resolve the delegation doc: the path arg if given, else `sot_path` from
 `config.json` resolved through `harness_root` — run `harness_paths.py` once
-here (§ Sources) and take every root-scoped path below from its print. **If
+here (§ Sources) and take every root-scoped path below, and `report_dir`,
+from its print. **If
 that command exits 2, STOP with its stderr line; write nothing.** For a close,
 run `harness_paths.py --write`: exit 3 `harness_paths_report_dir_unusable`
-means the configured report directory is unset or uncreatable. A missing SoT
+means the configured report directory is unset or uncreatable.
+No `report_dir` in the `harness_paths.py` print means stop and show its stderr reason, never the default folder.
+A missing SoT
 does not block stamping or delivery; skip the historical pages below when
 the resolved path is not a regular file. `--report-only-if-sot-absent` is
 accepted and ignored with one stderr line. Never load the SoT end to end.

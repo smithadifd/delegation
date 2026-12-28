@@ -684,7 +684,7 @@ class SeamSpawnArgvHarnessDispatch(ElicitationCase):
     halves: the `claude` (or harness-omitted) path returns EXACTLY what it
     returned before this row (byte-identical regression, below); the `omp`
     path returns the brief-literal argv shape, never the builder-seat form
-    `second-harness-seat-form.md` documents (this IS the orchestrator seat,
+    `second-harness-builder-form.md` documents (this IS the orchestrator seat,
     not a builder — skills/rules/extensions/lsp stay on)."""
 
     # The exact `--session-id`/`--session-id`(new)/model/cwd combination this

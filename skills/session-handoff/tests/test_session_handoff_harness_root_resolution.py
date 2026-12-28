@@ -18,6 +18,8 @@ seam contract):
   S3  seat-print seam — the CLI (`python3 harness_paths.py [KEY ...]
       [--json]`) prints the resolved set the seat executes from; under a
       redirect no printed path carries `/foundry`; an unknown key exits 1.
+      The CLI alone adds `report_dir`, last: the flag, else the merged
+      settings; an unusable one is left out and named on stderr.
   S4  rail default-path seam — `headless_close.py push-gate` with
       `--adr-source` omitted reads ADR 0020 at `resolve_paths()["autonomy_adr"]`
       (a `decisions` path): a stub ADR inside the redirect drives the verdict,
@@ -48,6 +50,7 @@ from pathlib import Path
 
 import pytest
 
+import delivery
 import harness_paths
 import headless_close as hc
 
@@ -275,6 +278,132 @@ def test_s3_cli_unknown_key_exits_1_and_names_it(tmp_path):
     proc = _run_cli(["no_such_key"], dict(os.environ, HARNESS_ROOT=str(root)))
     assert proc.returncode == 1
     assert "no_such_key" in proc.stderr
+
+
+# --- S3, the report folder: printed by the CLI, never by `resolve_paths()` ---
+
+UNUSABLE = "harness_paths_report_dir_unusable: "
+
+
+def _account(tmp_path: Path, **settings) -> tuple[Path, dict]:
+    """A throwaway HOME whose session-handoff override holds `settings`."""
+    home = tmp_path / "home"
+    override = home / ".claude" / "skill-config" / "session-handoff.json"
+    override.parent.mkdir(parents=True)
+    override.write_text(json.dumps(settings), encoding="utf-8")
+    return home, dict(os.environ, HOME=str(home), HARNESS_ROOT=str(_throwaway_root(tmp_path)))
+
+
+def test_s3_report_dir_alone_prints_the_users_override(tmp_path):
+    home, env = _account(tmp_path, report_dir="~/my-reports")
+    proc = _run_cli(["report_dir"], env)
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, f"{home}/my-reports\n", "")
+    assert not (home / "my-reports").exists(), "a print creates nothing"
+
+
+@pytest.mark.parametrize("settings, args, expected", [
+    ({"report_dir": "~/my-reports"}, [], "{home}/my-reports"),
+    ({}, [], "{home}/.claude/logs/session-handoff"),
+    ({"report_dir": "~/my-reports"}, ["--report-dir", "~/flagged"], "{home}/flagged"),
+    ({"report_dir": None}, ["--report-dir", "~/flagged"], "{home}/flagged"),
+])
+def test_s3_report_dir_is_the_last_key_of_both_full_prints(tmp_path, settings, args, expected):
+    home, env = _account(tmp_path, **settings)
+    expected = expected.format(home=home)
+    lines = _run_cli(args, env)
+    assert (lines.returncode, lines.stderr) == (0, "")
+    assert lines.stdout.splitlines()[-1] == f"report_dir\t{expected}"
+    payload = _run_cli(["--json", *args], env)
+    assert (payload.returncode, payload.stderr) == (0, "")
+    assert list(json.loads(payload.stdout).items())[-1] == ("report_dir", expected)
+    assert not Path(expected).exists(), "a print creates nothing"
+
+
+def test_s3_write_creates_the_users_override_and_prints_it(tmp_path):
+    home, env = _account(tmp_path, report_dir="~/new/reports")
+    proc = _run_cli(["--write"], env)
+    assert (proc.returncode, proc.stderr) == (0, "")
+    assert proc.stdout.splitlines()[-1] == f"report_dir\t{home}/new/reports"
+    assert (home / "new" / "reports").is_dir()
+
+
+@pytest.mark.parametrize("value, shown", [
+    (None, "(unset)"),
+    ("", "(unset)"),
+    ("  ", "  "),
+    ("~/file", "~/file"),
+    ("~/file/reports", "~/file/reports"),
+    ("~/dangling", "~/dangling"),
+    ("~/locked/reports", "~/locked/reports"),
+    ("~no-such-user-here/reports", "~no-such-user-here/reports"),
+    ("~/nul\0", "~/nul\0"),
+])
+def test_s3_an_unusable_report_dir_is_left_out_and_its_reason_is_shown(tmp_path, value, shown):
+    home, env = _account(tmp_path, report_dir=value)
+    (home / "file").write_text("", encoding="utf-8")
+    (home / "file").chmod(0o755)  # writable and executable, yet no folder
+    (home / "dangling").symlink_to(home / "absent")
+    (home / "locked").mkdir(mode=0o500)
+    reason = f"{UNUSABLE}{shown}\n"
+
+    lines = _run_cli([], env)
+    assert lines.stderr == reason
+    assert lines.returncode == 0
+    assert "\nsot_path\t" in lines.stdout and "\nreport_dir\t" not in lines.stdout
+    payload = _run_cli(["--json"], env)
+    assert (payload.returncode, payload.stderr) == (0, reason)
+    assert "sot_path" in payload.stdout and "report_dir" not in json.loads(payload.stdout)
+    for args in (["report_dir"], ["sot_path", "report_dir"], ["--write"]):
+        proc = _run_cli(args, env)
+        assert (proc.returncode, proc.stdout, proc.stderr) == (3, "", reason), args
+
+
+def test_s3_a_report_dir_that_is_no_string_is_left_out(tmp_path):
+    _home, env = _account(tmp_path, report_dir=["reports"])
+    proc = _run_cli(["report_dir"], env)
+    assert (proc.returncode, proc.stdout, proc.stderr) == (3, "", f"{UNUSABLE}['reports']\n")
+
+
+def test_s3_a_key_other_than_report_dir_does_not_report_on_it(tmp_path):
+    _home, env = _account(tmp_path, report_dir=None)
+    proc = _run_cli(["sot_path"], env)
+    assert (proc.returncode, proc.stderr) == (0, "")
+    assert proc.stdout.endswith("/roadmaps/wave-current.md\n")
+
+
+def _deliver(tmp_path: Path, monkeypatch, report_dir: str) -> tuple[int, Path]:
+    home = tmp_path / "home"
+    home.mkdir()
+    stage1 = tmp_path / "stage1.md"
+    stage1.write_text(
+        f"## Session #2\n\nclosed.\n\n{delivery.STAGE2_REGION_START}\n"
+        f"{delivery.STAGE2_PENDING_DELIVERY}\n{delivery.STAGE2_REGION_END}\n",
+        encoding="utf-8",
+    )
+    config = tmp_path / "delivery.json"
+    config.write_text(json.dumps({"harness_root": {"delivery": "local"}}), encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CLAUDE_SEAT_UNATTENDED", raising=False)
+    monkeypatch.delenv("SEAT_SCRATCH", raising=False)
+    monkeypatch.chdir(tmp_path)
+    return delivery._main([
+        "--stage1", str(stage1), "--report-dir", report_dir, "--config", str(config),
+        "--wakeup-body", "nothing outstanding", "--date", "2026-09-16", "--session", "2",
+    ]), home
+
+
+def test_delivery_expands_a_leading_tilde_of_its_report_dir(tmp_path, monkeypatch):
+    status, home = _deliver(tmp_path, monkeypatch, "~/my-reports")
+    assert status == 0
+    assert (home / "my-reports" / "2026-09-16-wave-current-session2-stamp.md").is_file()
+    assert not (tmp_path / "~").exists()
+
+
+def test_delivery_refuses_a_tilde_that_names_no_user(tmp_path, monkeypatch, capsys):
+    status, _home = _deliver(tmp_path, monkeypatch, "~no-such-user-here/reports")
+    assert status == 2
+    assert capsys.readouterr().err.startswith("delivery: --report-dir ~no-such-user-here/reports: ")
+    assert not (tmp_path / "~no-such-user-here").exists()
 
 
 # ---------------------------------------------------------------------------

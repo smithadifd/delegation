@@ -742,6 +742,11 @@ def _main(argv: Optional[list[str]] = None) -> int:
     args = parser.parse_args(argv)
     home = Path(args.home) if args.home else Path(os.path.expanduser("~"))
     try:
+        report_dir = Path(args.report_dir).expanduser()
+    except RuntimeError as exc:  # `~name` with no such user
+        sys.stderr.write(f"delivery: --report-dir {args.report_dir}: {exc}\n")
+        return 2
+    try:
         cfg = json_mod.loads(Path(args.config).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         cfg = {}
@@ -749,7 +754,7 @@ def _main(argv: Optional[list[str]] = None) -> int:
         outcome = close(
             stage1_path=Path(args.stage1),
             paste_block_path=Path(args.paste_block) if args.paste_block else None,
-            report_dir=Path(args.report_dir),
+            report_dir=report_dir,
             home=home,
             wakeup_body=Path(args.wakeup_body).read_text(encoding="utf-8")
             if Path(args.wakeup_body).is_file()

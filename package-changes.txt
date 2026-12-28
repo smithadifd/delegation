@@ -1,6 +1,3 @@
-previous v0.5.2
-shell templates/harness-core/close-evidence.json
-shell templates/harness-core/close-paths-meter.json
-shell templates/harness-core/close-roots.json
-shell templates/harness-core/session-handoff.json
-shell templates/harness-root/scripts/public-optics-patterns.tsv
+previous v0.5.3
+add launchd-kit/test_question_socket_drift.py seats
+add skills/launch-seat/tests/test_launch_rows_seats.py seats

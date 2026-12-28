@@ -9,7 +9,7 @@ model-routing question; see *When this lane is admissible* below.
 
 This is a **reviewer** lane (`omp -p`, read-only by construction). Do not
 confuse it with the Grok **builder** lane (`grok -p`, the standalone Grok
-Build CLI, in `second-harness-seat-form.md`) — different binary, different
+Build CLI, in `second-harness-builder-form.md`) — different binary, different
 model routing, different meter (`grok_build`, Grok Build weekly), and a
 completely different tool-allowlist shape.
 

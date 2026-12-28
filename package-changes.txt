@@ -1,6 +1,6 @@
-previous v0.4.0
-add scripts/session-launch.sh loop
-add scripts/session_launch.py loop
-add scripts/tests/test_session_launch.py loop
-add skills-upstream.pin plumbing
-shell scripts/tests/test_install_loop.py
+previous v0.5.2
+shell templates/harness-core/close-evidence.json
+shell templates/harness-core/close-paths-meter.json
+shell templates/harness-core/close-roots.json
+shell templates/harness-core/session-handoff.json
+shell templates/harness-root/scripts/public-optics-patterns.tsv

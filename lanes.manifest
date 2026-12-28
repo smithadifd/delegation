@@ -1,4 +1,4 @@
-sha 18d4712bf3c79cf5614bb7a83d61421e7dce3117
+sha a334c057557fa4cdc57c3c4aaa4fde2f569a0395
 9c6a1074821af7e3231a3540aacf6c7b97c6b8e6 .github/scripts/check_agent_frontmatter.py
 5043a29b6ac8990fa4172830b85e63042e1b4d0e .github/scripts/check_effort_pins.py
 fa87ed2e93d07274e0b19957445f14b3b9f13f21 .github/scripts/check_skill_descriptions.py
@@ -355,7 +355,7 @@ b95ac3778c9ec9861224044ac1e077c481b7a290 scripts/tests/test_review_migration.py
 8531977995ba9283f5e9df5c7c9cb0cd349e9a69 scripts/tests/test_review_records.py
 36b9073afe1526bd13a76d207eec57246d19315e scripts/tests/test_reviewed_head.py
 94fa39ee13a22e8cf7d84baab63181398b8ee226 scripts/tests/test_roadmap_status_probe.py
-78bc5ec1c15268c6c448ff74f275cc5d260f4586 scripts/tests/test_roll_land_post_ready.py
+399359fba697626072f98d0d8c9af545b7a5204f scripts/tests/test_roll_land_post_ready.py
 5740f1bafd8e16b4681afbfde7564774269b8b49 scripts/tests/test_row_item.py
 fd50c55cf9b2cfb6d6477a392e00148740c6f804 scripts/tests/test_seat_attrib.py
 6caf8f5338fd0a9502132f7c2c1ff983fa1083bc scripts/tests/test_seat_helpers.py
@@ -1075,14 +1075,14 @@ e28f6dbf58dee0094109b0f9d4878522710ba5a0 skills/session-handoff/references/21-st
 91ff871d078fefad23fdfd93071a6cdc872a7e08 skills/session-handoff/references/22-step-04-look-ahead.md
 a7874cd80c5b6c1acf94747a1ef9d07eb432c816 skills/session-handoff/references/23-step-05-next-session-kickoff.md
 6b0634dcfd6b546777c6be15af47b3d7d62be21b skills/session-handoff/references/24-step-05b-needs-you-close.md
-37c10559a1f4211386550f9ef00dad70fb3469de skills/session-handoff/references/25-step-06-write-back.md
+2bcb6658a3d50dc6bae6232697cbffd7ad51735c skills/session-handoff/references/25-step-06-write-back.md
 7e78a4174eef4e2231ddab0018d4586777599945 skills/session-handoff/references/26-step-06a-wake-up-report.md
 8f389f05a532ec89f39ffcab11b29c7c41e9ddf1 skills/session-handoff/references/27-step-06b-ticket-lifecycle.md
 cf2f140c11aa72b68b0f8db978485ee1a4ec1918 skills/session-handoff/references/28-step-07-post-close-addendum.md
 477fac846f043e8d985bb207dfd33bdd53a895ca skills/session-handoff/references/90-model-selection.md
 1bd71a5a35c182cd7080d07589468c5211b1fbd2 skills/session-handoff/references/91-safety-rails.md
 07c1201901e7fe7dba877a77eb639d7a0393926f skills/session-handoff/references/92-gotchas.md
-fc5bf7cb68983bc0c6e7e8fe50d6976fda0f3d90 skills/session-handoff/references/93-files.md
+2778d3e31a083103adb27d165f96079ffa8427c8 skills/session-handoff/references/93-files.md
 e1108f2cb364b4de679bb91f3206e4e04a01319d skills/session-handoff/references/close-receipt.md
 05fd5aa4b3373650260352fbabd18ea2b78d7d58 skills/session-handoff/references/contract-v3-fields.md
 3aea63faca5bac9b95a69f4254e68832211aeb4e skills/session-handoff/references/ledger-formats.md
@@ -1095,7 +1095,7 @@ a129c0c5474fbd593de706a10090b465ab246dfc skills/session-handoff/row_state_writeb
 e16f2a2e41f480b37e0afab80b7f68c2bdb1d191 skills/session-handoff/sot_claim_rail.py
 11ff50586553a4cf2a46bdd84c516752502b5835 skills/session-handoff/stage1_stamp.py
 179f3f158f237ba67aa3764eb746e2e27e793e36 skills/session-handoff/stamp_first_rail.py
-eb0a0ea2c3d929da636f6e8a3d57872d987a6478 skills/session-handoff/step9_meter_resample.py
+8acbf19ff6e5a519525d8f1624cbf871e5fad15f skills/session-handoff/step9_meter_resample.py
 8a5832fe43320cfa69ec15f3e8ec4e1d8bdc479a skills/session-handoff/tests/conftest.py
 75a5a332e619084e4786d1dab4d550b320b74ba8 skills/session-handoff/tests/fixtures/ci_wall_runs.json
 3130f8392b905330110c2b3a14500ad174ee2875 skills/session-handoff/tests/fixtures/close_records/live_denials.jsonl

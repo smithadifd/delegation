@@ -934,6 +934,9 @@ jobs:
         # on macOS and one on Linux: https://github.com/smithadifd/delegation/issues/13.
         if: ${{ !cancelled() }}
         run: bash scripts/ci/run-suite.sh --min-tests $([ "$RUNNER_OS" = Linux ] && echo 4443 || echo 4447) -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/seats-shared-02.xml" skills/_lib/ledger/tests
+      - name: Named cmux calls
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci/run-suite.sh --min-tests 171 -- python3 -m pytest -q -ra -p no:cacheprovider --timeout=300 --junitxml="$RUNNER_TEMP/evidence/seats-shared-03.xml" scripts/tests/test_cmux_calls.py
       - name: Evidence identity and disclosure check
         id: evidence
         if: ${{ !cancelled() }}

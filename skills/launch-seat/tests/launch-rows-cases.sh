@@ -1822,7 +1822,7 @@ fi
 kit_copy() {  # a scratch copy of the launcher with its own skills/launch-seat
   KIT="$CASE/kit"
   mkdir -p "$KIT/scripts" "$KIT/skills/launch-seat"
-  cp "$ROOT/scripts/launch-seat.sh" "$ROOT/scripts/model-selection.sh" "$ROOT/scripts/model-identity.sh" "$KIT/scripts/"
+  cp "$ROOT/scripts/launch-seat.sh" "$ROOT/scripts/model-selection.sh" "$ROOT/scripts/model-identity.sh" "$ROOT/scripts/cmux-calls.sh" "$KIT/scripts/"
   cp -R "$ROOT/scripts/lib" "$KIT/scripts/lib"
 }
 kit_launch() {

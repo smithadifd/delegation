@@ -80,6 +80,8 @@
     "scripts/ci/**",
     "scripts/safe-send.sh",
     "scripts/watch-pane-prompt.py",
+    "scripts/cmux-calls.sh",
+    "scripts/cmux_calls.py",
     "scripts/ff-push.sh",
     "install.sh",
     "uninstall.sh",

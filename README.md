@@ -20,7 +20,11 @@ This repository ships these parts:
   come the scripts they call under `scripts/` (among them
   `scripts/launch-seat.sh`, the `scripts/roll-*.sh` dispatch and landing
   steps, and the merge entry `scripts/merge-pr.sh`) and the ask and notify
-  helpers in `launchd-kit/`. `.loop-seats-manifest` lists this part's
+  helpers in `launchd-kit/`. The seats need cmux, the terminal program whose
+  workspaces they run in. The supported version is cmux 0.65, the one
+  `scripts/cmux-calls.sh` and `scripts/cmux_calls.py` are written for; those
+  two files build every cmux call the part's scripts make, and no script
+  checks the installed version. `.loop-seats-manifest` lists this part's
   files: the skills, scripts and helpers with their tests and fixtures, and
   two guard data files, `guard-paths.d/.keep` and `guard-paths.d/seats.json`,
   because the release tool lists every new loop or seats file. The part's

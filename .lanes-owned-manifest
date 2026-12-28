@@ -92,6 +92,8 @@ scripts/ci/suite_exemptions.py
 scripts/ci_wait.py
 scripts/claude-lane.sh
 scripts/claude_lane.py
+scripts/cmux-calls.sh
+scripts/cmux_calls.py
 scripts/core-manifest.py
 scripts/coupling-baseline.json
 scripts/coupling_gauge.py
@@ -328,6 +330,7 @@ scripts/tests/test_checkin.py
 scripts/tests/test_claimed_commit_check.py
 scripts/tests/test_claude_lane.py
 scripts/tests/test_claude_launch_spec.py
+scripts/tests/test_cmux_calls.py
 scripts/tests/test_cutover_guard.py
 scripts/tests/test_cutover_loop.py
 scripts/tests/test_cutover_rows.py

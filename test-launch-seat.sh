@@ -3235,7 +3235,7 @@ mkdir -p "$DEFAULT_HARNESS/scripts" "$DEFAULT_HARNESS/skills/launch-seat" \
 cp "$HERE/scripts/launch-seat.sh" "$HERE/scripts/wait-reply.py" \
   "$HERE/scripts/mcp-json-rail.sh" "$HERE/scripts/model-selection.sh" \
   "$HERE/scripts/model-identity.sh" "$HERE/scripts/lane_engine_identity.py" \
-  "$HERE/scripts/lane_engine.py" "$DEFAULT_HARNESS/scripts/"
+  "$HERE/scripts/lane_engine.py" "$HERE/scripts/cmux-calls.sh" "$DEFAULT_HARNESS/scripts/"
 mkdir -p "$DEFAULT_HARNESS/skills/_lib"
 cp "$HERE/skills/_lib/overrides.py" "$DEFAULT_HARNESS/skills/_lib/"
 mkdir -p "$DEFAULT_HARNESS/scripts/lib"

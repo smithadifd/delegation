@@ -30,6 +30,28 @@ target="$1"
 message="$2"
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
+# Both cmux calls below are built by named functions in this file. Without the
+# whole file nothing is typed.
+if ! source "$script_dir/cmux-calls.sh" 2>/dev/null ||
+  ! declare -F cmux_calls_complete >/dev/null; then
+  printf 'safe_send_refused_calls_file: %s could not be loaded; nothing typed\n' \
+    "$script_dir/cmux-calls.sh" >&2
+  exit 12
+fi
+
+# Builds one cmux call in cmux_call. The array is emptied first, so a function
+# that is missing, fails or sets nothing can never leave an earlier call to be
+# run again: the send stops here instead.
+cmux_build() { # <function> <cmux> <value>...
+  cmux_call=()
+  if ! declare -F "$1" >/dev/null || ! "$@" ||
+    [ "${#cmux_call[@]}" -lt 2 ] || [ "${cmux_call[0]}" != "$2" ]; then
+    printf 'safe_send_refused_calls_file: %s gave no argument list for %s; nothing typed\n' \
+      "$script_dir/cmux-calls.sh" "$1" >&2
+    exit 12
+  fi
+}
+
 # `cmux send` returns before Claude Code has drawn the typed text, so the
 # first read after the send can still show the empty input row (sampled on an
 # idle, unselected pane: the text appeared 64 to 126 ms after the send
@@ -58,8 +80,16 @@ if ! python3 "$script_dir/watch-pane-prompt.py" --check-message="$message"; then
   exit 7
 fi
 
-target_option=--workspace
-[[ "$target" == surface* ]] && target_option=--surface
+target_kind=workspace
+[[ "$target" == surface* ]] && target_kind=surface
+target_option="--$target_kind"
+
+# Both calls are built before the first cmux call, the pane read below, so a
+# broken calls file is refused while nothing has been typed.
+cmux_build cmux_call_send_text "$cmux_bin" "$target_kind" "$cmux_target" "$message"
+send_call=("${cmux_call[@]}")
+cmux_build cmux_call_send_key "$cmux_bin" "$target_kind" "$cmux_target" Enter
+enter_call=("${cmux_call[@]}")
 
 check_args=(--check-only --cmux "$cmux_bin" "$target_option" "$cmux_target")
 [ "$require_idle" -eq 0 ] || check_args+=(--require-idle)
@@ -88,7 +118,7 @@ esac
 # A transport failure gets its own exit status, so a cmux exit code never
 # reads as one of the statuses above (8 is reserved for "not idle; nothing
 # typed").
-if ! "$cmux_bin" send "$target_option" "$cmux_target" -- "$message" >/dev/null; then
+if ! "${send_call[@]}" >/dev/null; then
   printf 'safe_send_failed_send: cmux send to %s failed; text may be partly typed; Enter not pressed\n' "$target" >&2
   exit 10
 fi
@@ -132,7 +162,7 @@ case "$check_rc" in
     ;;
 esac
 
-if ! "$cmux_bin" send-key "$target_option" "$cmux_target" Enter >/dev/null; then
+if ! "${enter_call[@]}" >/dev/null; then
   printf 'safe_send_failed_enter: cmux send-key Enter to %s failed; text typed; Enter may not have been submitted\n' "$target" >&2
   exit 11
 fi

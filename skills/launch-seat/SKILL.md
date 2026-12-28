@@ -79,10 +79,11 @@ Every code is printed as `launch_seat_<name>`:
 
 ## Read next
 
+`--seats` links the folder; the toolkit's
 `install.sh` links this file alone as `~/.claude/commands/launch-seat.md`, so relative
-paths from the link fail: run
+paths fail: run
 `readlink ~/.claude/commands/launch-seat.md`, take that target's directory, and
-open `references/<name>` there. Load only the one the step needs.
+open `references/<name>` there. Load only as needed.
 
 - `references/01-sandbox-and-confinement.md`: before a `--sandbox` or `--unattended` launch.
 - `references/02-watchers-and-receipts.md`: when a launch prints `WATCH-UNARMED`, `SESSION-AMBIGUOUS`, or `RE-ARM:`, or to read the receipts and rail notices.

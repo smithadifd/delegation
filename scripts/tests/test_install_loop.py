@@ -278,7 +278,8 @@ def test_install_leaves_the_close_launcher_alone_and_says_whether_one_is_there(
     assert (f"Close launcher: {launcher} is there" in done.stdout) is registered
     assert ("Close launcher: none registered" in done.stdout) is not registered
     line = next(line for line in done.stdout.splitlines() if line.startswith("Close launcher: "))
-    assert line.endswith("; session-launch.json only records the launcher, and nothing reads it yet")
+    assert line.endswith("; a fresh close refuses, because the file is no usable registration" if registered
+                         else "; a fresh close prints the manual command")
     assert launcher.exists() is registered
 
 

@@ -1492,7 +1492,7 @@ class NativelyOneMillionRailsTests(unittest.TestCase):
         "hand off; wait for the ack",
     ]
     ROLL_WRAP_LINE = (
-        "read skills/orchestrate/references/seat-cards/roll-wrap.md § Stop rules"
+        f"read {os.path.realpath(ROOT)}/skills/orchestrate/references/seat-cards/roll-wrap.md § Stop rules"
     )
 
     def test_wrap_marker_body_names_the_roll_wrap_card(self) -> None:

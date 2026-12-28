@@ -3,4 +3,5 @@ add launchd-kit/test_question_socket_drift.py seats
 add scripts/cmux-calls.sh seats
 add scripts/cmux_calls.py seats
 add scripts/tests/test_cmux_calls.py seats
+add scripts/tests/test_install_seats.py seats
 add skills/launch-seat/tests/test_launch_rows_seats.py seats

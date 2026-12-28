@@ -1227,6 +1227,7 @@
     "scripts/tests/test_director_tools.py": "seats",
     "scripts/tests/test_ff_push.py": "loop",
     "scripts/tests/test_hardening_debt.py": "loop",
+    "scripts/tests/test_install_seats.py": "seats",
     "scripts/tests/test_lane_engine.py": "lanes",
     "scripts/tests/test_lane_launch_mix_report.py": "seats",
     "scripts/tests/test_lane_launch_work_kind.py": "lanes",

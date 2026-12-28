@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import os
+import queue
 import shlex
 import stat
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -77,7 +79,7 @@ def ledger_write_ago(db: Path, ago: int, *args: str) -> subprocess.CompletedProc
     env = os.environ.copy()
     env["LEDGER_HARNESS"] = "test"
     result = subprocess.run(
-        [sys.executable, "-I", "-c", LEDGER_AT, str(ROOT), str(ago), "--db", str(db), *args],
+        [sys.executable, "-B", "-I", "-c", LEDGER_AT, str(ROOT), str(ago), "--db", str(db), *args],
         capture_output=True,
         text=True,
         env=env,
@@ -192,12 +194,15 @@ def gh_stub(
     bin_dir: Path,
     *,
     list_json: str = "[]",
-    view_json: str = "{}",
+    view_json: str = '{"state": "OPEN"}',
     fail: bool = False,
     hang: float = 0,
     fail_urls: tuple[str, ...] | None = None,
     fail_first_view: bool = False,
     view_by_url: dict[str, str] | None = None,
+    log: Path | None = None,
+    batch_hang: float = 0,
+    list_fail_repos: tuple[str, ...] = (),
 ) -> None:
     bin_dir.mkdir(parents=True, exist_ok=True)
     if fail:
@@ -206,15 +211,41 @@ def gh_stub(
         fail_urls = list(fail_urls or ())
         view_by_url = dict(view_by_url or ())
         body = f"""#!/usr/bin/env python3
-import sys, time
+import json, re, sys, time
 from pathlib import Path
 args = sys.argv[1:]
+log = {None if log is None else str(log)!r}
+if log:
+    with open(log, "a") as handle:
+        handle.write(json.dumps(args) + "\\n")
 hang = {hang!r}
 if hang:
     time.sleep(hang)
 if args[:2] == ["pr", "list"]:
+    if args[args.index("--repo") + 1] in {list(list_fail_repos)!r}:
+        print("gh-boom", file=sys.stderr)
+        raise SystemExit(1)
     print({list_json!r})
     raise SystemExit(0)
+if args[:2] == ["api", "graphql"]:
+    time.sleep({batch_hang!r})
+    asked = re.findall(
+        r'(p[0-9]+): repository\\(owner: "([^"]*)", name: "([^"]*)"\\) '
+        r'\\{{ pullRequest\\(number: ([0-9]+)\\)', args[-1])
+    data, errors = {{}}, []
+    for alias, owner, repo, number in asked:
+        url = f"https://github.com/{{owner}}/{{repo}}/pull/{{number}}"
+        stamp = Path(__file__).with_suffix(".views")
+        first = {fail_first_view!r} and not stamp.is_file()
+        if first:
+            stamp.write_text("1")
+        if first or url in {fail_urls!r}:
+            data[alias] = None
+            errors.append({{"message": "gh-boom"}})
+        else:
+            data[alias] = {{"pullRequest": json.loads({view_by_url!r}.get(url, {view_json!r}))}}
+    print(json.dumps({{"data": data, "errors": errors}} if errors else {{"data": data}}))
+    raise SystemExit(1 if errors else 0)
 if args[:2] == ["pr", "view"]:
     url = args[2] if len(args) > 2 else ""
     fail_urls = {fail_urls!r}
@@ -1153,9 +1184,9 @@ def pr_url(number: int) -> str:
 def with_page_limit(limit: int) -> str:
     """The script with a small page, so a few links make more than one."""
     source = SCRIPT.read_text(encoding="utf-8")
-    whole = "LINK_PAGE_LIMIT = 1000\n"
+    whole = "EVENT_PAGE_LIMIT = 1000\n"
     assert source.count(whole) == 1
-    return source.replace(whole, f"LINK_PAGE_LIMIT = {limit}\n")
+    return source.replace(whole, f"EVENT_PAGE_LIMIT = {limit}\n")
 
 
 def counting_ledger(log: Path) -> str:
@@ -1247,7 +1278,7 @@ def test_more_links_at_one_time_than_a_page_holds_are_reported_as_not_read(rig: 
     named, notes = read_links(rig, with_page_limit(2))
     assert named == [1, 3, 4], "everything outside the one crowded time is still read"
     assert notes == [
-        "ledger-drift: PR links not all read: more than 2 link events share one time, "
+        "ledger-drift: PR links not all read: more than 2 events share one time, "
         "so paging cannot advance; 3 link events read, the number not read is unknown, "
         "so D1 and D6 may miss items",
         "ledger-drift: 4 findings",
@@ -1301,7 +1332,7 @@ def run_on_pages(
     timeouts: list[float] = []
     items = [dict(item_id=f"ITEM{number}", status="open") for number in (1, 2, 3)]
 
-    def ledger(db, argv, timeout=drift.LEDGER_TIMEOUT_SEC):
+    def ledger(db, argv, timeout):
         nonlocal elapsed
         if argv[0] == "query":
             return dict(items=items), None
@@ -1312,7 +1343,12 @@ def run_on_pages(
 
     monkeypatch.setattr(drift, "monotonic", lambda: elapsed)
     monkeypatch.setattr(drift, "_ledger_json", ledger)
-    monkeypatch.setattr(drift, "_gh_json", lambda argv, cache: [] if argv[1] == "list" else MERGED)
+    monkeypatch.setattr(drift, "_gh_json", lambda argv, timeout: [])
+    monkeypatch.setattr(
+        drift, "_gh_pr_states", lambda urls, timeout: ({url: MERGED for url in urls}, None)
+    )
+    # One page at a time, so the pages are asked for in the order given.
+    monkeypatch.setattr(drift, "EVENT_READERS", 1)
     assert drift.main(["--scratch", str(tmp_path), "--repo", "acme/repo"]) == 0
     return timeouts, capsys.readouterr().out.splitlines()
 
@@ -1396,18 +1432,6 @@ def test_the_links_are_the_ones_a_card_shows(monkeypatch: pytest.MonkeyPatch) ->
     listed = [dict(id=i, item_id="ITEM1", kind=kind, payload=payload) for i, kind, payload in rows]
     assert drift._pr_links_by_item(list(reversed(listed))) == {"ITEM1": card}
     assert card == [pr_url(2), pr_url(2), pr_url(1), pr_url(8)]
-
-
-def test_export_item_keeps_the_short_limit_and_reports_claim_age_unknown(rig: Rig) -> None:
-    gh_stub(rig.bin)
-    rig.new_item("ITEM1")
-    rig.claim("ITEM1", "seat-a")
-    result = run_beside_ledger(
-        rig, slow_ledger("export-item", 8), SCRIPT.read_text(encoding="utf-8")
-    )
-    lines = rig.lines(result)
-    line = next(line for line in lines if line.startswith("D2 ITEM1 claimed by seat-a;"))
-    assert line.endswith("; claim age unknown"), line
 
 
 def test_ledger_timeout_exits_0(rig: Rig) -> None:
@@ -2020,7 +2044,7 @@ def ledger_write_aged(db: Path, ago: int, *args: str) -> None:
     env = os.environ.copy()
     env["LEDGER_HARNESS"] = "test"
     result = subprocess.run(
-        [sys.executable, "-I", "-c", LEDGER_AT_RECORDED, str(ROOT), str(ago), "--db", str(db), *args],
+        [sys.executable, "-B", "-I", "-c", LEDGER_AT_RECORDED, str(ROOT), str(ago), "--db", str(db), *args],
         capture_output=True, text=True, env=env, check=False,
     )
     assert result.returncode == 0, result.stderr
@@ -2045,7 +2069,7 @@ def open_aged(rig: Rig, item_id: str, ago: int) -> None:
 
 def manage_loop(rig: Rig, item_id: str) -> None:
     result = subprocess.run(
-        [sys.executable, "-I", "-c", MANAGE_LOOP, str(ROOT), str(rig.db), item_id],
+        [sys.executable, "-B", "-I", "-c", MANAGE_LOOP, str(ROOT), str(rig.db), item_id],
         capture_output=True, text=True, check=False,
     )
     assert result.returncode == 0, result.stderr
@@ -2249,9 +2273,13 @@ def test_unreadable_claim_time_is_age_unknown_with_no_release(rig: Rig) -> None:
     gh_stub(rig.bin)
     seed_seat(rig.director, rig.tmp / "seat-a", "seat-a", DEAD_PID, rows="ROWS: NOTHING")
     result = run_with_ledger_wrapper(
-        rig, 'if "export-item" in sys.argv[1:]:\n    out = "not json\\n"\n'
+        rig, 'if "item.state" in sys.argv[1:]:\n    out = "not json\\n"\n'
     )
     lines = rig.lines(result)
+    assert (
+        "ledger-drift: claim events not all read: ledger unreadable: non-json output; "
+        "claim age unknown for 1 claims"
+    ) in lines, lines
     line = next(line for line in lines if line.startswith("D2 ITEM1 "))
     assert line.endswith("; claim age unknown"), line
     assert f"fix: {DEFAULT_D2_FIX}" in lines, lines
@@ -2562,3 +2590,540 @@ def test_a_truncated_ledger_read_prints_no_command_for_a_bare_item(rig: Rig) -> 
     at = next(i for i, line in enumerate(lines) if line.startswith("D2 ITEM1 "))
     assert lines[at + 1].startswith("fix: none: whether row-item would resolve ITEM1"), lines
     assert not any("row-item.sh release" in line for line in lines), lines
+
+
+# --- the run ends inside its caller's shell call ------------------------------------------
+# Claim facts come from one listing, PR states from batched GraphQL queries, every call is
+# cut to a run budget, whatever was not read is a finding, and findings print as found.
+
+
+def source_with(**limits: int) -> str:
+    """The script with some of its limits changed."""
+    source = SCRIPT.read_text(encoding="utf-8")
+    drift = load_drift()
+    for name, value in limits.items():
+        whole = f"\n{name} = {getattr(drift, name)}\n"
+        assert source.count(whole) == 1, name
+        source = source.replace(whole, f"\n{name} = {value}\n")
+    return source
+
+
+def gh_calls(log: Path) -> list[list[str]]:
+    import json
+
+    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+
+
+def dead_seat(rig: Rig) -> None:
+    seed_seat(rig.director, rig.tmp / "seat-a", "seat-a", DEAD_PID, rows="ROWS: NOTHING")
+
+
+def d2_line(item_id: str, age: str, holder: str = "seat-a") -> str:
+    return (
+        f"D2 {item_id} claimed by {holder}; no live seat (pid {DEAD_PID} gone); claim age {age}"
+    )
+
+
+def test_claim_facts_come_from_one_listing_not_one_read_per_claim(rig: Rig) -> None:
+    for number in (1, 2, 3):
+        rig.new_item(f"ITEM{number}")
+    manage_loop(rig, "ITEM3")
+    claim_leaseless(rig, "ITEM1", "seat-a", 9 * DAY + CLOCK_SLACK)
+    claim_leaseless(rig, "ITEM2", "seat-a", 3 * DAY + CLOCK_SLACK)
+    claim_leaseless(rig, "ITEM3", "seat-a", 8 * DAY + CLOCK_SLACK)
+    gh_stub(rig.bin)
+    dead_seat(rig)
+    log = rig.tmp / "calls.log"
+    lines = rig.lines(run_beside_ledger(rig, counting_ledger(log), SCRIPT.read_text()))
+    for item_id, age in (("ITEM1", "9d"), ("ITEM2", "3d"), ("ITEM3", "8d")):
+        assert d2_line(item_id, age) in lines, lines
+    fixes = {
+        line.split()[1]: lines[at + 1] for at, line in enumerate(lines) if line.startswith("D2 ")
+    }
+    assert fixes["ITEM1"] == "fix: " + release_fix(rig, "ITEM1", "seat-a"), fixes
+    assert fixes["ITEM2"] == "fix: " + DEFAULT_D2_FIX, fixes
+    assert "LOOP-RECONCILE-MERGED1" in fixes["ITEM3"], fixes
+    calls = log.read_text(encoding="utf-8").splitlines()
+    assert not any(" export-item " in call or " card " in call for call in calls), calls
+    state = [call for call in calls if "--kind item.state" in call]
+    assert len(state) == 1 and "--kind loop.managed" in state[0], calls
+
+
+def test_claim_ages_are_the_same_when_the_listing_takes_many_pages(rig: Rig) -> None:
+    for number in (1, 2, 3, 4):
+        rig.new_item(f"ITEM{number}")
+    # One run of three claims, a run broken by a release, one broken by another holder,
+    # and a single claim: their events interleave, so pages split every run.
+    claim_leaseless(rig, "ITEM1", "seat-a", 20 * DAY + CLOCK_SLACK)
+    claim_leaseless(rig, "ITEM2", "seat-a", 19 * DAY)
+    claim_leaseless(rig, "ITEM3", "seat-b", 18 * DAY)
+    open_aged(rig, "ITEM2", 15 * DAY)
+    claim_leaseless(rig, "ITEM1", "seat-a", 12 * DAY)
+    claim_leaseless(rig, "ITEM2", "seat-a", 6 * DAY + CLOCK_SLACK)
+    claim_leaseless(rig, "ITEM4", "seat-a", 5 * DAY + CLOCK_SLACK)
+    claim_leaseless(rig, "ITEM3", "seat-a", 4 * DAY + CLOCK_SLACK)
+    claim_leaseless(rig, "ITEM1", "seat-a", 1 * DAY)
+    gh_stub(rig.bin)
+    dead_seat(rig)
+    log = rig.tmp / "calls.log"
+    lines = rig.lines(run_beside_ledger(rig, counting_ledger(log), with_page_limit(2)))
+    assert [line for line in lines if line.startswith("D2 ")] == [
+        d2_line("ITEM1", "20d"),
+        d2_line("ITEM2", "6d"),
+        d2_line("ITEM3", "4d"),
+        d2_line("ITEM4", "5d"),
+    ], lines
+    assert lines[-1] == "ledger-drift: 4 findings", lines
+    state = [c for c in log.read_text(encoding="utf-8").splitlines() if "--kind item.state" in c]
+    assert len(state) > 3, state
+
+
+def test_no_claim_listing_is_read_when_every_claim_has_a_live_seat(rig: Rig) -> None:
+    rig.new_item("ITEM1")
+    rig.claim("ITEM1", "seat-a")
+    gh_stub(rig.bin)
+    seed_seat(rig.director, rig.tmp / "seat-a", "seat-a", os.getpid(), rows="ROWS: ITEM1")
+    log = rig.tmp / "calls.log"
+    lines = rig.lines(run_beside_ledger(rig, counting_ledger(log), SCRIPT.read_text()))
+    assert lines == ["ledger-drift: 0 findings"]
+    assert "item.state" not in log.read_text(encoding="utf-8")
+
+
+class Fake:
+    """The check in process, on a clock only the stand-in calls move.
+
+    ``pages`` maps a listing (its first ``--kind``) to the answers to its pages, in order.
+    ``seconds`` maps ``query``, a listing, ``list`` or ``batch`` to what one call takes.
+    """
+
+    def __init__(self, drift, monkeypatch: pytest.MonkeyPatch, items: list, **seconds: float):
+        self.drift = drift
+        self.items = items
+        self.seconds = seconds
+        self.now = 0.0
+        self.calls: list[tuple[str, float]] = []
+        self.pages: dict[str, list] = {"item.linked": [], "item.state": []}
+        monkeypatch.setattr(drift, "monotonic", lambda: self.now)
+        monkeypatch.setattr(drift, "_ledger_json", self.ledger)
+        monkeypatch.setattr(drift, "_gh_json", self.gh_json)
+        monkeypatch.setattr(drift, "_gh_pr_states", self.batch)
+        monkeypatch.setattr(drift, "EVENT_READERS", 1)
+
+    def take(self, what: str, timeout: float) -> None:
+        self.calls.append((what, timeout))
+        self.now += self.seconds.get(what.replace(".", "_"), 0.0)
+
+    def ledger(self, db, argv, timeout):
+        if argv[0] == "query":
+            self.take("query", timeout)
+            return dict(items=self.items), None
+        assert argv[0] == "events", argv
+        listing = argv[2]
+        self.take(listing, timeout)
+        answers = self.pages[listing]
+        return answers.pop(0) if answers else (dict(events=[]), None)
+
+    def gh_json(self, argv, timeout):
+        self.take("list", timeout)
+        return []
+
+    def batch(self, urls, timeout):
+        self.take("batch", timeout)
+        return {url: MERGED for url in urls}, None
+
+    def timeouts(self, what: str) -> list[float]:
+        return [timeout for name, timeout in self.calls if name == what]
+
+    def run(self, scratch: Path, capsys: pytest.CaptureFixture[str], *repos: str) -> list[str]:
+        argv = ["--scratch", str(scratch)]
+        for repo in repos:
+            argv += ["--repo", repo]
+        assert self.drift.main(argv) == 0
+        return capsys.readouterr().out.splitlines()
+
+
+def linked_items(*numbers: int, status: str = "open") -> tuple[list, list]:
+    """Items and the one page of their PR links; a claimed one is held by ``seat-a``."""
+    items = [
+        dict(item_id=f"ITEM{n}", status=status, owner="seat-a", claim="seat-a", state_event_id=n)
+        for n in numbers
+    ]
+    events = [link_event(100 + n, f"ITEM{n}", AT_TWO, pr_url(n)) for n in numbers]
+    return items, [(dict(events=events), None)]
+
+
+def claim_event(number: int) -> dict:
+    return dict(
+        state_event(number, dict(status="claimed", owner="seat-a"), AT_TWO), item_id=f"ITEM{number}"
+    )
+
+
+def test_a_claim_listing_not_wholly_read_gives_no_age_and_counts_the_claims(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    items = [
+        dict(item_id=f"ITEM{n}", status="claimed", owner="seat-a", claim="seat-a", state_event_id=n)
+        for n in (1, 2)
+    ]
+    # A third claim whose seat is alive past its lease (D4): it needs no claim time.
+    items.append(dict(
+        item_id="ITEM3", status="open", recorded_status="claimed", owner="seat-b",
+        claim="seat-b", state_event_id=3,
+    ))
+    seed_seat(tmp_path, tmp_path / "seat-b", "seat-b", os.getpid(), rows="ROWS: ITEM3")
+    fake = Fake(load_drift(), monkeypatch, items)
+    fake.pages["item.state"] = [
+        full_page(claim_event(1), claim_event(2)), (None, "ledger unreadable: boom"),
+    ]
+    lines = fake.run(tmp_path, capsys)
+    assert lines[0] == (
+        "ledger-drift: claim events not all read: ledger unreadable: boom; "
+        "claim age unknown for 2 claims"
+    ), lines
+    d2 = [line for line in lines if line.startswith("D2 ")]
+    assert len(d2) == 2 and all(line.endswith("; claim age unknown") for line in d2), lines
+    assert any(line.startswith("D4 ITEM3 ") for line in lines), lines
+    assert lines[-1] == "ledger-drift: 4 findings", lines
+
+
+def test_the_two_parts_of_a_split_page_are_asked_for_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    drift = load_drift()
+    together = threading.Barrier(2, timeout=5)
+    asked: list[list[str]] = []
+
+    def ledger(db, argv, timeout):
+        asked.append(argv)
+        if len(asked) == 1:
+            return full_page(link_event(2, "ITEM2", AT_TWO, pr_url(2)))
+        together.wait()  # breaks, and fails the test, unless the other part is asked for too
+        return dict(events=[]), None
+
+    monkeypatch.setattr(drift, "_ledger_json", ledger)
+    events, problem = drift._read_events(None, ("item.linked",), time.monotonic() + 60, "spent")
+    assert (len(events), problem, len(asked)) == (1, None, 3)
+
+
+def test_pr_states_are_read_in_batches_not_one_call_per_link(rig: Rig) -> None:
+    for number in range(1, 6):
+        rig.new_item(f"ITEM{number}")
+        rig.link_pr(f"ITEM{number}", pr_url(number))
+    log = rig.tmp / "gh.log"
+    gh_stub(rig.bin, view_json=json_dumps(MERGED), log=log)
+    lines = rig.lines(
+        run_beside_ledger(rig, counting_ledger(rig.tmp / "calls.log"), source_with(GH_BATCH_SIZE=2))
+    )
+    assert [line for line in lines if line.startswith("D1 ")] == [
+        f"D1 ITEM{n} open; {pr_url(n)} MERGED {MERGED_AT}" for n in range(1, 6)
+    ], lines
+    assert lines[-1] == "ledger-drift: 5 findings", lines
+    calls = gh_calls(log)
+    assert [call[:2] for call in calls] == [["pr", "list"]] + [["api", "graphql"]] * 3, calls
+    for call in calls[1:]:
+        assert call[2:5] == ["--hostname", "github.com", "-f"], call
+        assert call[5].startswith("query=query { p0: repository("), call
+        assert "mutation" not in call[5], call
+
+
+def test_a_link_shared_by_two_items_is_asked_for_once(rig: Rig) -> None:
+    for item_id in ("ITEM1", "ITEM2"):
+        rig.new_item(item_id)
+        rig.link_pr(item_id)
+    log = rig.tmp / "gh.log"
+    gh_stub(rig.bin, view_json=json_dumps(MERGED), log=log)
+    lines = rig.lines(
+        run_beside_ledger(rig, counting_ledger(rig.tmp / "calls.log"), source_with(GH_BATCH_SIZE=1))
+    )
+    assert sum(line.startswith("D1 ") for line in lines) == 2, lines
+    assert sum(call[:2] == ["api", "graphql"] for call in gh_calls(log)) == 1
+
+
+def test_one_unresolved_pr_leaves_the_others_read_and_is_counted(rig: Rig) -> None:
+    for number in (1, 2):
+        rig.new_item(f"ITEM{number}")
+        rig.link_pr(f"ITEM{number}", pr_url(number))
+    gh_stub(rig.bin, view_json=json_dumps(MERGED), fail_urls=(pr_url(1),))
+    assert [line for line in rig.lines(rig.run()) if not line.startswith("fix: ")] == [
+        "ledger-drift: gh failed: gh-boom",
+        f"D1 ITEM2 open; {pr_url(2)} MERGED {MERGED_AT}",
+        "ledger-drift: PR states not all read: gh-boom; 1 of 2 PR links not read, "
+        "so D1 may miss items",
+        "ledger-drift: 3 findings",
+    ]
+
+
+def test_a_link_that_is_no_github_pr_keeps_its_own_view_and_is_counted(rig: Rig) -> None:
+    rig.new_item("ITEM1")
+    rig.link_pr("ITEM1")
+    rig.new_item("ITEM2")
+    rig.link_pr_stored("ITEM2", "acme/repo#8")
+    log = rig.tmp / "gh.log"
+    gh_stub(rig.bin, view_json=json_dumps(MERGED), log=log, fail_urls=("acme/repo#8",))
+    lines = rig.lines(rig.run())
+    assert f"D1 ITEM1 open; {URL} MERGED {MERGED_AT}" in lines, lines
+    assert (
+        "ledger-drift: PR states not all read: gh-boom; 1 of 2 PR links not read, "
+        "so D1 may miss items"
+    ) in lines, lines
+    views = [call for call in gh_calls(log) if call[:2] == ["pr", "view"]]
+    assert views == [["pr", "view", "acme/repo#8", "--json", "state,mergedAt"]], views
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        'https://github.com/ac"me/repo/pull/7',
+        "https://github.com/acme/re po/pull/7",
+        "https://github.com/acme/repo){x}/pull/7",
+        "https://github.com/acme/repo/pull/0",
+        "https://github.com/acme/repo/pull/\u00b2",
+        "https://github.com/acme/repo/pull/2147483648",
+        "https://example.com/acme/repo/pull/7",
+    ],
+)
+def test_only_a_plain_github_pr_url_goes_into_a_query(url: str) -> None:
+    drift = load_drift()
+    assert drift._batch_identity(url) is None
+    assert drift._batch_identity(URL) == ("acme", "repo", "7")
+
+
+def test_a_batch_slower_than_one_view_is_read(rig: Rig) -> None:
+    rig.new_item("ITEM1")
+    rig.link_pr("ITEM1")
+    gh_stub(rig.bin, view_json=json_dumps(MERGED), batch_hang=4.5)
+    lines = rig.lines(rig.run())
+    assert f"D1 ITEM1 open; {URL} MERGED {MERGED_AT}" in lines, lines
+    assert lines[-1] == "ledger-drift: 1 findings", lines
+
+
+def test_a_hanging_batch_is_cut_and_its_links_are_counted(rig: Rig) -> None:
+    for number in (1, 2):
+        rig.new_item(f"ITEM{number}")
+        rig.link_pr(f"ITEM{number}", pr_url(number))
+    gh_stub(rig.bin, batch_hang=20)
+    result = run_beside_ledger(
+        rig, counting_ledger(rig.tmp / "calls.log"), source_with(GH_BATCH_TIMEOUT_SEC=1)
+    )
+    assert rig.lines(result) == [
+        "ledger-drift: gh failed: timed out",
+        "ledger-drift: PR states not all read: timed out; 2 of 2 PR links not read, "
+        "so D1 may miss items",
+        "ledger-drift: 2 findings",
+    ]
+
+
+def test_the_github_budget_stops_the_calls_and_leaves_time_for_the_claims(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    items, links = linked_items(1, 2, 3, status="claimed")
+    fake = Fake(load_drift(), monkeypatch, items, batch=20.0)
+    monkeypatch.setattr(fake.drift, "GH_BATCH_SIZE", 1)
+    fake.pages["item.linked"] = links
+    fake.pages["item.state"] = [(dict(events=[claim_event(n) for n in (1, 2, 3)]), None)]
+    lines = fake.run(tmp_path, capsys)
+    assert fake.timeouts("batch") == [15, 10], fake.calls
+    assert (
+        "ledger-drift: PR states not all read: the 30s GitHub budget ran out; "
+        "1 of 3 PR links not read, so D1 may miss items"
+    ) in lines, lines
+    assert not any("gh failed" in line for line in lines), lines
+    assert fake.timeouts("item.state") == [30], fake.calls
+    d2 = [line for line in lines if line.startswith("D2 ")]
+    assert len(d2) == 3 and not any(line.endswith("unknown") for line in d2), lines
+
+
+def test_the_run_budget_cuts_every_call_and_names_what_was_not_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    items, links = linked_items(1, 2, 3, status="claimed")
+    fake = Fake(load_drift(), monkeypatch, items, query=65.0, item_linked=10.0, batch=10.0)
+    monkeypatch.setattr(fake.drift, "GH_BATCH_SIZE", 1)
+    fake.pages["item.linked"] = links
+    lines = fake.run(tmp_path, capsys)
+    assert fake.calls == [
+        ("query", 30), ("item.linked", 25), ("batch", 15), ("batch", 5),
+    ], fake.calls
+    assert (
+        "ledger-drift: PR states not all read: the 90s run budget ran out; "
+        "1 of 3 PR links not read, so D1 may miss items"
+    ) in lines, lines
+    assert (
+        "ledger-drift: claim events not all read: the 90s run budget ran out; "
+        "claim age unknown for 3 claims"
+    ) in lines, lines
+    assert lines[-1] == f"ledger-drift: {sum(not l.startswith('fix: ') for l in lines) - 1} findings"
+
+
+def test_a_run_budget_spent_before_the_links_reads_none_and_lists_no_repo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    items, links = linked_items(1)
+    fake = Fake(load_drift(), monkeypatch, items, query=95.0)
+    fake.pages["item.linked"] = links
+    lines = fake.run(tmp_path, capsys, "acme/repo", "acme/other")
+    assert fake.calls == [("query", 30)], fake.calls
+    assert lines == [
+        "ledger-drift: PR links not all read: the 90s run budget ran out; 0 link events read, "
+        "the number not read is unknown, so D1 and D6 may miss items",
+        "ledger-drift: open PRs not listed for 2 of 2 repos: the 90s run budget ran out; "
+        "D3 and D6 may miss items",
+        "ledger-drift: 2 findings",
+    ]
+
+
+def test_the_query_is_cut_to_the_run_budget_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake = Fake(load_drift(), monkeypatch, [])
+    monkeypatch.setattr(fake.drift, "RUN_BUDGET_SEC", 20)
+    fake.run(tmp_path, capsys)
+    assert fake.timeouts("query") == [20], fake.calls
+
+
+def test_the_run_budget_leaves_a_margin_under_the_callers_limit() -> None:
+    drift = load_drift()
+    assert drift.RUN_BUDGET_SEC <= 90  # the caller's shell call is cut at 120 seconds
+    assert drift.GH_BUDGET_SEC < drift.RUN_BUDGET_SEC
+
+
+def test_a_run_with_everything_hanging_ends_by_itself_and_is_not_clean(rig: Rig) -> None:
+    rig.new_item("ITEM1")
+    rig.claim("ITEM1", "seat-a")
+    gh_stub(rig.bin, hang=40)
+    dead_seat(rig)
+    start = time.monotonic()
+    result = run_beside_ledger(rig, slow_ledger("events", 40), source_with(RUN_BUDGET_SEC=5))
+    elapsed = time.monotonic() - start
+    lines = rig.lines(result)
+    assert elapsed < 20, elapsed
+    for start_of in (
+        "ledger-drift: PR links not all read: ",
+        "ledger-drift: open PRs not listed for 1 of 1 repos: ",
+        "ledger-drift: claim events not all read: ",
+    ):
+        assert any(line.startswith(start_of) for line in lines), lines
+    assert d2_line("ITEM1", "unknown") in lines, lines
+    assert lines[-1] != "ledger-drift: 0 findings"
+
+
+def listed_pr(number: int) -> dict:
+    return dict(number=number, headRefName="work", url=pr_url(number), title="work")
+
+
+def test_a_pr_list_that_comes_back_full_is_reported(rig: Rig) -> None:
+    log = rig.tmp / "gh.log"
+    gh_stub(rig.bin, list_json=json_dumps([listed_pr(1), listed_pr(2)]), log=log)
+    rig.new_item("ITEM1")
+    result = run_beside_ledger(
+        rig, counting_ledger(rig.tmp / "calls.log"), source_with(OPEN_PR_LIMIT=2)
+    )
+    lines = rig.lines(result)
+    assert (
+        "ledger-drift: open PRs of acme/repo not all listed: the list stopped at 2, "
+        "the number not listed is unknown, so D3 and D6 may miss items"
+    ) in lines, lines
+    assert lines[-1] == "ledger-drift: 1 findings", lines
+    call = gh_calls(log)[0]
+    assert call[call.index("--limit") + 1] == "2", call
+
+
+def test_a_repo_whose_prs_were_not_listed_is_counted(rig: Rig) -> None:
+    rig.new_item("ITEM1")
+    gh_stub(rig.bin, list_fail_repos=("acme/other",))
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), "--scratch", str(rig.director), "--db", str(rig.db),
+         "--repo", "acme/repo", "--repo", "acme/other"],
+        capture_output=True, text=True, check=False,
+        env={**os.environ, "PATH": str(rig.bin) + os.pathsep + os.environ.get("PATH", "")},
+    )
+    assert rig.lines(result) == [
+        "ledger-drift: gh failed: gh-boom",
+        "ledger-drift: open PRs not listed for 1 of 2 repos: gh-boom; D3 and D6 may miss items",
+        "ledger-drift: 2 findings",
+    ]
+
+
+def test_a_pr_list_that_answers_with_no_list_is_not_clean(rig: Rig) -> None:
+    rig.new_item("ITEM1")
+    gh_stub(rig.bin, list_json="{}")
+    assert rig.lines(rig.run()) == [
+        "ledger-drift: open PRs not listed for 1 of 1 repos: gh returned no list; "
+        "D3 and D6 may miss items",
+        "ledger-drift: 1 findings",
+    ]
+
+
+def test_each_finding_is_shown_before_the_run_ends(rig: Rig) -> None:
+    for number in (1, 2):
+        rig.new_item(f"ITEM{number}")
+        rig.link_pr(f"ITEM{number}", pr_url(number))
+    copy_dir = rig.tmp / "beside"
+    copy_dir.mkdir()
+    (copy_dir / "ledger-drift.py").write_text(source_with(GH_BATCH_SIZE=1), encoding="utf-8")
+    write_exec(copy_dir / "ledger", counting_ledger(rig.tmp / "calls.log"))
+    # The second batch hangs, so the run is still going when the first D1 line is due.
+    rig.bin.mkdir()
+    write_exec(
+        rig.bin / "gh",
+        f"""#!{sys.executable}
+import json, sys, time
+if "number: 2" in sys.argv[-1]:
+    time.sleep(12)
+print(json.dumps({{"data": {{"p0": {{"pullRequest": {json_dumps(MERGED)}}}}}}}))
+""",
+    )
+    env = {**os.environ, "PATH": str(rig.bin) + os.pathsep + os.environ.get("PATH", "")}
+    env.pop("PYTHONUNBUFFERED", None)
+    proc = subprocess.Popen(
+        [sys.executable, str(copy_dir / "ledger-drift.py"), "--scratch", str(rig.director),
+         "--db", str(rig.db)],
+        stdout=subprocess.PIPE, text=True, env=env,
+    )
+    shown: queue.Queue[str] = queue.Queue()
+    reader = threading.Thread(
+        target=lambda: [shown.put(line.rstrip("\n")) for line in proc.stdout], daemon=True
+    )
+    reader.start()
+    try:
+        first = [shown.get(timeout=8), shown.get(timeout=2)]
+        assert first[0] == f"D1 ITEM1 open; {pr_url(1)} MERGED {MERGED_AT}", first
+        assert first[1].startswith("fix: row-item.sh close ITEM1 "), first
+        assert proc.poll() is None, "the run had ended"
+    finally:
+        proc.kill()  # cut from outside, as the caller's shell call would
+        proc.wait()
+
+
+def test_findings_shown_before_a_crash_stay_and_are_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    items, links = linked_items(1, status="claimed")
+    fake = Fake(load_drift(), monkeypatch, items)
+    fake.pages["item.linked"] = links
+
+    def boom(*args):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(fake.drift, "_claim_facts", boom)
+    lines = fake.run(tmp_path, capsys)
+    assert [line for line in lines if not line.startswith("fix: ")] == [
+        f"D1 ITEM1 open; {pr_url(1)} MERGED {MERGED_AT}",
+        "ledger-drift: RuntimeError: boom",
+        "ledger-drift: 2 findings",
+    ], lines
+
+
+def test_a_gh_error_of_several_lines_stays_on_one_line(rig: Rig) -> None:
+    rig.new_item("ITEM1")
+    rig.link_pr("ITEM1")
+    rig.bin.mkdir()
+    write_exec(rig.bin / "gh", "#!/bin/sh\necho 'not signed in' >&2\necho 'run: gh auth login' >&2\nexit 4\n")
+    said = "not signed in run: gh auth login"
+    assert rig.lines(rig.run()) == [
+        f"ledger-drift: gh failed: {said}",
+        f"ledger-drift: open PRs not listed for 1 of 1 repos: {said}; D3 and D6 may miss items",
+        f"ledger-drift: PR states not all read: {said}; 1 of 1 PR links not read, "
+        "so D1 may miss items",
+        "ledger-drift: 3 findings",
+    ]

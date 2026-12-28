@@ -10,13 +10,22 @@ finding, never a silent gap: when the ledger item query fails, the
 since item absence is then unknown.
 PR links come from the ``events`` listing (``item.linked`` and ``loop.done``), paged
 by time within a 60-second budget. When not every page was read, a finding says so,
-and D1 and D6 see only the links that were read.
+and D1 and D6 see only the links that were read. The claim times of D2 come from
+one more such listing (``item.state`` and ``loop.managed``).
 
-Observable inputs: the ledger CLI read verbs (``query``, ``events``,
-``export-item``); ``launch-ledger.tsv`` and ``seat-lifecycle.tsv`` under
-``--scratch`` and each seat scratch those rows name; pid liveness via
-``os.kill(pid, 0)`` (never a recorded alive flag); ``gh pr list`` /
-``gh pr view`` JSON resolved from PATH.
+PR states are read with ``gh api graphql`` queries, several links to a call; a link
+that is not a github.com PR URL gets its own ``gh pr view``.
+
+The run ends by itself: every ledger and ``gh`` call is cut to what is left of a
+90-second run budget, and all ``gh`` calls share 30 seconds of it. Whatever was not
+read is a finding, with its count where one is known. Each finding is printed and
+flushed as it is found, so a run cut from outside has shown what it had.
+
+Observable inputs: the ledger CLI read verbs (``query``, ``events``);
+``launch-ledger.tsv`` and ``seat-lifecycle.tsv`` under ``--scratch`` and each seat
+scratch those rows name; pid liveness via ``os.kill(pid, 0)`` (never a recorded
+alive flag); ``gh pr list`` / ``gh api graphql`` / ``gh pr view`` JSON resolved
+from PATH.
 
 It never runs ``ledger doctor``: since ledger v0.5.0 doctor refreshes the search
 index (``search.db`` beside the database, built from the harness root's markdown)
@@ -71,11 +80,12 @@ Grammar of a D2 finding (a claimed item with no live seat; LOOP-CLAIM-LEASE1)::
     <age> = <N>d | <N>h | unknown
 
 ``<age>`` is the time since the claim event that put the current holder on the item,
-read from the item's ``export-item`` events (a read verb, never a write): the
-earliest of the unbroken run of ``item.state`` ``claimed`` events, ending at the item's
-newest state event, that name the same holder. ``<N>d`` is whole days; under one day it
-is whole hours (``0h`` included). ``unknown`` is printed, with no release suggestion,
-when that read fails or the events do not name a claim time.
+read from the ``events`` listing (a read verb, never a write): the earliest of the
+unbroken run of ``item.state`` ``claimed`` events, ending at the item's newest state
+event, that name the same holder. ``<N>d`` is whole days; under one day it is whole
+hours (``0h`` included). ``unknown`` is printed, with no release suggestion, when the
+listing was not wholly read (for every claim, since an unread event could end any
+claim's run) or the events do not name a claim time.
 
 A claim with no lease stamp (its newest state event carries no ``expires_at``) older than
 7 days (``LEASELESS_FLAG_SECONDS``, strictly) is flagged, never released by this
@@ -123,26 +133,41 @@ import shlex
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from time import monotonic
 from urllib.parse import urlparse
 from pathlib import Path
-from typing import AbstractSet, Any, Iterable
+from typing import AbstractSet, Any, Callable, Iterable
 
 
 LEDGER = Path(__file__).resolve().parent / "ledger"
 QUERY_LIMIT = "10000"
+# The whole run. The caller's shell call is cut at 120 seconds.
+RUN_BUDGET_SEC = 90
+# One `gh pr list` or `gh pr view`.
 GH_TIMEOUT_SEC = 3
-LEDGER_TIMEOUT_SEC = 3
+# One `gh api graphql` call, which reads up to GH_BATCH_SIZE links.
+GH_BATCH_TIMEOUT_SEC = 15
+GH_BATCH_SIZE = 50
+# All `gh` calls together, so a slow GitHub leaves time for the claim listing.
+GH_BUDGET_SEC = 30
+# `gh pr list` stops at 30 rows unless told otherwise, and says nothing when it does.
+OPEN_PR_LIMIT = 100
 # `events` returns at most this many rows and has no cursor, so it is paged by time.
-LINK_PAGE_LIMIT = 1000
+EVENT_PAGE_LIMIT = 1000
+# Pages asked for at once. A split page leaves two parts that do not depend on each other.
+EVENT_READERS = 2
 # All link pages together. One page has the full query's limit, cut to what is left.
 LINK_BUDGET_SEC = 60
 # `recorded_at` carries at most six fraction digits, so no time falls between two steps.
-LINK_TIME_STEP = timedelta(microseconds=1)
+EVENT_TIME_STEP = timedelta(microseconds=1)
 # The one full `query` reads every item, so its run time grows with the ledger.
 LEDGER_QUERY_TIMEOUT_SEC = 30
+# An owner or repository name, and a PR number, as they may go into a GraphQL query.
+GH_NAME = re.compile(r"[A-Za-z0-9._-]+")
+GH_NUMBER = re.compile(r"[1-9][0-9]{0,8}")
 ROUND_ID = re.compile(r"(?:-r[0-9]+(?:fix|reviewfix|cifix)|-fix-r[0-9]+)$")
 ID_CHARS = r"A-Za-z0-9._-"
 ID_TOKEN = rf"[A-Za-z0-9][{ID_CHARS}]*"
@@ -457,7 +482,7 @@ def _captured(cmd: list[str], timeout: float) -> subprocess.CompletedProcess[str
 
 
 def _ledger_json(
-    db: str | None, argv: list[str], timeout: float = LEDGER_TIMEOUT_SEC
+    db: str | None, argv: list[str], timeout: float
 ) -> tuple[dict[str, Any] | None, str | None]:
     cmd = [str(LEDGER), "--json"]
     if db:
@@ -753,52 +778,62 @@ def _name_only_note(holder_session: str | None, seat: Seat) -> str:
     return ""
 
 
-def _read_link_events(db: str | None) -> tuple[list[dict[str, Any]], str | None]:
-    """Every ``item.linked`` and ``loop.done`` event, and why not all of them, if not.
+def _read_events(
+    db: str | None, kinds: tuple[str, ...], deadline: float, spent: str
+) -> tuple[list[dict[str, Any]], str | None]:
+    """Every event of ``kinds``, and why not all of them, if not.
 
     ``events`` returns the newest rows by id, so a window of time that does not fit
     in one page is split at the oldest time it returned, and both parts are asked
     for. The newer part is needed too: a writer stamps ``recorded_at`` before it takes
     the write lock, and may pass its own, so an event left off the page can carry a
-    later time than the oldest one on it.
+    later time than the oldest one on it. No page is started after ``deadline``
+    (``spent`` is then the reason), and none runs past it.
     """
     found: dict[int, dict[str, Any]] = {}
     problem: str | None = None
-    windows: list[tuple[datetime | None, datetime | None]] = [(None, None)]
-    deadline = monotonic() + LINK_BUDGET_SEC
-    while windows:
-        since, until = windows.pop()
+
+    def read(window: tuple[datetime | None, datetime | None]):
         remaining = deadline - monotonic()
         if remaining <= 0:
-            problem = f"the {LINK_BUDGET_SEC}s budget ran out"
-            break
-        argv = ["events", "--kind", "item.linked", "--kind", "loop.done"]
-        argv += ["--limit", str(LINK_PAGE_LIMIT)]
-        for flag, moment in (("--since", since), ("--until", until)):
+            return None, spent
+        argv = ["events"]
+        for kind in kinds:
+            argv += ["--kind", kind]
+        argv += ["--limit", str(EVENT_PAGE_LIMIT)]
+        for flag, moment in zip(("--since", "--until"), window):
             if moment is not None:
                 argv += [flag, moment.strftime("%Y-%m-%dT%H:%M:%S.%fZ")]
-        data, err = _ledger_json(db, argv, min(LEDGER_QUERY_TIMEOUT_SEC, remaining))
-        if err:
-            problem = err
-            break
-        page = data.get("events") or []
-        found.update((event["id"], event) for event in page)
-        if not data.get("truncated"):
-            continue
-        times = [_parse_recorded_at(event.get("recorded_at")) for event in page]
-        if not times or None in times:
-            problem = "a page has no readable time to page from"
-        elif since is not None and since == until:
-            problem = (
-                f"more than {LINK_PAGE_LIMIT} link events share one time, "
-                "so paging cannot advance"
-            )
-        elif min(times) == until:
-            # The whole page is at the upper bound: that one time, then all before it.
-            windows += [(until, until), (since, until - LINK_TIME_STEP)]
-        else:
-            # Last in, first out: the older part, which holds the unseen links, goes first.
-            windows += [(min(times) + LINK_TIME_STEP, until), (since, min(times))]
+        return _ledger_json(db, argv, min(LEDGER_QUERY_TIMEOUT_SEC, remaining))
+
+    windows: list[tuple[datetime | None, datetime | None]] = [(None, None)]
+    failed = False
+    with ThreadPoolExecutor(max_workers=EVENT_READERS) as pool:
+        while windows and not failed:
+            asked = [windows.pop() for _ in range(min(EVENT_READERS, len(windows)))]
+            for (since, until), (data, err) in zip(asked, list(pool.map(read, asked))):
+                if err:
+                    problem = err
+                    failed = True
+                    continue
+                page = data.get("events") or []
+                found.update((event["id"], event) for event in page)
+                if not data.get("truncated"):
+                    continue
+                times = [_parse_recorded_at(event.get("recorded_at")) for event in page]
+                if not times or None in times:
+                    problem = "a page has no readable time to page from"
+                elif since is not None and since == until:
+                    problem = (
+                        f"more than {EVENT_PAGE_LIMIT} events share one time, "
+                        "so paging cannot advance"
+                    )
+                elif min(times) == until:
+                    # The whole page is at the upper bound: that one time, then all before it.
+                    windows += [(until, until), (since, until - EVENT_TIME_STEP)]
+                else:
+                    # Last in, first out: the older part, which holds the unseen events, first.
+                    windows += [(min(times) + EVENT_TIME_STEP, until), (since, min(times))]
     return list(found.values()), problem
 
 
@@ -834,24 +869,76 @@ def _which_gh() -> str:
     return path
 
 
-def _gh_json(args: list[str], cache: dict[tuple[str, ...], Any]) -> Any:
-    key = tuple(args)
-    if key in cache:
-        return cache[key]
+def _gh_run(args: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
     gh = _which_gh()
     try:
-        proc = _captured([gh, *args], GH_TIMEOUT_SEC)
+        return _captured([gh, *args], timeout)
     except TimeoutError as exc:
         raise GhError("timed out") from exc
+
+
+def _gh_failure(proc: subprocess.CompletedProcess[str]) -> str:
+    # One line: a notice carries this text, and its count must stay on the same line.
+    return " ".join((proc.stderr or proc.stdout or "").split()) or f"gh exit {proc.returncode}"
+
+
+def _gh_json(args: list[str], timeout: float) -> Any:
+    proc = _gh_run(args, timeout)
     if proc.returncode != 0:
-        err = (proc.stderr or proc.stdout or "").strip() or f"gh exit {proc.returncode}"
-        raise GhError(err)
+        raise GhError(_gh_failure(proc))
     try:
-        data = json.loads(proc.stdout) if proc.stdout.strip() else None
+        return json.loads(proc.stdout) if proc.stdout.strip() else None
     except json.JSONDecodeError as exc:
         raise GhError(f"non-json output: {exc}") from exc
-    cache[key] = data
-    return data
+
+
+def _batch_identity(url: str) -> tuple[str, str, str] | None:
+    """The PR a link names, when it can go into a GraphQL query, else None."""
+    ident = _pr_identity(url)
+    if ident is None:
+        return None
+    owner, repo, number = ident
+    if not (GH_NAME.fullmatch(owner) and GH_NAME.fullmatch(repo) and GH_NUMBER.fullmatch(number)):
+        return None
+    return ident
+
+
+def _gh_pr_states(urls: list[str], timeout: float) -> tuple[dict[str, dict[str, Any]], str | None]:
+    """``state`` and ``mergedAt`` of each URL (each with a ``_batch_identity``) in one call.
+
+    Returns what was read and why not all of it, if not. ``gh`` exits non-zero when
+    any one PR cannot be resolved, but still prints the ones that can.
+    """
+    parts = []
+    for alias, url in enumerate(urls):
+        owner, repo, number = _batch_identity(url)
+        parts.append(
+            f"p{alias}: repository(owner: {json.dumps(owner)}, name: {json.dumps(repo)}) "
+            f"{{ pullRequest(number: {number}) {{ state mergedAt }} }}"
+        )
+    proc = _gh_run(
+        ["api", "graphql", "--hostname", "github.com", "-f", "query=query { " + " ".join(parts) + " }"],
+        timeout,
+    )
+    try:
+        body = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        body = None
+    data = body.get("data") if isinstance(body, dict) else None
+    if not isinstance(data, dict):
+        raise GhError(_gh_failure(proc))
+    states: dict[str, dict[str, Any]] = {}
+    for alias, url in enumerate(urls):
+        repository = data.get(f"p{alias}")
+        node = repository.get("pullRequest") if isinstance(repository, dict) else None
+        if isinstance(node, dict) and isinstance(node.get("state"), str):
+            states[url] = node
+    if len(states) == len(urls):
+        return states, None
+    errors = body.get("errors")
+    if errors and isinstance(errors, list) and isinstance(errors[0], dict):
+        return states, str(errors[0].get("message") or "gh error")
+    return states, "gh returned no state for a PR"
 
 
 def _id_in_text(row_id: str, text: str) -> bool:
@@ -919,37 +1006,51 @@ def _build_parser() -> Parser:
     return parser
 
 
-def check(argv: list[str] | None = None) -> list[Finding]:
+def check(
+    argv: list[str] | None = None, emit: Callable[[Finding], None] | None = None
+) -> list[Finding]:
+    """Run every rule. ``emit`` is called with each finding as it is found."""
     parser = _build_parser()
     args = parser.parse_args(argv)
+    run_deadline = monotonic() + RUN_BUDGET_SEC
+    run_spent = f"the {RUN_BUDGET_SEC}s run budget ran out"
     findings: list[Finding] = []
+
+    def add(finding: Finding) -> None:
+        findings.append(finding)
+        if emit:
+            emit(finding)
+
     scratch = Path(args.scratch)
     if not scratch.exists():
-        findings.append(Finding(f"ledger-drift: scratch missing: {scratch}"))
+        add(Finding(f"ledger-drift: scratch missing: {scratch}"))
         seats: list[Seat] = []
     elif not scratch.is_dir():
-        findings.append(Finding(f"ledger-drift: scratch not a directory: {scratch}"))
+        add(Finding(f"ledger-drift: scratch not a directory: {scratch}"))
         seats = []
     else:
         seats, seat_findings = _discover_seats(scratch)
-        findings.extend(seat_findings)
+        for finding in seat_findings:
+            add(finding)
 
     items_data, err = _ledger_json(
-        args.db, ["query", "--limit", QUERY_LIMIT], LEDGER_QUERY_TIMEOUT_SEC
+        args.db,
+        ["query", "--limit", QUERY_LIMIT],
+        min(LEDGER_QUERY_TIMEOUT_SEC, run_deadline - monotonic()),
     )
     items_known = err is None
     # Whether the ids read are every id in the ledger: a release hint rests on it.
     ids_complete = False
     if err:
-        findings.append(Finding(f"ledger-drift: {err}"))
-        findings.append(
+        add(Finding(f"ledger-drift: {err}"))
+        add(
             Finding("ledger-drift: D3 skipped: the ledger query failed, so item absence is unknown")
         )
         items: list[dict[str, Any]] = []
     else:
         items = list(items_data.get("items") or [])
         if items_data.get("truncated"):
-            findings.append(Finding("ledger-drift: query truncated"))
+            add(Finding("ledger-drift: query truncated"))
             ids_complete = False
         else:
             ids_complete = True
@@ -960,10 +1061,16 @@ def check(argv: list[str] | None = None) -> list[Finding]:
 
     pr_links: dict[str, list[str]] = {}
     if items_known:
-        link_events, problem = _read_link_events(args.db)
+        link_deadline = monotonic() + LINK_BUDGET_SEC
+        link_spent = f"the {LINK_BUDGET_SEC}s budget ran out"
+        if run_deadline < link_deadline:
+            link_deadline, link_spent = run_deadline, run_spent
+        link_events, problem = _read_events(
+            args.db, ("item.linked", "loop.done"), link_deadline, link_spent
+        )
         pr_links = _pr_links_by_item(link_events)
         if problem:
-            findings.append(
+            add(
                 Finding(
                     f"ledger-drift: PR links not all read: {problem}; "
                     f"{len(link_events)} link events read, the number not read is unknown, "
@@ -981,11 +1088,13 @@ def check(argv: list[str] | None = None) -> list[Finding]:
         from_file: set[str] = set()
         if seat.brief is not None and seat.brief.is_file():
             ids, extra = _scan_line_file(seat.brief, "both")
-            findings.extend(extra)
+            for finding in extra:
+                add(finding)
             from_line.update(ids)
         if seat.packet is not None and seat.packet.is_file():
             ids, extra = _scan_line_file(seat.packet, "items")
-            findings.extend(extra)
+            for finding in extra:
+                add(finding)
             from_line.update(ids)
         from_file.update(_row_files(seat.scratch))
         mentioned = from_line | from_file
@@ -1000,28 +1109,60 @@ def check(argv: list[str] | None = None) -> list[Finding]:
             known_ids.add(item_id[3:])
     expired_by_id = {str(row["item_id"]): row for row in expired if row.get("item_id")}
 
-    gh_cache: dict[tuple[str, ...], Any] = {}
-    open_prs: list[dict[str, Any]] = []
+    gh_deadline = monotonic() + GH_BUDGET_SEC
+    gh_spent = f"the {GH_BUDGET_SEC}s GitHub budget ran out"
+    if run_deadline < gh_deadline:
+        gh_deadline, gh_spent = run_deadline, run_spent
     gh_failed: list[str] = []
 
-    def gh(args_list: list[str]) -> Any:
-        try:
-            return _gh_json(args_list, gh_cache)
-        except GhError as exc:
-            if not gh_failed:
-                findings.append(Finding(f"ledger-drift: gh failed: {exc}"))
-                gh_failed.append(str(exc))
-            return None
+    def gh_error(message: str) -> None:
+        if not gh_failed:
+            add(Finding(f"ledger-drift: gh failed: {message}"))
+            gh_failed.append(message)
 
+    def gh(read: Callable[[float], Any], limit: float) -> tuple[Any, str | None]:
+        """One ``gh`` call cut to what is left: (its result, why there is none)."""
+        remaining = gh_deadline - monotonic()
+        if remaining <= 0:
+            return None, gh_spent
+        try:
+            return read(min(limit, remaining)), None
+        except GhError as exc:
+            gh_error(str(exc))
+            return None, str(exc)
+
+    open_prs: list[dict[str, Any]] = []
+    unlisted: list[str] = []
     for repo in args.repos:
-        listed = gh(
-            ["pr", "list", "--repo", repo, "--state", "open", "--json", "number,headRefName,url,title"]
+        listed, problem = gh(
+            lambda timeout: _gh_json(
+                ["pr", "list", "--repo", repo, "--state", "open", "--limit", str(OPEN_PR_LIMIT),
+                 "--json", "number,headRefName,url,title"],
+                timeout,
+            ),
+            GH_TIMEOUT_SEC,
         )
-        if isinstance(listed, list):
-            for pr in listed:
-                row = dict(pr)
-                row["_repo"] = repo
-                open_prs.append(row)
+        if not isinstance(listed, list):
+            unlisted.append(problem or "gh returned no list")
+            continue
+        for pr in listed:
+            row = dict(pr)
+            row["_repo"] = repo
+            open_prs.append(row)
+        if len(listed) >= OPEN_PR_LIMIT:
+            add(
+                Finding(
+                    f"ledger-drift: open PRs of {repo} not all listed: the list stopped at "
+                    f"{OPEN_PR_LIMIT}, the number not listed is unknown, so D3 and D6 may miss items"
+                )
+            )
+    if unlisted:
+        add(
+            Finding(
+                f"ledger-drift: open PRs not listed for {len(unlisted)} of {len(args.repos)} "
+                f"repos: {unlisted[0]}; D3 and D6 may miss items"
+            )
+        )
 
     open_by_pr: dict[tuple[str, str, str], dict[str, Any]] = {}
     for pr in open_prs:
@@ -1029,25 +1170,62 @@ def check(argv: list[str] | None = None) -> list[Finding]:
         if ident:
             open_by_pr[ident] = pr
 
-    for item in items:
-        if item.get("status") not in {"open", "claimed"}:
-            continue
-        item_id = str(item["item_id"])
-        for url in pr_links.get(item_id, ()):
-            viewed = gh(["pr", "view", url, "--json", "state,mergedAt"])
-            if not isinstance(viewed, dict):
+    pairs = [
+        (str(item["item_id"]), url)
+        for item in items
+        if item.get("status") in {"open", "claimed"}
+        for url in pr_links.get(str(item["item_id"]), ())
+    ]
+    # One entry per URL asked for: its state, or None when it was not read.
+    views: dict[str, dict[str, Any] | None] = {}
+    unread: list[str] = []
+    for start in range(0, len(pairs), GH_BATCH_SIZE):
+        chunk = pairs[start : start + GH_BATCH_SIZE]
+        wanted = [url for url in dict.fromkeys(url for _, url in chunk) if url not in views]
+        batch = [url for url in wanted if _batch_identity(url)]
+        reason = None
+        if batch:
+            read, reason = gh(lambda timeout: _gh_pr_states(batch, timeout), GH_BATCH_TIMEOUT_SEC)
+            if read is not None:
+                states, reason = read
+                views.update(states)
+                if reason:
+                    gh_error(reason)
+        for url in wanted:
+            if url in batch:
+                views.setdefault(url, None)
+                continue
+            viewed, problem = gh(
+                lambda timeout: _gh_json(["pr", "view", url, "--json", "state,mergedAt"], timeout),
+                GH_TIMEOUT_SEC,
+            )
+            views[url] = viewed if isinstance(viewed, dict) else None
+            reason = reason or problem
+        for item_id, url in chunk:
+            viewed = views[url]
+            if viewed is None:
+                unread.append(reason or "gh returned no state for a PR")
                 continue
             if viewed.get("state") != "MERGED":
                 continue
             when = viewed.get("mergedAt") or "-"
-            findings.append(
+            add(
                 Finding(
                     f"D1 {item_id} open; {url} MERGED {when}",
                     fix=_close_hint(item_id, url),
                 )
             )
+    if unread:
+        add(
+            Finding(
+                f"ledger-drift: PR states not all read: {unread[0]}; "
+                f"{len(unread)} of {len(pairs)} PR links not read, so D1 may miss items"
+            )
+        )
 
     now = datetime.now(UTC)
+    # A claim with a D4 finding, or with no live seat (then its D2 reason, not yet a finding).
+    claim_findings: list[tuple[dict[str, Any], Finding | None, str]] = []
     for item in items:
         if not _is_claimed(item):
             continue
@@ -1061,12 +1239,11 @@ def check(argv: list[str] | None = None) -> list[Finding]:
         if alive and lease:
             when = lease.get("expires_at") or "-"
             note = _name_only_note(holder_session, seat) if seat else ""
-            findings.append(
-                Finding(
-                    f"D4 {item_id} lease expired {when}; holder {label} alive{note}",
-                    fix="nudge the seat to check in with --items",
-                )
+            found = Finding(
+                f"D4 {item_id} lease expired {when}; holder {label} alive{note}",
+                fix="nudge the seat to check in with --items",
             )
+            claim_findings.append((item, found, ""))
             continue
         if alive:
             continue
@@ -1083,18 +1260,39 @@ def check(argv: list[str] | None = None) -> list[Finding]:
             reason = f"lease expired {lease.get('expires_at') or '-'}"
         else:
             reason = "no launch row"
-        # One more read, of a read verb only: the item's events carry the claim time, the
-        # lease stamp and the loop flag. An unreadable one is age unknown, no suggestion.
-        facts = None
-        events_data, events_err = _ledger_json(args.db, ["export-item", item_id])
-        if events_err is None and events_data is not None:
-            facts = _claim_facts(events_data.get("events"), item.get("state_event_id"))
+        claim_findings.append((item, None, reason))
+
+    # The claim time and the loop flag of every D2 item, from one listing. A listing
+    # not wholly read gives no age at all: an unread event could end any claim's run.
+    events_by_item: dict[str, list[dict[str, Any]]] = {}
+    orphans = sum(1 for _, found, _ in claim_findings if found is None)
+    if orphans:
+        claim_events, problem = _read_events(
+            args.db, ("item.state", "loop.managed"), run_deadline, run_spent
+        )
+        if problem:
+            add(
+                Finding(
+                    f"ledger-drift: claim events not all read: {problem}; "
+                    f"claim age unknown for {orphans} claims"
+                )
+            )
+        else:
+            for event in claim_events:
+                events_by_item.setdefault(str(event.get("item_id")), []).append(event)
+
+    for item, found, reason in claim_findings:
+        if found is not None:
+            add(found)
+            continue
+        item_id = str(item["item_id"])
+        facts = _claim_facts(events_by_item.get(item_id, []), item.get("state_event_id"))
         age_seconds = (
             None if facts is None else max(0.0, (now - facts.claimed_at).total_seconds())
         )
-        findings.append(
+        add(
             Finding(
-                f"D2 {item_id} claimed by {label}; no live seat ({reason}); "
+                f"D2 {item_id} claimed by {_holder(item)}; no live seat ({reason}); "
                 f"claim age {_age_text(age_seconds)}",
                 fix=_d2_fix(
                     item_id,
@@ -1121,7 +1319,7 @@ def check(argv: list[str] | None = None) -> list[Finding]:
             else:
                 source = f"rows/{row_id}.row.md"
             d3_seen.add(row_id)
-            findings.append(
+            add(
                 Finding(
                     f"D3 {row_id} in {source}; no item",
                     fix=_ensure_claim_hint(row_id),
@@ -1142,7 +1340,7 @@ def check(argv: list[str] | None = None) -> list[Finding]:
             parsed = _repo_from_url(url)
             repo_n = f"{parsed[0]}#{parsed[1]}" if parsed else f"{repo}#{number}"
             d3_seen.add(row_id)
-            findings.append(
+            add(
                 Finding(
                     f"D3 {row_id} in branch {branch} on {repo_n}; no item",
                     fix=_ensure_claim_hint(row_id),
@@ -1170,7 +1368,7 @@ def check(argv: list[str] | None = None) -> list[Finding]:
             if not names_it:
                 continue
             who = f"{label} (session {seat.session})" if other_session else label
-            findings.append(
+            add(
                 Finding(
                     f"D5 {item_id} claimed by {holder} in ledger; {who}'s ROWS line names it",
                     fix="the director decides; claim by the right one",
@@ -1187,7 +1385,7 @@ def check(argv: list[str] | None = None) -> list[Finding]:
             pr = open_by_pr.get(ident) if ident else None
             if pr is None:
                 continue
-            findings.append(
+            add(
                 Finding(
                     f"D6 {item_id} closed; {url} still OPEN",
                     fix="reopen or close the PR",
@@ -1198,17 +1396,21 @@ def check(argv: list[str] | None = None) -> list[Finding]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    printed: list[Finding] = []
+
+    def emit(finding: Finding) -> None:
+        # One flushed write per finding, so a run cut from outside has shown it.
+        printed.append(finding)
+        fix = f"\nfix: {finding.fix}" if finding.fix else ""
+        print(f"{finding.line}{fix}", flush=True)
+
     try:
-        findings = check(sys.argv[1:] if argv is None else argv)
+        check(sys.argv[1:] if argv is None else argv, emit)
     except UsageError as exc:
-        findings = [Finding(f"ledger-drift: usage: {exc}")]
+        emit(Finding(f"ledger-drift: usage: {exc}"))
     except Exception as exc:
-        findings = [Finding(f"ledger-drift: {type(exc).__name__}: {exc}")]
-    for finding in findings:
-        print(finding.line)
-        if finding.fix:
-            print(f"fix: {finding.fix}")
-    print(f"ledger-drift: {len(findings)} findings")
+        emit(Finding(f"ledger-drift: {type(exc).__name__}: {exc}"))
+    print(f"ledger-drift: {len(printed)} findings")
     return 0
 
 

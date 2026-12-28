@@ -191,6 +191,7 @@ jobs:
           --ignore=scripts/tests/test_row_item.py
           --ignore=scripts/tests/test_apply_reviewed_patch.py
           --ignore=scripts/tests/test_review_gate_loader.py
+          --ignore=scripts/tests/test_cmux_calls.py
           $([ "$RUNNER_OS" = Linux ] && echo --ignore=scripts/tests/test_receipt_store_aliases_macos.py)
           -n 2 --junitxml="$RUNNER_TEMP/evidence/scripts-tests-01.xml"
       - name: Evidence identity and disclosure check

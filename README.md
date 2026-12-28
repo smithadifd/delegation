@@ -350,6 +350,22 @@ last blocks with the same root exported. Finally, add the standards and
 the pattern list that landing reads:
 
 ```sh
+copy_absent() {
+  python3 -c '
+from pathlib import Path
+import sys
+source, target, *older = map(Path, sys.argv[1:])
+for path in [target, *older]:
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        continue
+    sys.exit(0)
+data = source.read_bytes()
+with target.open("xb") as out:
+    out.write(data)
+' "$@"
+}
 copy_absent skills/orchestrate/references/contract-enums.md "$HARNESS_ROOT/standards/delegation-loop.md"
 copy_absent templates/harness-root/standards/trust-grants.md "$HARNESS_ROOT/standards/trust-grants.md"
 mkdir -p "$HARNESS_ROOT/scripts"

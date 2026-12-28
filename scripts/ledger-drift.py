@@ -8,10 +8,11 @@ scratch or a scratch that is not a directory, a failing ``gh``, a timed-out
 finding, never a silent gap: when the ledger item query fails, the
 ``ledger unreadable`` finding is kept and D3 (a row with no item) is skipped,
 since item absence is then unknown.
-The card loop has a 60-second budget, reads open and claimed cards before closed
-cards, and reports the unread count; unread cards are unknown and skip link checks.
+PR links come from the ``events`` listing (``item.linked`` and ``loop.done``), paged
+by time within a 60-second budget. When not every page was read, a finding says so,
+and D1 and D6 see only the links that were read.
 
-Observable inputs: the ledger CLI read verbs (``query``, ``card``,
+Observable inputs: the ledger CLI read verbs (``query``, ``events``,
 ``export-item``); ``launch-ledger.tsv`` and ``seat-lifecycle.tsv`` under
 ``--scratch`` and each seat scratch those rows name; pid liveness via
 ``os.kill(pid, 0)`` (never a recorded alive flag); ``gh pr list`` /
@@ -123,7 +124,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from time import monotonic
 from urllib.parse import urlparse
 from pathlib import Path
@@ -134,7 +135,12 @@ LEDGER = Path(__file__).resolve().parent / "ledger"
 QUERY_LIMIT = "10000"
 GH_TIMEOUT_SEC = 3
 LEDGER_TIMEOUT_SEC = 3
-CARD_LOOP_BUDGET_SEC = 60
+# `events` returns at most this many rows and has no cursor, so it is paged by time.
+LINK_PAGE_LIMIT = 1000
+# All link pages together. One page has the full query's limit, cut to what is left.
+LINK_BUDGET_SEC = 60
+# `recorded_at` carries at most six fraction digits, so no time falls between two steps.
+LINK_TIME_STEP = timedelta(microseconds=1)
 # The one full `query` reads every item, so its run time grows with the ledger.
 LEDGER_QUERY_TIMEOUT_SEC = 30
 ROUND_ID = re.compile(r"(?:-r[0-9]+(?:fix|reviewfix|cifix)|-fix-r[0-9]+)$")
@@ -747,12 +753,78 @@ def _name_only_note(holder_session: str | None, seat: Seat) -> str:
     return ""
 
 
-def _pr_links(card: dict[str, Any]) -> list[str]:
-    urls = []
-    for row in card.get("links") or []:
-        if row.get("rel") == "pr" and row.get("target"):
-            urls.append(str(row["target"]))
-    return urls
+def _read_link_events(db: str | None) -> tuple[list[dict[str, Any]], str | None]:
+    """Every ``item.linked`` and ``loop.done`` event, and why not all of them, if not.
+
+    ``events`` returns the newest rows by id, so a window of time that does not fit
+    in one page is split at the oldest time it returned, and both parts are asked
+    for. The newer part is needed too: a writer stamps ``recorded_at`` before it takes
+    the write lock, and may pass its own, so an event left off the page can carry a
+    later time than the oldest one on it.
+    """
+    found: dict[int, dict[str, Any]] = {}
+    problem: str | None = None
+    windows: list[tuple[datetime | None, datetime | None]] = [(None, None)]
+    deadline = monotonic() + LINK_BUDGET_SEC
+    while windows:
+        since, until = windows.pop()
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            problem = f"the {LINK_BUDGET_SEC}s budget ran out"
+            break
+        argv = ["events", "--kind", "item.linked", "--kind", "loop.done"]
+        argv += ["--limit", str(LINK_PAGE_LIMIT)]
+        for flag, moment in (("--since", since), ("--until", until)):
+            if moment is not None:
+                argv += [flag, moment.strftime("%Y-%m-%dT%H:%M:%S.%fZ")]
+        data, err = _ledger_json(db, argv, min(LEDGER_QUERY_TIMEOUT_SEC, remaining))
+        if err:
+            problem = err
+            break
+        page = data.get("events") or []
+        found.update((event["id"], event) for event in page)
+        if not data.get("truncated"):
+            continue
+        times = [_parse_recorded_at(event.get("recorded_at")) for event in page]
+        if not times or None in times:
+            problem = "a page has no readable time to page from"
+        elif since is not None and since == until:
+            problem = (
+                f"more than {LINK_PAGE_LIMIT} link events share one time, "
+                "so paging cannot advance"
+            )
+        elif min(times) == until:
+            # The whole page is at the upper bound: that one time, then all before it.
+            windows += [(until, until), (since, until - LINK_TIME_STEP)]
+        else:
+            # Last in, first out: the older part, which holds the unseen links, goes first.
+            windows += [(min(times) + LINK_TIME_STEP, until), (since, min(times))]
+    return list(found.values()), problem
+
+
+def _pr_links_by_item(events: list[dict[str, Any]]) -> dict[str, list[str]]:
+    """The PR links a card lists for each item, from its link events.
+
+    The rule is ``_projected_links`` in ``ledger/card.py``: each ``item.linked`` with
+    rel ``pr``, then the target of each ``loop.done`` of a build that is not already
+    among them. Neither kind decays, and no event takes a link back.
+    """
+    links: dict[str, list[str]] = {}
+    built: list[tuple[str, str]] = []
+    for event in sorted(events, key=lambda event: event["id"]):
+        payload = event.get("payload") or {}
+        target = payload.get("target")
+        if not target:
+            continue
+        if event.get("kind") == "item.linked" and payload.get("rel") == "pr":
+            links.setdefault(str(event.get("item_id")), []).append(str(target))
+        elif event.get("kind") == "loop.done" and payload.get("operation") == "build":
+            built.append((str(event.get("item_id")), str(target)))
+    for item_id, target in built:
+        urls = links.setdefault(item_id, [])
+        if target not in urls:
+            urls.append(target)
+    return links
 
 
 def _which_gh() -> str:
@@ -886,36 +958,18 @@ def check(argv: list[str] | None = None) -> list[Finding]:
     # search index beside the database on every call (see the module docstring).
     expired = [item for item in items if _lease_expired(item)]
 
-    cards: dict[str, dict[str, Any]] = {}
-    # Stop before starting another read; the final read keeps its own timeout bound.
-    card_deadline = monotonic() + CARD_LOOP_BUDGET_SEC
-    card_items = (
-        item
-        for statuses in ({"open", "claimed"}, {"closed"})
-        for item in items
-        if item.get("status") in statuses
-    )
-    for item in card_items:
-        status = item.get("status")
-        if status not in {"open", "claimed", "closed"}:
-            continue
-        if monotonic() >= card_deadline:
-            unread = 1 + sum(
-                1 for pending in card_items if pending.get("status") in {"open", "claimed", "closed"}
-            )
+    pr_links: dict[str, list[str]] = {}
+    if items_known:
+        link_events, problem = _read_link_events(args.db)
+        pr_links = _pr_links_by_item(link_events)
+        if problem:
             findings.append(
                 Finding(
-                    f"ledger-drift: card loop cut at {CARD_LOOP_BUDGET_SEC}s limit; "
-                    f"{unread} cards not read"
+                    f"ledger-drift: PR links not all read: {problem}; "
+                    f"{len(link_events)} link events read, the number not read is unknown, "
+                    "so D1 and D6 may miss items"
                 )
             )
-            break
-        item_id = str(item["item_id"])
-        card, err = _ledger_json(args.db, ["card", "--full", item_id])
-        if err:
-            findings.append(Finding(f"ledger-drift: {err}"))
-            continue
-        cards[item_id] = card or {}
 
     known_ids: set[str] = set()
     seat_rows: dict[str, set[str]] = {}
@@ -979,10 +1033,7 @@ def check(argv: list[str] | None = None) -> list[Finding]:
         if item.get("status") not in {"open", "claimed"}:
             continue
         item_id = str(item["item_id"])
-        # Missing cards (failed reads or budget exhaustion) are unknown, not empty.
-        if item_id not in cards:
-            continue
-        for url in _pr_links(cards[item_id]):
+        for url in pr_links.get(item_id, ()):
             viewed = gh(["pr", "view", url, "--json", "state,mergedAt"])
             if not isinstance(viewed, dict):
                 continue
@@ -1131,9 +1182,7 @@ def check(argv: list[str] | None = None) -> list[Finding]:
         if item.get("status") != "closed":
             continue
         item_id = str(item["item_id"])
-        if item_id not in cards:
-            continue
-        for url in _pr_links(cards[item_id]):
+        for url in pr_links.get(item_id, ()):
             ident = _pr_identity(url)
             pr = open_by_pr.get(ident) if ident else None
             if pr is None:

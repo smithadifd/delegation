@@ -1143,145 +1143,259 @@ def test_a_full_query_slower_than_a_per_item_read_is_used(rig: Rig) -> None:
     ], lines
 
 
-def test_a_per_item_read_keeps_the_short_limit(rig: Rig) -> None:
+MERGED = {"state": "MERGED", "mergedAt": MERGED_AT}
+
+
+def pr_url(number: int) -> str:
+    return f"https://github.com/acme/repo/pull/{number}"
+
+
+def with_page_limit(limit: int) -> str:
+    """The script with a small page, so a few links make more than one."""
+    source = SCRIPT.read_text(encoding="utf-8")
+    whole = "LINK_PAGE_LIMIT = 1000\n"
+    assert source.count(whole) == 1
+    return source.replace(whole, f"LINK_PAGE_LIMIT = {limit}\n")
+
+
+def counting_ledger(log: Path) -> str:
+    """The real ledger, noting each call's arguments in ``log``."""
+    return f"""#!/usr/bin/env python3
+import os, sys
+with open({str(log)!r}, "a", encoding="utf-8") as handle:
+    handle.write(" ".join(sys.argv[1:]) + "\\n")
+os.execv(sys.executable, [sys.executable, {str(LEDGER)!r}, *sys.argv[1:]])
+"""
+
+
+# Append through the real CLI with the ledger's write clock set to a given time.
+LEDGER_STAMPED = """
+import importlib.machinery, importlib.util, sys
+root, stamp, *argv = sys.argv[1:]
+sys.path.insert(0, root + "/skills/_lib")
+import ledger.store as store
+store._now = lambda: stamp
+loader = importlib.machinery.SourceFileLoader("ledger_cli", root + "/scripts/ledger")
+spec = importlib.util.spec_from_loader("ledger_cli", loader)
+module = importlib.util.module_from_spec(spec)
+loader.exec_module(module)
+sys.exit(module.main(argv))
+"""
+
+
+def link_at(rig: Rig, number: int, stamp: str) -> None:
+    """A new item ITEM<number> whose PR link is recorded at ``stamp``."""
+    item_id = f"ITEM{number}"
+    rig.new_item(item_id)
+    payload = json_dumps({"rel": "pr", "target": pr_url(number)})
+    result = subprocess.run(
+        [
+            sys.executable, "-B", "-I", "-c", LEDGER_STAMPED, str(ROOT), stamp,
+            "--db", str(rig.db), "append", "--kind", "item.linked", "--item", item_id,
+            "--payload", payload,
+        ],
+        capture_output=True, text=True, check=False,
+        env={**os.environ, "LEDGER_HARNESS": "test"},
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def read_links(rig: Rig, source: str) -> tuple[list[int], list[str]]:
+    """Run ``source`` with every PR merged: the items D1 names, and the ledger-drift lines."""
+    gh_stub(rig.bin, view_json=json_dumps(MERGED))
+    result = run_beside_ledger(rig, counting_ledger(rig.tmp / "calls.log"), source)
+    lines = rig.lines(result)
+    named = sorted(int(line.split()[1][len("ITEM"):]) for line in lines if line.startswith("D1 "))
+    return named, [line for line in lines if line.startswith("ledger-drift:")]
+
+
+def page_calls(rig: Rig) -> list[str]:
+    calls = (rig.tmp / "calls.log").read_text(encoding="utf-8").splitlines()
+    return [call for call in calls if " events " in call]
+
+
+def test_links_on_more_than_one_page_are_all_read(rig: Rig) -> None:
+    for number in range(1, 6):
+        link_at(rig, number, f"2026-11-01T10:0{number}:00.000Z")
+    named, notes = read_links(rig, with_page_limit(2))
+    assert named == [1, 2, 3, 4, 5]
+    assert notes == ["ledger-drift: 5 findings"], notes
+    assert len(page_calls(rig)) > 1
+    assert not any(" card " in line for line in (rig.tmp / "calls.log").read_text().splitlines())
+
+
+def test_links_that_share_a_time_across_a_page_boundary_are_all_read(rig: Rig) -> None:
+    for number, minute in ((1, 1), (2, 2), (3, 2), (4, 3)):
+        link_at(rig, number, f"2026-11-01T10:0{minute}:00.000Z")
+    named, notes = read_links(rig, with_page_limit(2))
+    assert named == [1, 2, 3, 4]
+    assert notes == ["ledger-drift: 4 findings"], notes
+
+
+def test_a_link_written_late_with_an_early_time_hides_no_other(rig: Rig) -> None:
+    for number, minute in ((1, 1), (2, 2), (3, 3), (4, 0)):
+        link_at(rig, number, f"2026-11-01T10:0{minute}:00.000Z")
+    named, notes = read_links(rig, with_page_limit(2))
+    assert named == [1, 2, 3, 4]
+    assert notes == ["ledger-drift: 4 findings"], notes
+
+
+def test_more_links_at_one_time_than_a_page_holds_are_reported_as_not_read(rig: Rig) -> None:
+    link_at(rig, 1, "2026-11-01T10:01:00.000Z")
+    for number in (2, 3, 4):
+        link_at(rig, number, "2026-11-01T10:02:00.000Z")
+    named, notes = read_links(rig, with_page_limit(2))
+    assert named == [1, 3, 4], "everything outside the one crowded time is still read"
+    assert notes == [
+        "ledger-drift: PR links not all read: more than 2 link events share one time, "
+        "so paging cannot advance; 3 link events read, the number not read is unknown, "
+        "so D1 and D6 may miss items",
+        "ledger-drift: 4 findings",
+    ], notes
+
+
+def test_a_link_page_slower_than_three_seconds_is_read(rig: Rig) -> None:
+    gh_stub(rig.bin, view_json=json_dumps(MERGED))
+    rig.new_item("ITEM1")
+    rig.link_pr("ITEM1")
+    result = run_beside_ledger(rig, slow_ledger("events", 4.5), SCRIPT.read_text(encoding="utf-8"))
+    assert rig.lines(result) == [
+        f"D1 ITEM1 open; {URL} MERGED {MERGED_AT}",
+        f"fix: row-item.sh close ITEM1 --pr {URL} --why '<reason>' {WHO}",
+        "ledger-drift: 1 findings",
+    ]
+
+
+def test_a_timed_out_link_page_is_reported_and_not_clean(rig: Rig) -> None:
     gh_stub(rig.bin)
     rig.new_item("ITEM1")
-    result = run_beside_ledger(rig, slow_ledger("card", 8), SCRIPT.read_text(encoding="utf-8"))
-    lines = rig.lines(result)
-    assert lines == ["ledger-drift: ledger unreadable: timed out", "ledger-drift: 1 findings"], lines
-
-
-@pytest.mark.parametrize("read_seconds", [30, 31])
-def test_card_loop_budget_stops_and_prints_findings(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
-    read_seconds: int,
-) -> None:
-    drift = load_drift()
-    elapsed = 100.0
-    reads = []
-    items = [
-        dict(item_id="READ", status="open"),
-        dict(item_id="ERROR", status="open"),
-        dict(item_id="IGNORED", status="blocked"),
-        dict(item_id="UNREAD1", status="open"),
-        dict(item_id="IGNORED_AFTER_LIMIT", status="blocked"),
-        dict(item_id="UNREAD2", status="closed"),
-    ]
-
-    def ledger(db, argv, timeout=drift.LEDGER_TIMEOUT_SEC):
-        nonlocal elapsed
-        if argv[0] == "query":
-            return dict(items=items), None
-        assert argv[:2] == ["card", "--full"]
-        assert timeout == 3
-        reads.append(argv[-1])
-        elapsed += read_seconds
-        if argv[-1] == "ERROR":
-            return None, "ledger unreadable: timed out"
-        return dict(links=[dict(rel="pr", target=URL)]), None
-
-    monkeypatch.setattr(drift, "monotonic", lambda: elapsed, raising=False)
-    monkeypatch.setattr(drift, "_ledger_json", ledger)
-    monkeypatch.setattr(
-        drift, "_gh_json",
-        lambda argv, cache: [] if argv[1] == "list" else dict(state="MERGED", mergedAt=MERGED_AT),
+    rig.link_pr("ITEM1")
+    # The copy shortens the budget so a page that times out is cheap to wait for.
+    source = SCRIPT.read_text(encoding="utf-8")
+    budget = "LINK_BUDGET_SEC = 60\n"
+    assert source.count(budget) == 1
+    result = run_beside_ledger(
+        rig, slow_ledger("events", 8), source.replace(budget, "LINK_BUDGET_SEC = 1\n")
     )
-    assert drift.main(["--scratch", str(tmp_path), "--repo", "acme/repo"]) == 0
-    lines = capsys.readouterr().out.splitlines()
-    assert reads == ["READ", "ERROR"], "card reads must stop at the overall deadline"
-    assert lines == [
-        "ledger-drift: ledger unreadable: timed out",
-        "ledger-drift: card loop cut at 60s limit; 2 cards not read",
-        f"D1 READ open; {URL} MERGED {MERGED_AT}",
-        "fix: " + drift._close_hint("READ", URL),
-        "ledger-drift: 3 findings",
+    assert rig.lines(result) == [
+        "ledger-drift: PR links not all read: ledger unreadable: timed out; 0 link events "
+        "read, the number not read is unknown, so D1 and D6 may miss items",
+        "ledger-drift: 1 findings",
     ]
 
 
-def test_card_budget_prioritizes_open_and_claimed_before_closed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
-) -> None:
-    drift = load_drift()
+def link_event(event_id: int, item_id: str, at: str | None, url: str) -> dict:
+    # Keywords, not a JSON-shaped literal: see state_event.
+    return dict(
+        id=event_id, item_id=item_id, kind="item.linked", recorded_at=at,
+        payload=dict(rel="pr", target=url),
+    )
+
+
+def run_on_pages(
+    drift, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    pages: list, seconds: float = 0.0,
+) -> tuple[list[float], list[str]]:
+    """Run in process against ``pages``, each taking ``seconds``: (timeouts, output lines)."""
     elapsed = 0.0
-    reads = []
-    items = [
-        dict(item_id="CLOSED_FIRST", status="closed"),
-        dict(item_id="CLAIMED", status="claimed"),
-        dict(item_id="CLOSED_MIDDLE", status="closed"),
-        dict(item_id="OPEN", status="open"),
-        dict(item_id="BLOCKED", status="blocked"),
-    ]
+    timeouts: list[float] = []
+    items = [dict(item_id=f"ITEM{number}", status="open") for number in (1, 2, 3)]
 
     def ledger(db, argv, timeout=drift.LEDGER_TIMEOUT_SEC):
         nonlocal elapsed
         if argv[0] == "query":
             return dict(items=items), None
-        if argv[0] == "export-item":
-            return {}, None
-        assert argv[:2] == ["card", "--full"]
-        assert timeout == 3
-        reads.append(argv[-1])
-        elapsed += 30
-        return dict(links=[dict(rel="pr", target=URL)]), None
+        assert argv[0] == "events", argv
+        timeouts.append(timeout)
+        elapsed += seconds
+        return pages[len(timeouts) - 1]
 
     monkeypatch.setattr(drift, "monotonic", lambda: elapsed)
     monkeypatch.setattr(drift, "_ledger_json", ledger)
-    monkeypatch.setattr(
-        drift, "_gh_json",
-        lambda argv, cache: [] if argv[1] == "list" else dict(state="MERGED", mergedAt=MERGED_AT),
-    )
+    monkeypatch.setattr(drift, "_gh_json", lambda argv, cache: [] if argv[1] == "list" else MERGED)
     assert drift.main(["--scratch", str(tmp_path), "--repo", "acme/repo"]) == 0
-    lines = capsys.readouterr().out.splitlines()
-    assert reads == ["CLAIMED", "OPEN"], "open and claimed cards must precede closed cards"
-    assert "ledger-drift: card loop cut at 60s limit; 2 cards not read" in lines
-    assert f"D1 CLAIMED open; {URL} MERGED {MERGED_AT}" in lines
-    assert f"D1 OPEN open; {URL} MERGED {MERGED_AT}" in lines
-    assert not any(line.startswith("D6 ") for line in lines), lines
-    assert lines[-1] == "ledger-drift: 4 findings"
+    return timeouts, capsys.readouterr().out.splitlines()
 
 
-@pytest.mark.parametrize("status", ["open", "claimed", "closed"])
-@pytest.mark.parametrize("unread_reason", ["budget", "error"])
-def test_unread_card_is_unknown_not_an_empty_card(
+def full_page(*events: dict) -> tuple[dict, None]:
+    return dict(events=list(events), truncated=True), None
+
+
+AT_TWO = "2026-11-01T10:02:00.000Z"
+
+
+def test_a_failed_link_page_keeps_what_was_read_and_is_not_clean(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
-    status: str, unread_reason: str,
 ) -> None:
+    pages = [full_page(link_event(2, "ITEM2", AT_TWO, pr_url(2))),
+             (None, "ledger unreadable: boom")]
+    timeouts, lines = run_on_pages(load_drift(), tmp_path, monkeypatch, capsys, pages)
+    assert len(timeouts) == 2, "no page is asked for after a failed one"
+    assert lines[0] == (
+        "ledger-drift: PR links not all read: ledger unreadable: boom; 1 link events read, "
+        "the number not read is unknown, so D1 and D6 may miss items"
+    )
+    assert f"D1 ITEM2 open; {pr_url(2)} MERGED {MERGED_AT}" in lines
+    assert lines[-1] == "ledger-drift: 2 findings"
+
+
+def test_link_reading_stops_at_its_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    pages = [full_page(link_event(3, "ITEM3", "2026-11-01T10:03:00.000Z", pr_url(3))),
+             full_page(link_event(2, "ITEM2", AT_TWO, pr_url(2)))]
+    timeouts, lines = run_on_pages(
+        load_drift(), tmp_path, monkeypatch, capsys, pages, seconds=40
+    )
+    assert timeouts == [30, 20], "a page keeps 30 s, cut to what is left of the budget"
+    assert lines[0] == (
+        "ledger-drift: PR links not all read: the 60s budget ran out; 2 link events read, "
+        "the number not read is unknown, so D1 and D6 may miss items"
+    )
+
+
+@pytest.mark.parametrize("at", [None, "yesterday"])
+def test_a_full_page_with_no_readable_time_is_reported_as_not_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    at: str | None,
+) -> None:
+    pages = [full_page(link_event(2, "ITEM2", at, pr_url(2)))]
+    timeouts, lines = run_on_pages(load_drift(), tmp_path, monkeypatch, capsys, pages)
+    assert len(timeouts) == 1
+    assert lines[0].startswith(
+        "ledger-drift: PR links not all read: a page has no readable time to page from;"
+    ), lines
+
+
+def test_the_links_are_the_ones_a_card_shows(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    monkeypatch.syspath_prepend(str(ROOT / "skills" / "_lib"))
+    from ledger.card import _projected_links
+
     drift = load_drift()
-    ticks = iter([0.0, 60.0])
-    checked_cards = []
-
-    def ledger(db, argv, timeout=drift.LEDGER_TIMEOUT_SEC):
-        if argv[0] == "query":
-            return dict(items=[dict(item_id="UNKNOWN", status=status)]), None
-        if argv[0] == "export-item":
-            return {}, None
-        assert unread_reason == "error", "an exhausted budget must not start a card read"
-        return None, "ledger unreadable: timed out"
-
-    original_links = drift._pr_links
-
-    def links(card):
-        checked_cards.append(card)
-        return original_links(card)
-
-    monkeypatch.setattr(
-        drift, "monotonic",
-        lambda: next(ticks) if unread_reason == "budget" else 0.0, raising=False,
-    )
-    monkeypatch.setattr(drift, "_ledger_json", ledger)
-    monkeypatch.setattr(drift, "_gh_json", lambda argv, cache: [])
-    monkeypatch.setattr(drift, "_pr_links", links)
-    assert drift.main(["--scratch", str(tmp_path), "--repo", "acme/repo"]) == 0
-    lines = capsys.readouterr().out.splitlines()
-    assert checked_cards == [], "unread cards must not undergo link checks as empty cards"
-    assert not any(line.startswith(("D1 ", "D6 ")) for line in lines), lines
-    expected = (
-        "ledger-drift: card loop cut at 60s limit; 1 cards not read"
-        if unread_reason == "budget" else "ledger-drift: ledger unreadable: timed out"
-    )
-    assert expected in lines, lines
-    if status == "claimed":
-        assert any(line.startswith("D2 UNKNOWN claimed by -;") for line in lines), lines
+    linked, done = "item.linked", "loop.done"
+    # Each row: event id, kind, payload. One item, in the order the ledger holds them.
+    rows = [
+        (1, done, dict(operation="build", target=pr_url(1))),
+        (2, linked, dict(rel="pr", target=pr_url(2))),
+        (3, linked, dict(rel="branch", target=pr_url(3))),
+        (4, done, dict(operation="review", target=pr_url(4))),
+        (5, linked, dict(rel="pr", target=pr_url(2))),
+        (6, done, dict(operation="build", target=pr_url(2))),
+        (7, linked, dict(rel="pr", target=pr_url(1))),
+        (8, done, dict(operation="build", target=pr_url(8))),
+        (9, done, dict(operation="build", target=pr_url(8))),
+        (10, done, dict(operation="build")),
+    ]
+    events = [SimpleNamespace(id=i, kind=kind, payload=payload) for i, kind, payload in rows]
+    card = [
+        row["target"] for row in _projected_links(events)
+        if row["rel"] == "pr" and row["target"]
+    ]
+    listed = [dict(id=i, item_id="ITEM1", kind=kind, payload=payload) for i, kind, payload in rows]
+    assert drift._pr_links_by_item(list(reversed(listed))) == {"ITEM1": card}
+    assert card == [pr_url(2), pr_url(2), pr_url(1), pr_url(8)]
 
 
 def test_export_item_keeps_the_short_limit_and_reports_claim_age_unknown(rig: Rig) -> None:

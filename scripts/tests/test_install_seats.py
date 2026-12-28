@@ -187,6 +187,23 @@ def assert_both_removed(release: Path, account: Account, before: dict[str, str])
     assert entries(account) == before
 
 
+# The fixtures
+
+
+def test_git_in_an_account_refuses_every_real_host(
+    account: Account, local: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the redirect and without it. The name is reserved, so a broken fixture finds no host either."""
+    monkeypatch.setitem(os.environ, "LC_ALL", "C")
+    for emptied in (False, True):
+        if emptied:
+            write(account.folder / ".gitconfig", "")
+        for address, protocol in (("https://skills.invalid/example/skills.git", "https"),
+                                  ("git@skills.invalid:example/skills.git", "ssh")):
+            assert local.git(str(account.folder), "ls-remote", address) == (
+                128, "", f"fatal: transport '{protocol}' not allowed")
+
+
 # Install
 
 
@@ -300,9 +317,13 @@ STATES: dict[str, tuple[str, Callable[[Path], bytes | None]]] = {
     "a folder": ("refused", lambda good: registered(str(good.parent))),
     "not executable": ("refused", lambda good: registered(str(good.parent / "brief.md"))),
     "not UTF-8": ("refused", lambda good: registered(str(good)).replace(b"}", b', "\xff": 1}')),
+    # The state above also has an extra key, so it is refused by lenient decoding too; this one is not.
+    "not UTF-8, beside a program of the replaced name": ("refused", lambda good: registered(
+        str(executable(good.with_name("program\ufffd"), 'echo "program: $*"\n'))).replace(b"\\ufffd", b"\xff")),
     "a byte order mark": ("refused", lambda good: b"\xef\xbb\xbf" + registered(str(good))),
     "not JSON": ("refused", lambda good: b"launcher"),
     "not an object": ("refused", lambda good: b"[]"),
+    "a list that is not empty": ("refused", lambda good: b'["launcher"]'),
     "nested too deep": ("refused", lambda good: b"[" * 200000),
 }
 
@@ -917,6 +938,19 @@ def test_the_launcher_must_be_executable_at_head_and_in_the_checkout(
         message = refused(release, account, "install_not_a_release", *args)
         assert ("is not an executable regular file" in message) is at_head
         assert ("this release does not hold an executable" in message) is not at_head
+
+
+def test_a_linked_launcher_is_not_the_releases(
+    looped: Path, account: Account, local: types.ModuleType, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A whole run already refuses it as a changed file, so the launcher check is asked on its own."""
+    (looped / LAUNCHER).rename(looped / "scripts/elsewhere")
+    (looped / LAUNCHER).symlink_to("elsewhere")
+    seats_refusals(looped, account, "install_checkout_modified")
+    with pytest.raises(SystemExit) as end:
+        local.check_launcher(str(looped))
+    assert end.value.code == 2
+    assert f"{looped}/{LAUNCHER} is not an executable regular file" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("args", [("--seats",), FLAG])

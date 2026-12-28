@@ -356,7 +356,9 @@ def test_every_shell_call_site_builds_through_the_check(caller: str) -> None:
 # Shell comments are not matched. One that follows code on its line is dropped
 # only when the quotes on both sides of it pair and no quoted text before it runs
 # a command; otherwise the whole line is searched. Quoted text that printf or echo
-# prints is not matched either, unless it is piped on.
+# prints is not matched either, unless it is piped on, by the command itself or by
+# a group, loop or condition that closes on the same line. Text piped into a shell
+# is searched as shell code.
 #
 # Accepted limits, not matched:
 #   - a next word that is no known subcommand (WORDS), such as rename-workspace,
@@ -364,6 +366,8 @@ def test_every_shell_call_site_builds_through_the_check(caller: str) -> None:
 #   - a launch through xargs, sudo or nice, when no known subcommand follows cmux
 #   - a string or f-string command handed to a shell from Python, when no known
 #     subcommand follows cmux
+#   - printed text that reaches an interpreter another way: through a group that
+#     closes on a later line, a substitution such as <(printf ...), or a file
 #
 # A cmux program is the word cmux, a path that ends in /cmux (in quotes when it
 # holds a space or a variable), or a variable whose name holds "cmux" or whose
@@ -427,9 +431,18 @@ _TEXT = r"""(?:'[^']*'|"(?:[^"\\$`]|\\[\s\S]|\$(?!\())*")"""
 COMMENT = re.compile(
     rf"""((?:[^\s'"\\]|\\.|{_TEXT}|\s(?!\#))*)\s\#(?:[^'"]|'[^']*'|"[^"]*")*"""
 )
-PRINTED = re.compile(
+_PRINT = (
     r"(?:^|[;&|{(]|\b(?:then|else|do)\s)[ \t]*(?:printf|echo)\s"
-    rf"""(?:[^'"`\\\n|;&()]|\\[\s\S]|>&\d|{_TEXT})*(?=\|\||[;&)\n]|\Z)""",
+    rf"""(?:[^'"`\\\n|;&()]|\\[\s\S]|>&\d|{_TEXT})*"""
+)
+PRINTED = re.compile(
+    _PRINT + r"(?=\|\||(?<!>)&|[;)\n]|\Z)"
+    r"(?!(?:[^\n]|\\\n)*(?:[)}]|\b(?:done|fi|esac)\b)(?:[^|\n]|\\\n)*\|(?!\|))",
+    re.MULTILINE,
+)
+PRINTED_TO_SHELL = re.compile(
+    _PRINT + r"(?=(?:[^\n]|\\\n)*(?<!\|)\|&?(?:\s|\\\n)*"
+    r"(?:env\s+)?(?:\S*/)?(?:ba|da|k|z)?sh(?:[\s;)]|\Z))",
     re.MULTILINE,
 )
 CHECKED_BUILD = re.compile(r"\bcmux_build\s+cmux_call_\w+\s+\"\$\w+\"")
@@ -451,7 +464,13 @@ def shell_code(text: str) -> str:
     def unprinted(command: re.Match[str]) -> str:
         return re.sub(_TEXT, lambda quoted: "''" + "\n" * quoted[0].count("\n"), command[0])
 
-    return PRINTED.sub(unprinted, "\n".join(map(uncommented, text.split("\n"))))
+    def as_code(command: re.Match[str]) -> str:
+        return re.sub(
+            _TEXT, lambda quoted: f";{quoted[0][1:-1]};".replace("\\n", ";"), command[0]
+        )
+
+    text = "\n".join(map(uncommented, text.split("\n")))
+    return PRINTED.sub(unprinted, PRINTED_TO_SHELL.sub(as_code, text))
 
 
 def shell_direct_calls(text: str) -> list[int]:
@@ -598,6 +617,22 @@ def test_the_part_makes_no_direct_cmux_call_outside_the_calls_files() -> None:
     "echo ' # '; cmux ping",
     "of the text # last'; cmux send --workspace \"$ws\"",
     'x="$(f "a # b")"; cmux ping "c"',
+    "printf 'run([\"cmux\", \"ping\"])' 2>&1 | python3",
+    'printf \'%s\' "`cmux ping`"',
+    """{ printf 'run(["cmux", "ping"])'; } | python3""",
+    """(echo 'run(["cmux", "ping"])') 2>&1 | python3""",
+    """if true; then printf 'run(["cmux", "ping"])'; fi | python3""",
+    "printf 'cmux ping' | sh",
+    "printf 'true\\ncmux ping\\n' 2>&1 | bash",
+    "printf 'cmux ping' |& sh",
+    "printf 'cmux ping' |\n  sh",
+    "printf 'cmux ping' | env bash",
+    "printf 'cmux ping' | /bin/sh",
+    "{ printf 'cmux ping'; } \\\n  | sh",
+    "printf 'cmux ping' | \\\n  sh",
+    """{ printf 'run(["cmux", "ping"])'; } \\\n  | python3""",
+    """{ printf 'run(["cmux", "ping"])'; } 2>&1 \\\n  | python3""",
+    """{ printf 'run(["cmux", "ping"])'; \\\n  } | python3""",
 ])
 def test_a_direct_shell_call_is_found(line: str) -> None:
     assert shell_direct_calls(f"first=1\n{line}\nlast=1\n") == [2]
@@ -621,9 +656,21 @@ def test_a_direct_shell_call_is_found(line: str) -> None:
     """echo 'run(["cmux", "ping"])' >&2""",
     """[ -n "$1" ] || { printf 'run(["cmux", "ping"])\\n' || exit 2; }""",
     """printf 'first\nrun(["cmux", "ping"])\n'""",
+    """if true; then printf 'run(["cmux", "ping"])'; fi""",
+    """printf '%s' \\\n  'run(["cmux", "ping"])'""",
+    r'printf "a \"b\" run([cmux, 1])"',
+    r'f \"  # then cmux send types the text',
+    'refuse "unknown; if cmux refuses the close, run it again"',
+    """{ printf 'run(["cmux", "ping"])'; } || exit 2""",
+    "printf 'cmux ping' || sh cleanup",
+    "printf 'cmux ping' | sh-quote",
 ])
 def test_a_shell_line_that_makes_no_direct_call_is_left_alone(line: str) -> None:
     assert shell_direct_calls(line + "\n") == []
+
+
+def test_printed_lines_still_count_in_the_line_number() -> None:
+    assert shell_direct_calls("printf 'a\nb'\ncmux ping\n") == [3]
 
 
 @pytest.mark.parametrize("line", [

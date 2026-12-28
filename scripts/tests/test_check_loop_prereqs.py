@@ -1468,6 +1468,13 @@ def test_an_optional_file_set_to_null_is_not_said_to_be_there(harness_root, tmp_
     assert result.status == "NOTE" and "not set: the calibration file" + ROOT_LIMIT in result.text
 
 
+@pytest.mark.parametrize("value", ["~/no-such-reports", "no-such-reports", None])
+def test_a_report_folder_that_is_not_there_passes(harness_root, tmp_path, value):
+    fill(harness_root)
+    session_config(tmp_path, report_dir=value)
+    assert unchanged(tmp_path, prereqs.check_harness_root).status == "PASS"
+
+
 @pytest.mark.parametrize("key", TRUST)
 def test_a_trust_standard_set_to_null_is_a_gap(harness_root, tmp_path, key):
     fill(harness_root)
@@ -1525,7 +1532,7 @@ def test_each_fault_of_the_resolved_paths_has_its_own_reason(tmp_path):
     def judge(**paths):
         return prereqs.judge_harness_paths({**trust, **paths})
 
-    assert judge(harness_root=root, roadmaps=root, memory_index=absent) is None
+    assert judge(harness_root=root, roadmaps=root, memory_index=absent, report_dir=absent) is None
     assert judge(roadmaps=root) == NO_PATHS
     assert judge(harness_root=absent) == NOT_THERE
     assert judge(harness_root=root, roadmaps=absent) == NOT_THERE

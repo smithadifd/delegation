@@ -4,7 +4,7 @@
 |---|---|
 | `skills/session-handoff/SKILL.md` | this playbook — the flow, the decisions, the close checklist, the NEEDS-YOU shape |
 | `skills/session-handoff/config.json` | `harness_root` and bare root-scoped keys resolved by `harness_paths.py`, local report / mirror paths, and the `wakeup_report` switch. Transport configuration belongs to the declared question adapter |
-| `~/claude-toolkit/skills/session-handoff/harness_paths.py` | resolve configured root paths; no root exits 2. `--write` requires a configured, creatable `report_dir` (exit 3 `harness_paths_report_dir_unusable`) but never requires a SoT. `--report-only-if-sot-absent` is accepted and ignored. `--init-root` remains explicit. Read-only/headless commands retain their own contracts. |
+| `~/claude-toolkit/skills/session-handoff/harness_paths.py` | resolve configured root paths and the close's `report_dir` (last key); no root exits 2. No `report_dir` in the `harness_paths.py` print means stop and show its stderr reason, never the default folder. `--write` requires a configured, creatable `report_dir` (exit 3 `harness_paths_report_dir_unusable`) but never requires a SoT. `--report-only-if-sot-absent` is accepted and ignored. `--init-root` remains explicit. Read-only/headless commands retain their own contracts. |
 | `skills/session-handoff/stage1_stamp.py` | validate one pending session stamp and exclusively create the stage-1 file; identical bytes no-op, other existing bytes `stage1_exists` |
 | `skills/session-handoff/delivery.py` | `--stage1` required, optional `--paste-block` kickoff; validate before adapters, finalize a separate stamp, report and own mirror; never open or write the SoT |
 | `skills/session-handoff/close_ledger.py` | bounded, fail-open `session.closed` from line 1 of the final stamp, keyed on its filename and session |
@@ -47,7 +47,7 @@
 | `skills/orchestrate/SKILL.md` (§ Decision write-back) | (AJ10b) the write-side rule step 2b's DECISIONS-terminality check enforces from the read side (read-only) |
 | `scripts/row-item.sh decisions-show <ID>` | receipt read for step 2b, digest and wave-card; `--head <head40>` reads only that head's proposal for pre-merge review. Common `--harness`/`--agent` and configured ledger required. Missing/unreadable/malformed output never falls back to markdown |
 | `harness_root.memory_index` | prior state, reconciled against live (read-only; a `~/.claude` path derived from the resolved root) |
-| `~/.claude/logs/session-handoff/<date>.md` | the dry-run report (only write target until `--write`); carries the v3 NEEDS-YOU banner + HANDOFF projection |
-| Session Artifact-publishing tool (primary) / `~/.claude/logs/session-handoff/wave-cards/<date>.html` (fallback, noted explicitly when used) | the regenerated wave-card HTML artifact (step 3b/c) — a report deliverable, not a SoT edit |
+| `<report_dir>/<date>.md` | the dry-run report (only write target until `--write`); carries the v3 NEEDS-YOU banner + HANDOFF projection |
+| Session Artifact-publishing tool (primary) / `<report_dir>/wave-cards/<date>.html` (fallback, noted explicitly when used) | the regenerated wave-card HTML artifact (step 3b/c) — a report deliverable, not a SoT edit |
 | `<handoff_mirror_path>/<YYYY-MM-DD>-<sot-stem>-session<N>.md` (config `handoff_mirror_path`, a directory) | (AJ12a) this session's own per-session mirror file — never another session's; regenerated whole, never parsed back |
 | `<handoff_mirror_index_path>` (config `handoff_mirror_index_path`, default `~/Desktop/CLAUDE-NEXT.md`) | (AJ12a) the regenerated union index over the mirror directory — Andrew's unchanged glance-path; built from a directory listing, never from per-session file content |

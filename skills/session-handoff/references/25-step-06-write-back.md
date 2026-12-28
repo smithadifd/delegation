@@ -8,8 +8,10 @@ Under `--write`, after the final fresh-state guard below:
 1. Draft a UTF-8 stamp whose first line is `## Session #N`, with no other
    session heading and exactly one pending bounded delivery region.
 2. Exclusively create
-   `<report_dir>/<date>-<sot_stem>-session<N>-stamp-stage1.md`:
+   `<report_dir>/<date>-<sot_stem>-session<N>-stamp-stage1.md`, where
+   `<report_dir>` is the value `harness_paths.py` printed at step 1:
    `python3 ~/claude-toolkit/skills/session-handoff/stage1_stamp.py write --path <stage1-file> --session <N> --from <candidate-file>`.
+   No `report_dir` in the `harness_paths.py` print means stop and show its stderr reason, never the default folder.
    Identical bytes are a no-op; different bytes refuse `stage1_exists`.
    Envelope closes use the envelope report directory and include its exact
    stamp lines before creation. Invalid input writes nothing.
@@ -472,7 +474,7 @@ bytes and receipt inputs; a conflicting final stamp refuses replacement.
     ```
     python3 skills/session-handoff/delivery.py \
       --stage1 <stage1-file> --paste-block <kickoff-file> \
-      --report-dir <config report_dir> \
+      --report-dir <printed report_dir> \
       --wakeup-body <step 5b NEEDS-YOU banner (file or text)> \
       --date <YYYY-MM-DD> \
       --session <N> \
@@ -480,8 +482,9 @@ bytes and receipt inputs; a conflicting final stamp refuses replacement.
       [--items <step 3b items.json>]
     ```
     `--stage1` is the validated, exclusively created pending stamp file;
-    `--paste-block` is the optional saved kickoff. `--report-dir` is config
-    `report_dir`; `--wakeup-body` is the step 5b banner; `--date` is today;
+    `--paste-block` is the optional saved kickoff. `--report-dir` is the
+    `report_dir` that `harness_paths.py` printed; `--wakeup-body` is the step 5b
+    banner; `--date` is today;
     `--session` is this close's `(session #N)`. The helper first validates that
     exactly one matching canonical stamp contains the bounded pending delivery
     region. It executes every selected adapter, derives the truthful

@@ -349,30 +349,37 @@ def test_every_shell_call_site_builds_through_the_check(caller: str) -> None:
 # loop and the seats, the part that ships the seat scripts. All of them are read,
 # and one that cannot be read fails the test. The two calls files and the part's
 # own tests and fixtures may hold direct calls; the rest must be UTF-8, and its
-# shell and Python scripts are searched for the forms below. Messages and other
-# prose, a call assembled from pieces, and one handed to `eval` or `sh -c` as
-# text are not matched.
+# shell and Python scripts are searched for the forms below.
 #
-# Shell comments are not matched. One that follows code on its line is dropped
-# only when the quotes on both sides of it pair and no quoted text before it runs
-# a command; otherwise the whole line is searched. Quoted text that printf or echo
-# prints is not matched either, unless it is piped on, by the command itself or by
-# a group, loop or condition that closes on the same line. Text piped into a shell
-# is searched as shell code.
+# Prose that spells a call is reported too, in a message, a comment after code or a
+# commented-out Python call, on purpose: telling prose from code by guessing hid
+# real calls. So nothing is taken out of a shell script on a guess; reword the prose
+# instead. The one thing left out is the start of a line that begins with a hash
+# sign, up to its first quote, backtick or dollar sign, where a quoted text that
+# began on an earlier line could end. Every line is searched as it stands, and again
+#   - with its messages (quoted texts that hold a space) taken out
+#   - with each quoted text read as code of its own, when a pipe, a here-string or a
+#     process substitution stands on the line where the text or its command starts or
+#     ends, whichever program reads it
 #
-# Accepted limits, not matched:
+# Limits, not matched:
+#   - a call assembled from pieces
+#   - a call handed to `eval` or `sh -c` as text
+#   - printed text that is read somewhere else: by a group or loop that closes on a
+#     later line, from a file or from a variable
 #   - a next word that is no known subcommand (WORDS), such as rename-workspace,
 #     unless the cmux program starts the shell command or the Python list
-#   - a launch through xargs, sudo or nice, when no known subcommand follows cmux
 #   - a string or f-string command handed to a shell from Python, when no known
 #     subcommand follows cmux
-#   - printed text that reaches an interpreter another way: through a group that
-#     closes on a later line, a substitution such as <(printf ...), or a file
 #
-# A cmux program is the word cmux, a path that ends in /cmux (in quotes when it
-# holds a space or a variable), or a variable whose name holds "cmux" or whose
-# default is cmux. A subcommand may stand in quotes. Shell forms:
-#   S1  a cmux program where a command starts, with an argument after it
+# A cmux program is the word cmux, a path that ends in /cmux (its folder may hold
+# quotes and variables), either one after a backslash, or a variable whose name holds
+# "cmux", whose default is cmux, or that the script sets to one of these. A
+# subcommand may stand in quotes. Shell forms:
+#   S1  a cmux program where a command starts, with an argument after it. A command
+#       starts at a line's start, after an operator, a keyword or a case pattern, and
+#       after a launcher (LAUNCHERS) with its options; assignments and redirections
+#       may stand before it.
 #   S2  a cmux program, wherever it stands, with a cmux subcommand after it
 #   S3  any variable with an unmistakable cmux subcommand after it
 # Python forms, in a .py file by its syntax tree:
@@ -390,106 +397,128 @@ SINGLE = ("new-workspace", "close-workspace", "close-surface", "list-pane-surfac
           "list-workspaces", "read-screen", "send-key")
 PAIRS = (("workspace", "list"), ("surface", "size"))
 WORDS = (*SINGLE, "send", "workspace", "surface", "--id-format")
+LAUNCHERS = ("builtin", "caffeinate", "doas", "env", "exec", "nice", "nohup", "setsid", "stdbuf",
+             "sudo", "time", "xargs", r"command(?!\s+-\w*v)")  # command -v only looks it up
 
-_VARIABLE = (r"\$(?:(?!cmux_call\b)\w*cmux\w*|\{(?!cmux_call\b)\w*cmux\w*(?::?[-=?+][^}]*)?\}"
+_VARIABLE = (r"\$(?:(?!cmux_call\b)\w*cmux\w*"
+             r"|\{(?!cmux_call\b)\w*cmux\w*(?:\[[^\]]*\])?(?::?[-=?+][^}]*)?\}"
              r"|\{\w+:?[-=](?:[^}]*/)?cmux\})")
-_LITERAL = r"(?:[\w.~/-]*/)?cmux"
 _QUOTED = r"""(?:"{0}"|'{0}'|{0})"""
 _VARIABLE_WORD = _QUOTED.replace("{0}", _VARIABLE)
-_LITERAL_WORD = rf"""(?:"(?:[^"]*/)?cmux"|'(?:[^']*/)?cmux'|{_LITERAL})"""
+_FOLDER = r"""(?:(?:"[^"]*"|'[^']*'|\\.|[\w.~/$@%+:,{}-])*/)?"""
+_LITERAL_WORD = rf"""{_FOLDER}(?:"(?:[^"]*/)?cmux"|'(?:[^']*/)?cmux'|\\?cmux)"""
 _Q = r"[\"']?"
 _SUBCOMMAND = rf"\s+{_Q}(?:" + "|".join(WORDS) + r")(?=[\s\"')]|$)"
 _UNMISTAKABLE = (
     rf"\s+(?:{_Q}--id-format{_Q}\s+\S+\s+)?{_Q}(?:(?:" + "|".join(SINGLE) + r")(?=[\s\"')]|$)"
     rf"|send{_Q}\s+{_Q}--|" + "|".join(rf"{one}{_Q}\s+{_Q}{two}\b" for one, two in PAIRS) + ")"
 )
+_ASSIGNMENT = (
+    r"""\w+=(?:"[^"]*"|'[^']*'|[^\s"'])*(?:"(?![^"]*")\S*|'(?![^']*')\S*)?"""
+)
+_REDIRECTION = r"\d*[<>][<>&|]*\s*[^\s<>&|]+"
+_BEFORE = rf"(?:(?:{_ASSIGNMENT}|{_REDIRECTION})\s+)*"
+_OPTIONS = rf"(?:(?:{_ASSIGNMENT}|{_REDIRECTION}|-\S*(?:\s+[^\s=<>-][^\s=<>]*)?)\s+)*"
 _START = (
-    r"(?:^|[;|&({!`]|\b(?:if|elif|while|until|then|else|do|exec|command|env|nohup|time)\s"
-    r"|\btimeout\s+\S+\s)\s*(?:\w+=\S*\s+)*(?:timeout\s+\S+\s+)?"
+    r"(?:^|[;|&({!`)]|\b(?:if|elif|while|until|then|else|do|coproc)\s"
+    rf"|\b(?:{'|'.join(LAUNCHERS)})\s+{_OPTIONS}|\btimeout\s+{_OPTIONS}\S+\s)\s*{_BEFORE}"
 )
 SHELL_FORMS = tuple(re.compile(form, re.IGNORECASE) for form in (
     rf"{_START}{_VARIABLE_WORD}\s+[^\s)=]",
     rf"{_VARIABLE_WORD}{_SUBCOMMAND}",
     r"\$\{?\w+(?:\[[^\]]*\])?\}?[\"']?" + _UNMISTAKABLE,
-))
-# The word cmux inside a longer quoted text is a message, not a program, so these
-# two forms are searched for with such texts taken out. A quoted path to cmux stays.
-SHELL_WORDS = tuple(re.compile(form, re.IGNORECASE) for form in (
     rf"{_START}{_LITERAL_WORD}\s+[^\s)=]",
     rf"(?:^|[\s(]){_LITERAL_WORD}{_SUBCOMMAND}",
 ))
 MESSAGE = re.compile(
-    r"""(?<![^\s=(])(?!'[^']*/cmux'|"[^"]*/cmux")"""
-    r"""(?:'[^']*\s[^']*'|"(?:(?!\$\()[^"`])*\s(?:(?!\$\()[^"`])*\")"""
+    r"""(?<![^\s=(])(?:'[^']*\s[^']*'|"(?:(?!\$\()[^"`])*\s(?:(?!\$\()[^"`])*\")"""
 )
 _ITEM = r"""\s*(?:["'](?:[^"'\n]*/)?cmux["']|\w*cmux\w*)\s*,\s*"""
 SHELL_PYTHON = re.compile(
     rf"""\[{_ITEM}[^\s\]]|[\[(,]{_ITEM}["'](?:{"|".join(WORDS)})["']""", re.IGNORECASE
 )
-# Quoted text that runs no command of its own.
-_TEXT = r"""(?:'[^']*'|"(?:[^"\\$`]|\\[\s\S]|\$(?!\())*")"""
-COMMENT = re.compile(
-    rf"""((?:[^\s'"\\]|\\.|{_TEXT}|\s(?!\#))*)\s\#(?:[^'"]|'[^']*'|"[^"]*")*"""
-)
-_PRINT = (
-    r"(?:^|[;&|{(]|\b(?:then|else|do)\s)[ \t]*(?:printf|echo)\s"
-    rf"""(?:[^'"`\\\n|;&()]|\\[\s\S]|>&\d|{_TEXT})*"""
-)
-PRINTED = re.compile(
-    _PRINT + r"(?=\|\||(?<!>)&|[;)\n]|\Z)"
-    r"(?!(?:[^\n]|\\\n)*(?:[)}]|\b(?:done|fi|esac)\b)(?:[^|\n]|\\\n)*\|(?!\|))",
-    re.MULTILINE,
-)
-PRINTED_TO_SHELL = re.compile(
-    _PRINT + r"(?=(?:[^\n]|\\\n)*(?<!\|)\|&?(?:\s|\\\n)*"
-    r"(?:env\s+)?(?:\S*/)?(?:ba|da|k|z)?sh(?:[\s;)]|\Z))",
-    re.MULTILINE,
-)
+COMMENT_START = re.compile(r"""\s*#[^'"`$]*""")
 CHECKED_BUILD = re.compile(r"\bcmux_build\s+cmux_call_\w+\s+\"\$\w+\"")
+SET_TO_CMUX = re.compile(
+    rf"""\b(\w+)=(?:{_VARIABLE_WORD}|{_LITERAL_WORD}"""
+    r"""|["']?\$\((?:command\s+-v|which|type\s+-P)\s+cmux\b[^)]*\)["']?)(?=[\s;&|)]|$)""",
+    re.IGNORECASE | re.MULTILINE,
+)
+QUOTED_TEXT = re.compile(r"""'[^']*'|"(?:[^"\\]|\\[\s\S])*\"""")
+# The rest of a line and of the lines that continue it; the second one also runs
+# over the line ends inside quoted texts.
+LINE = re.compile(r"(?:[^\\\n]|\\[\s\S])*")
+STATEMENT = re.compile(rf"""(?:[^'"\\\n]|\\[\s\S]|{QUOTED_TEXT.pattern})*[^\n]*""")
+PIPED = re.compile(r"(?<!\|)\|(?!\|)|<<<|[<>]\(")
 PROGRAM_TEXT = re.compile(r"(?:.*/)?cmux")
 RUNNERS = {"run", "Popen", "call", "check_call", "check_output", "system", "popen", "getoutput",
            "getstatusoutput", "create_subprocess_shell", "split"}
-COMMAND_LINE = re.compile(rf"(?:^|[\s;|&(]){_LITERAL_WORD}{_SUBCOMMAND}")
+COMMAND_LINE = re.compile(rf"(?:^|[\s;|&(])(?:{_LITERAL_WORD}|\S*/cmux){_SUBCOMMAND}")
 
 
-def shell_code(text: str) -> str:
-    """The shell text without its comments and printed texts, line for line."""
+def joined_lines(text: str) -> list[tuple[int, str]]:
+    """Each line's number and text, a continued line with the lines after it.
 
-    def uncommented(line: str) -> str:
-        if line.lstrip().startswith("#"):
-            return ""
-        comment = COMMENT.fullmatch(line)
-        return comment[1] if comment else line
+    A comment does not continue, and a hash sign may start one, so the line after
+    a backslash is listed by itself as well when a hash sign stands before it.
+    """
+    lines = text.split("\n")
+    joined = []
+    for start in range(len(lines)):
+        before = lines[start - 1] if start else ""
+        if before.endswith("\\") and "#" not in before and not before.endswith("\\\\"):
+            continue
+        line, last = lines[start], start
+        while line.endswith("\\") and last + 1 < len(lines):
+            last += 1
+            line = line[:-1] + " " + lines[last]
+        joined.append((start + 1, line))
+    return joined
 
-    def unprinted(command: re.Match[str]) -> str:
-        return re.sub(_TEXT, lambda quoted: "''" + "\n" * quoted[0].count("\n"), command[0])
 
-    def as_code(command: re.Match[str]) -> str:
-        return re.sub(
-            _TEXT, lambda quoted: f";{quoted[0][1:-1]};".replace("\\n", ";"), command[0]
+def quoted_code(text: str) -> list[tuple[int, str]]:
+    """The quoted texts something may read as code: line number and command each.
+
+    Every quote is tried as the start of one, so none depends on how the quotes
+    before it pair. One that follows a word is more likely an end or an apostrophe,
+    so it is tried on its own line only.
+    """
+    commands = []
+    for quote in re.finditer("[\"']", text):
+        start = quote.start()
+        line_start = text.rfind("\n", 0, start) + 1
+        while text.endswith("\\\n", 0, line_start):
+            line_start = text.rfind("\n", 0, line_start - 1) + 1
+        opens = start == 0 or text[start - 1] in " \t\n=([{;|&<>$,"
+        statement = (STATEMENT if opens else LINE).match(text, start)[0]
+        on_its_lines = QUOTED_TEXT.sub(
+            lambda quoted: "" if "\n" in quoted[0] else quoted[0], statement
         )
-
-    text = "\n".join(map(uncommented, text.split("\n")))
-    return PRINTED.sub(unprinted, PRINTED_TO_SHELL.sub(as_code, text))
+        if not PIPED.search(text[line_start:start] + on_its_lines):
+            continue
+        whole = QUOTED_TEXT.match(statement)
+        code = f";{whole[0][1:-1]};" if whole else ";"
+        code += LINE.match(statement, whole.end() if whole else 1)[0]
+        number = text.count("\n", 0, start)
+        first = text.count("\n", 0, line_start) + 1
+        for offset, line in joined_lines(code):
+            at = first if offset == 1 else number + offset
+            commands += [(at, command) for command in (line, *re.split(r"\\[nrt]", line))]
+    return commands
 
 
 def shell_direct_calls(text: str) -> list[int]:
     """The line numbers of the shell text's direct cmux calls."""
-    text = shell_code(text)
     found = {text.count("\n", 0, match.start()) + 1 for match in SHELL_PYTHON.finditer(text)}
-    line, first = "", 1
-    for number, part in enumerate(text.split("\n"), 1):
-        line, first = (line + part, first) if line else (part, number)
-        if line.endswith("\\"):
-            line = line[:-1] + " "
-            continue
-        code = CHECKED_BUILD.sub("cmux_build", line)
-        spoken = MESSAGE.sub("''", code)
-        if any(form.search(code) for form in SHELL_FORMS) or any(
-            form.search(spoken) for form in SHELL_WORDS
-        ):
-            found.add(first)
-        line = ""
+    names = "|".join({match[1] for match in SET_TO_CMUX.finditer(text)})
+    if names:
+        text = re.sub(rf"(\$\{{?)(?:{names})\b", r"\1cmux", text)
+    for number, line in joined_lines(text) + quoted_code(text):
+        comment = COMMENT_START.match(line)
+        code = CHECKED_BUILD.sub("cmux_build", line[comment.end():] if comment else line)
+        readings = (code, MESSAGE.sub("''", code))
+        if any(form.search(reading) for form in SHELL_FORMS for reading in readings):
+            found.add(number)
     return sorted(found)
 
 
@@ -633,6 +662,60 @@ def test_the_part_makes_no_direct_cmux_call_outside_the_calls_files() -> None:
     """{ printf 'run(["cmux", "ping"])'; } \\\n  | python3""",
     """{ printf 'run(["cmux", "ping"])'; } 2>&1 \\\n  | python3""",
     """{ printf 'run(["cmux", "ping"])'; \\\n  } | python3""",
+    # Prose that spells a call, reported on purpose.
+    "  printf 'unknown; if cmux refuses the close, run it again\\n' >&2",
+    '# subprocess.run(["cmux", "ping"])',
+    'shift  # subprocess.run(["cmux", "ping"])',
+    'shift  # then cmux send types the text',
+    'printf "subprocess.run([cmux, 1])\\n"',
+    """echo 'run(["cmux", "ping"])' >&2""",
+    """[ -n "$1" ] || { printf 'run(["cmux", "ping"])\\n' || exit 2; }""",
+    """if true; then printf 'run(["cmux", "ping"])'; fi""",
+    r'printf "a \"b\" run([cmux, 1])"',
+    r'f \"  # then cmux send types the text',
+    'refuse "unknown; if cmux refuses the close, run it again"',
+    """{ printf 'run(["cmux", "ping"])'; } || exit 2""",
+    "printf 'cmux ping' | sh-quote",
+    # Forms that were missed, or that a removal hid.
+    'printf \'cmux ping\' | "sh"',
+    "printf 'cmux ping' | command sh",
+    "printf 'cmux ping' | sudo sh",
+    'printf \'cmux ping\' | "$SHELL"',
+    "printf 'cmux ping' | xargs -I{} sh -c '{}'",
+    "printf 'cmux ping\\n' | while read -r line; do $line; done",
+    "sh <<<'cmux ping'",
+    "sh < <(printf 'cmux ping')",
+    "printf 'cmux ping\ntrue\n' | sudo sh",
+    "printf 'cmux ping\n' \\\n  'a\nb' | sh",
+    'echo "it\'s" | sh -c "cmux ping"',
+    "printf 'cmux send failed\\n' >&2; true | sh",
+    'f "a word $(cmux ping) and more"',
+    "echo a \\\n#b; cmux ping 'x'",
+    'a) cmux ping ;;',
+    'case $x in a|b) "$cmux_bin" ping ;; esac',
+    'coproc cmux ping',
+    '>/dev/null cmux ping',
+    '2>&1 >>log A=1 cmux ping',
+    "A='b c' cmux ping",
+    'env -i cmux ping',
+    'env -i A=1 -u B cmux ping',
+    'retire_run command -p cmux ping',
+    'sudo -u user cmux ping',
+    'sudo -p "a password:" cmux ping',
+    'nice -n 5 cmux ping',
+    'xargs -0 cmux ping',
+    'retire_run timeout -k 1 5 cmux ping',
+    r'\cmux ping',
+    '$folder/cmux ping',
+    '"${folder}"/bin/cmux ping',
+    '"/Applications/a directory"/cmux ping',
+    "retire_run '/Applications/a directory'/cmux surface focus",
+    r'/Applications/a\ directory/cmux ping',
+    '"$(brew --prefix)/bin/cmux" ping',
+    '"${cmux_command[@]}" ping',
+    'tool=cmux; "$tool" ping',
+    'tool="${CMUX_BIN:-cmux}"; ${tool} ping',
+    'tool=$(command -v cmux); $tool ping',
 ])
 def test_a_direct_shell_call_is_found(line: str) -> None:
     assert shell_direct_calls(f"first=1\n{line}\nlast=1\n") == [2]
@@ -645,28 +728,35 @@ def test_a_direct_shell_call_is_found(line: str) -> None:
     '# cmux send --workspace "$ws" types the text',
     "printf 'cmux send to %s failed\\n' \"$target\" >&2",
     'refuse "cmux send to $target failed"',
-    "  printf 'unknown; if cmux refuses the close, run it again\\n' >&2",
     'python3 "$watcher" --cmux "$cmux_bin" --workspace "$ws"',
     'cmux_bin=cmux',
     '[ -n "$cmux_bin" ] || exit 2',
-    '# subprocess.run(["cmux", "ping"])',
-    'shift  # subprocess.run(["cmux", "ping"])',
-    'shift  # then cmux send types the text',
-    'printf "subprocess.run([cmux, 1])\\n"',
-    """echo 'run(["cmux", "ping"])' >&2""",
-    """[ -n "$1" ] || { printf 'run(["cmux", "ping"])\\n' || exit 2; }""",
-    """printf 'first\nrun(["cmux", "ping"])\n'""",
-    """if true; then printf 'run(["cmux", "ping"])'; fi""",
-    """printf '%s' \\\n  'run(["cmux", "ping"])'""",
-    r'printf "a \"b\" run([cmux, 1])"',
-    r'f \"  # then cmux send types the text',
-    'refuse "unknown; if cmux refuses the close, run it again"',
-    """{ printf 'run(["cmux", "ping"])'; } || exit 2""",
     "printf 'cmux ping' || sh cleanup",
-    "printf 'cmux ping' | sh-quote",
+    'command -v cmux >/dev/null 2>&1 || exit 2',
+    'tools=cmux; "$tool" ping',
+    '# then cmux send types the text',
+    'echo "$a" cmux 1 2\necho "$b" | wc',
+    'refuse "cmux send to $target failed" || true',
 ])
 def test_a_shell_line_that_makes_no_direct_call_is_left_alone(line: str) -> None:
     assert shell_direct_calls(line + "\n") == []
+
+
+# Each call stands on the second line of its case: a removal, or a quote that does not
+# pair, must not hide it.
+@pytest.mark.parametrize("lines", [
+    'printf \'first\nrun(["cmux", "ping"])\n\'',
+    'printf \'%s\' \\\n  \'run(["cmux", "ping"])\'',
+    "printf 'true\n# note\\ncmux ping' | sh",
+    'true  # note \\\ncmux ping',
+    "echo 'a\\\\\ncmux ping",
+    'echo "closing" >&2  # we don\'t wait\n"$cmux_bin" close-workspace\nexit 0  # that\'s all',
+    'printf "closing" >&2  # a 5" pane\n"$cmux_bin" close-workspace\nexit 0  # the 6" one',
+    '{\n  printf \'subprocess.run(["cmux", "ping"])\'\n} | python3',
+    "printf 'first\n# last'; cmux ping 'tail'",
+])
+def test_a_direct_shell_call_on_a_later_line_is_found_there(lines: str) -> None:
+    assert shell_direct_calls(f"first=1\n{lines}\nlast=1\n") == [3]
 
 
 def test_printed_lines_still_count_in_the_line_number() -> None:

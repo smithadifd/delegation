@@ -52,7 +52,7 @@ cmux_build() { # <function> <cmux> <value>...
   fi
 }
 
-# `cmux send` returns before Claude Code has drawn the typed text, so the
+# The send returns before Claude Code has drawn the typed text, so the
 # first read after the send can still show the empty input row (sampled on an
 # idle, unselected pane: the text appeared 64 to 126 ms after the send
 # returned). Only "typed text not visible" (detector exit 6) earns another
@@ -119,7 +119,7 @@ esac
 # reads as one of the statuses above (8 is reserved for "not idle; nothing
 # typed").
 if ! "${send_call[@]}" >/dev/null; then
-  printf 'safe_send_failed_send: cmux send to %s failed; text may be partly typed; Enter not pressed\n' "$target" >&2
+  printf 'safe_send_failed_send: the send to %s failed; text may be partly typed; Enter not pressed\n' "$target" >&2
   exit 10
 fi
 
@@ -163,7 +163,7 @@ case "$check_rc" in
 esac
 
 if ! "${enter_call[@]}" >/dev/null; then
-  printf 'safe_send_failed_enter: cmux send-key Enter to %s failed; text typed; Enter may not have been submitted\n' "$target" >&2
+  printf 'safe_send_failed_enter: the Enter key to %s failed; text typed; Enter may not have been submitted\n' "$target" >&2
   exit 11
 fi
 printf 'sent %s\n' "$target"

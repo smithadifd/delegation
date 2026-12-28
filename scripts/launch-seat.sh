@@ -2785,8 +2785,8 @@ run_census() {
   check_workspace_presence
 }
 
-# DC15: a launcher-created cmux workspace can vanish from `cmux workspace
-# list` while the seat process it launched stays alive (workspace:7,
+# DC15: a workspace the launcher created can vanish from cmux's workspace
+# list while the seat process it launched stays alive (workspace:7,
 # 2026-09-18 — see skills/launch-seat/references/08-known-failures.md). Read-only:
 # looks, never kills, never relaunches, never writes to the seat.
 check_workspace_presence() {
@@ -2814,8 +2814,8 @@ check_workspace_presence() {
   fi
   # DC15 r2: exact-id comparison, not a substring/boundary regex. A digit-only
   # boundary (any non-digit satisfies it) let `workspace:7a` and
-  # `workspace:7-2` false-match a tracked `workspace:7`. `cmux workspace
-  # list` emits (at least) one id per line, so split each line on
+  # `workspace:7-2` false-match a tracked `workspace:7`. cmux's workspace
+  # list emits (at least) one id per line, so split each line on
   # whitespace and require a whole field to equal the tracked id exactly —
   # a literal string compare, never a pattern, so no id needs escaping and
   # no id can partially match another.
@@ -2935,7 +2935,7 @@ report_pointer_unsent() {
   [ "$harness" != omp ] || print_rearm_instruction
   printf 'POINTER-TEXT: %s\n' "$pointer" >&2
   if [ "$pointer_inspect_pane" -eq 1 ]; then
-    printf 'INSPECT-PANE: workspace_uuid=%s read the pane first; the full pointer may sit typed but unsubmitted in the input line; if the pane cannot show it was submitted, treat it as unsent and submit or resend the POINTER-TEXT text (never send nothing; this line is not a cmux send)\n' \
+    printf 'INSPECT-PANE: workspace_uuid=%s read the pane first; the full pointer may sit typed but unsubmitted in the input line; if the pane cannot show it was submitted, treat it as unsent and submit or resend the POINTER-TEXT text (never send nothing; this line is not itself a send)\n' \
       "$launch_workspace_uuid" >&2
   fi
   if [ "$harness" = omp ]; then
@@ -3170,7 +3170,7 @@ retire_refusal_pid_state() {
 # running process.
 retire_print_unknown_pid_note() {
   [ "$1" = unknown ] || return 0
-  printf 'note: ps could not say whether pid %s is running; if cmux refuses the close on a running process, run it again with --force\n' \
+  printf 'note: ps could not say whether pid %s is running; if the close is refused on a running process, run it again with --force\n' \
     "${target_pid:-}" >&2
 }
 

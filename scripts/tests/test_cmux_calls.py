@@ -367,11 +367,10 @@ def test_every_shell_call_site_builds_through_the_check(caller: str) -> None:
 # Limits, not matched:
 #   - a call assembled from pieces, or spelled oddly: $'cmux', cm"ux", {cmux,ping},
 #     "$folder"cmux, \list-workspaces
-#   - a call that stands at the very start of quoted text another program runs (eval,
-#     sh, bash or zsh with -c, "$SHELL" -c, su -c, trap, a quoted ssh command) is not
-#     reported unless the program is a cmux-named variable or a lookup and a known
-#     subcommand follows. A here-string, a pipe and a process substitution into a
-#     shell are.
+#   - Known limit: a call that stands at the very start of quoted text another program
+#     runs (eval, sh, bash or zsh with -c, "$SHELL" -c, su -c, trap, a quoted ssh
+#     command) is not reliably reported. Some forms are; do not rely on it. A
+#     here-string, a pipe and a process substitution into a shell are.
 #   - other quoted text that begins with cmux: say "cmux list-workspaces;"
 #   - `"$program" send` without the `--` or an option after it, when nothing in the
 #     script says that the variable holds cmux

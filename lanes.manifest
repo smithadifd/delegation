@@ -1,4 +1,4 @@
-sha 86b961bbf2e6783240cd284aeffbc8bfa9647bc7
+sha a334c057557fa4cdc57c3c4aaa4fde2f569a0395
 9c6a1074821af7e3231a3540aacf6c7b97c6b8e6 .github/scripts/check_agent_frontmatter.py
 5043a29b6ac8990fa4172830b85e63042e1b4d0e .github/scripts/check_effort_pins.py
 fa87ed2e93d07274e0b19957445f14b3b9f13f21 .github/scripts/check_skill_descriptions.py

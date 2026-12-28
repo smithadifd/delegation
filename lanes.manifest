@@ -1,4 +1,4 @@
-sha 7ecd8d23a5b0e671e4a872e85ce6ad8ffc934e55
+sha 0f190e70520d3108b2155561c004b81c34643ff3
 9c6a1074821af7e3231a3540aacf6c7b97c6b8e6 .github/scripts/check_agent_frontmatter.py
 5043a29b6ac8990fa4172830b85e63042e1b4d0e .github/scripts/check_effort_pins.py
 fa87ed2e93d07274e0b19957445f14b3b9f13f21 .github/scripts/check_skill_descriptions.py
@@ -102,7 +102,7 @@ db7c49b91f86abfc063f56b19fa06478568c8eb6 scripts/lanes/tests/test_meter_board_gu
 9703225e6080499c9e30b8c135857166593cb4cb scripts/lanes/tests/test_spawn_ledger.py
 3f03d08b93569894cc9523e6b379da101d098788 scripts/lanes/tests/test_spawn_ledger_loop.py
 92b950bbabda6d1cb4773bae7d4d1f3fdf69d4bc scripts/lanes/tests/usage_engine_setup.py
-b15f838b591c1f3279a0e17ede4979cbc935bb17 scripts/launch-seat.sh
+59917746a9f48a5b195025a9f350dc8e3c08618d scripts/launch-seat.sh
 f99e2801556f82fc972b4222501bbea4346fd88e scripts/ledger
 7e4d658c7baf31d36535e59af0a14de3bcfc506f scripts/ledger-drift.py
 6449ddc2d1d50b7656036e5db0387393ba5c28a8 scripts/ledger-triage.py
@@ -164,7 +164,7 @@ b80b1ee03dc61ab7f2169c3b917c413e3393eecd scripts/row-item.sh
 199ede4a27928ad6bd5c9b91923c4a6a7e392934 scripts/row_close_key.py
 ee86de530b511c4bbc1af6be28255fb2f46212c3 scripts/row_item.py
 4e0f64a990cafbc1b3eca2679f2af600a243cb22 scripts/row_pr_link.py
-95823e3dde9cacf6c76dbaa79ef719c0abd9d3a3 scripts/safe-send.sh
+62e9c4dc1848c36e5aaeab62f0bf4651491efb95 scripts/safe-send.sh
 540358db8819a15ee89122e645c5b6af8a76b2f2 scripts/seat-log.sh
 b6b3e23675eeba28c78aec80fa5c8c97dda088ad scripts/seat-open.sh
 b138b3d26204c02d8894a62534533d7de6f923d6 scripts/seat-ping.sh
@@ -303,7 +303,7 @@ c8342d6e240ceaa9b1d663031b99a4de43ed1aec scripts/tests/test_apply_reviewed_patch
 0c2a015c9496d73a0af5f809898783123b54900e scripts/tests/test_claimed_commit_check.py
 d4db2fa9d655e7e0f131d7f9dcd82925df468273 scripts/tests/test_claude_lane.py
 6c546eb15a360384a9a78307f371ffd2491257df scripts/tests/test_claude_launch_spec.py
-29c44922a68b12a7c78728b680d9e6df0e5e70c3 scripts/tests/test_cmux_calls.py
+04e673168fa8c58e3d5a8e86df282c9d5b777dfd scripts/tests/test_cmux_calls.py
 17b05264a127e3bbb29f0ede9c6c5cb71110960e scripts/tests/test_core_standards_names.py
 308a73a702b4fffda5c0d1e8406405a46b1174ad scripts/tests/test_cutover_guard.py
 b3b2fca2872a465b8dc15f512dd49cb157eafb38 scripts/tests/test_cutover_loop.py
@@ -877,7 +877,7 @@ d8a217dd57b0cbb97f9a66604e70ba07a35e4998 skills/launch-seat/references/07-rails.
 6f0b00a29ab74e494a4f54cadbcc2f2633548f42 skills/launch-seat/references/08-known-failures.md
 cbe25471462b2756b6d7b67eb94c6ac74b6ab930 skills/launch-seat/references/disk-floor.md
 8aded8c08db7ce85c752ffe1952d03ac3ab99dcc skills/launch-seat/tests/conftest.py
-bc1d5bb71da435f034ad13a2811c9c0b9a516056 skills/launch-seat/tests/launch-rows-cases.sh
+5dab270a1c74936a4700b056546f647dd4225dd8 skills/launch-seat/tests/launch-rows-cases.sh
 5b8a171eeecb9841278e2dd4d2c33ef44f0ba126 skills/launch-seat/tests/test_burn_directive.py
 d452189d63ad66e1cfa8acbcf4c151ec2a4cb31c skills/launch-seat/tests/test_design_trigger_registration.py
 ee2957aee7c61ae5f10e7215bfd58e053f5666d2 skills/launch-seat/tests/test_launch_rows.py

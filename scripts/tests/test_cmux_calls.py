@@ -369,7 +369,9 @@ def test_every_shell_call_site_builds_through_the_check(caller: str) -> None:
 #     "$folder"cmux, \list-workspaces
 #   - a call that stands at the very start of quoted text another program runs (eval,
 #     sh, bash or zsh with -c, "$SHELL" -c, su -c, trap, a quoted ssh command) is not
-#     reported. A here-string, a pipe and a process substitution into a shell are.
+#     reported unless the program is a cmux-named variable or a lookup and a known
+#     subcommand follows. A here-string, a pipe and a process substitution into a
+#     shell are.
 #   - other quoted text that begins with cmux: say "cmux list-workspaces;"
 #   - `"$program" send` without the `--` or an option after it, when nothing in the
 #     script says that the variable holds cmux
@@ -757,6 +759,7 @@ def test_the_part_makes_no_direct_cmux_call_outside_the_calls_files() -> None:
     'retire_run "`which cmux`" list-workspaces;',
     'xargs $(which cmux) ping',
     'tool=`command -v cmux`; $tool ping',
+    'bash -c "$(command -v cmux) list-workspaces"',
     # A redirection between the program and what follows it.
     'cmux>out ping',
     '"$cmux_bin"</dev/null ping',

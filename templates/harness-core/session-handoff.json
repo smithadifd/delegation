@@ -1,5 +1,3 @@
 {
-  "report_dir": "~/delegation-example/reports/",
-  "handoff_mirror_path": "~/delegation-example/mirror/",
-  "handoff_mirror_index_path": "~/delegation-example/mirror.md"
+  "report_dir": "~/delegation-example/reports/"
 }

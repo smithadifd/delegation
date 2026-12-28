@@ -324,15 +324,17 @@ declare_absent close-evidence.json
 declare_absent close-roots.json
 mkdir -p "$HOME/.claude/skill-config"
 copy_absent templates/harness-core/session-handoff.json "$HOME/.claude/skill-config/session-handoff.json"
-mkdir -p "$HOME/delegation-example/reports" "$HOME/delegation-example/mirror"
+mkdir -p "$HOME/delegation-example/reports"
 ```
 
 The last three lines install `session-handoff.json` into the skill-config
-folder, leaving an existing entry there alone, and create the sample report
-and mirror folders it names. `close-paths-meter.json` and
-`session-handoff.json` must name the same directories: whoever changes one
-changes the other. The optional mirror is written only when your home has a
-`Desktop` folder, which these steps do not create.
+folder, leaving an existing entry there alone, and create the report folder
+it names. Its `report_dir` must agree with `report_dir` in
+`close-paths-meter.json`, whose `mirror_dir` is only a fallback; this sample
+does not redirect the optional mirror. With a `Desktop` folder in your home,
+which these steps do not create, the documented close writes a copy under
+`$HOME/Desktop/CLAUDE-NEXT/` and its index at `$HOME/Desktop/CLAUDE-NEXT.md`;
+without one it skips the mirror.
 
 Next initialize the root, once:
 
@@ -386,12 +388,16 @@ usage. Before real work, match them to your installation:
   a missing ledger.
 - In `close-roots.json`, give both transcript directories as arrays of path
   components below your home, in the roles assigned above.
-- In `close-paths-meter.json`, check the home-relative mirror and report
-  directories and usage cache against your settings. The cache is not a
-  fresh reading. Keep all four roles and distinct keys. The example assumes
-  no pools: `omp_usage`, `grok_build`, `codex_7d` and `anthropic_usage` are
-  advisory. No reading is required with those settings. For each pool your
-  installation requires, set its key and `required: true` before use.
+- In `close-paths-meter.json`, check the home-relative report directory and
+  usage cache against your settings. Keep its `report_dir` equal to
+  `report_dir` in `$HOME/.claude/skill-config/session-handoff.json`: an
+  ordinary close passes that effective path, expanded, as `--report-dir`.
+  Its `mirror_dir` is only a fallback and does not move the mirror. The
+  cache is not a fresh reading. Keep all four roles and distinct keys. The
+  example assumes no pools: `omp_usage`, `grok_build`, `codex_7d` and
+  `anthropic_usage` are advisory. No reading is required with those
+  settings. For each pool your installation requires, set its key and
+  `required: true` before use.
   Get fresh readings from the corresponding pool tools at write time;
   for plan usage supply the provider's fresh JSON with `--usage-file` as
   above. Feed `skills/session-handoff/step9_meter_resample.py` a JSON object

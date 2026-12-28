@@ -1,0 +1,13 @@
+{
+  "defaults": {
+    "mirror_dir": "~/delegation-example/mirror/",
+    "report_dir": "~/delegation-example/reports/",
+    "usage_cache": "~/delegation-example/cache/anthropic-usage-cache.json"
+  },
+  "meters": [
+    {"role": "primary", "key": "omp_usage", "required": false},
+    {"role": "build", "key": "grok_build", "required": false},
+    {"role": "weekly", "key": "codex_7d", "required": false},
+    {"role": "advisory", "key": "anthropic_usage", "required": false}
+  ]
+}

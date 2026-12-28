@@ -517,6 +517,14 @@ local_head = Path(os.environ["GIT_LOCAL_HEAD_STATE"])
 remote_head = Path(os.environ["GIT_REMOTE_HEAD_STATE"])
 pushed = Path(os.environ["GIT_PUSHED_STATE"])
 
+# The example body describes a new shell entry point in the proposed diff.
+if args == ["diff", "--unified=0", "origin/main..HEAD", "--"]:
+    print("diff --git a/scripts/export.sh b/scripts/export.sh\n"
+          "new file mode 100755\n+#!/bin/sh")
+    raise SystemExit(0)
+if args == ["diff", "--name-status", "-z", "-M", "origin/main..HEAD", "--"]:
+    sys.stdout.write("A\0scripts/export.sh\0")
+    raise SystemExit(0)
 if args[:2] == ["status", "--porcelain"]:
     raise SystemExit(0)
 if args[:2] == ["rev-parse", "HEAD"]:
@@ -3411,6 +3419,291 @@ def test_c1_a_clean_pair_on_the_snapshot_head_is_gated_then_posted_then_flipped(
     # One pre-flip snapshot, taken before the review block is posted.
     assert snapshot < edit < ready, calls
     assert calls[:ready].count(SNAPSHOT_READ) == 1, calls
+
+
+HANDOFF = ROOT / "skills/session-handoff"
+
+
+def _offline(env, *args, stdin=None, code=0):
+    result = subprocess.run(args, cwd=ROOT, env=env, input=stdin, capture_output=True, text=True)
+    assert result.returncode == code, result.stdout + result.stderr
+    return result.stdout + result.stderr
+
+
+@pytest.fixture
+def empty_account(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    python = tools / "python3"
+    python.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n')
+    python.chmod(0o755)
+    monkeypatch.syspath_prepend(str(ROOT / "skills/_lib"))
+    # Only the fixture can supply a working client, never the host's PATH.
+    for name in ("gh", "claude", "omp", "codex", "grok", "curl", "ssh"):
+        tool = tools / name
+        tool.write_text('#!/bin/sh\necho "$0" >> "$HOME/unexpected-client"\nexit 99\n')
+        tool.chmod(0o755)
+    assert SCRIPT == ROOT / "scripts/roll-land.sh"
+    assert receipt_rig.SOURCE == ROOT / "scripts"
+    env = dict(HOME=str(home), XDG_CONFIG_HOME=str(tmp_path / "config"),
+               PATH=f"{tools}:/usr/bin:/bin", TMPDIR=str(tmp_path),
+               PYTHONDONTWRITEBYTECODE="1", LC_ALL="C", GIT_CONFIG_NOSYSTEM="1",
+               GIT_CONFIG_GLOBAL=os.devnull)
+    if "GIT_CEILING_DIRECTORIES" in os.environ:
+        env["GIT_CEILING_DIRECTORIES"] = os.environ["GIT_CEILING_DIRECTORIES"]
+    monkeypatch.setattr(os, "environ", env)
+    yield env
+    assert not (home / "unexpected-client").exists(), "unexpected external command"
+
+
+def _readme_setup(env, *, initialize=True):
+    section = (ROOT / "README.md").read_text().split("### Set up a new harness root\n", 1)[1]
+    section = section.split("\n### ", 1)[0]
+    blocks = re.findall(r"^```sh\n(.*?)^```$", section, re.M | re.S)
+    script = "".join(block for block in blocks if initialize or "--init-root" not in block)
+    script += 'python3 -c \'import os; print(os.environ["HARNESS_ROOT"])\'\n'
+    root = Path(_offline(env, "bash", "-e", "-c", script).strip())
+    assert root == Path(env["HOME"]) / "harness-root"
+    env["HARNESS_ROOT"] = str(root)
+    return root
+
+
+def _account_land(tmp_path, reviewed=(READY_HEAD,)):
+    fixture = _fixture(tmp_path, reviewed=reviewed)
+    del fixture.env["PUBLIC_OPTICS_PATTERNS"]
+    assert shutil.which("gh", path=fixture.env["PATH"]) == str(tmp_path / "bin/gh")
+    assert shutil.which("git", path=fixture.env["PATH"]) == str(tmp_path / "bin/git")
+    return fixture
+
+
+def test_readme_landing_and_manual_delivery(empty_account, tmp_path):
+    fixture = _account_land(tmp_path)
+    env = fixture.env
+    root = _readme_setup(env)
+    paths = json.loads(_offline(env, "python3", HANDOFF / "harness_paths.py", "--json", "--write"))
+    assert Path(paths["harness_root"]) == root
+    for key in ("trust_grants_standard", "trust_ladder_standard", "delegation_loop_standard",
+                "needs_you_path", "sot_path"):
+        assert Path(paths[key]).is_file(), key
+    body, = re.findall(r"^```markdown\n(## Scope\n.*?)^```$", (ROOT / "README.md").read_text(), re.M | re.S)
+    pr_body = fixture.job / "pr-body.md"
+    env["GH_BODY"] = body
+    entry = fixture.job / "worktree/scripts/export.sh"
+    entry.parent.mkdir()
+    entry.write_text("#!/bin/sh\n")
+    check = ("python3", ROOT / "skills/orchestrate/pr_body_edit.py", "42", "--check-body", pr_body,
+             "--base", "main", "--branch", "feature/export", "--worktree", fixture.job / "worktree")
+    for heading in ("Scope", "Evidence"):
+        pr_body.write_text(body.replace("## " + heading, "### " + heading))
+        assert f"nonempty ## {heading}" in _offline(env, *check, code=2)
+    pr_body.write_text(body.replace("scripts/export.sh", "the exporter"))
+    assert "scope omits new entry points: scripts/export.sh" in _offline(env, *check, code=2)
+    pr_body.write_text(body)
+    _offline(env, *check)
+    result = _invoke(fixture, [_run(611, READY_HEAD)])
+    assert result.returncode == 0, result.stderr
+    calls = _calls(fixture)
+    edit, = [i for i, call in enumerate(calls) if call.startswith("pr edit ")]
+    ready, = [i for i, call in enumerate(calls) if call.startswith("pr ready ")]
+    assert calls.index(SNAPSHOT_READ) < edit < ready
+    assert any("/actions/runs/611/jobs?" in call for call in calls[ready:])
+    assert not any(call.startswith("pr merge ") for call in calls)
+    posted = _posted_review(fixture)
+    assert body.strip() in posted and "## Review" in posted
+    assert _offline(env, "python3", ROOT / "scripts/check-pr-optics.py", "--body", pr_body) == "clean\n"
+    ask = f"MERGE-ASK: owner/repo #42 head={READY_HEAD} run=611 (CI)"
+    assert result.stdout.splitlines() == [ask]
+    assert _merge_line(fixture) in result.stderr.splitlines(), result.stderr
+    assert _cleanup_entries(fixture) == [ask, _merge_line(fixture)]
+    _manual_delivery(fixture)
+
+
+def _manual_delivery(fixture):
+    env, scratch = fixture.env, fixture.scratch
+    home = Path(env["HOME"])
+    config = Path(env["XDG_CONFIG_HOME"]) / "harness-core"
+    assert sorted(p.name for p in config.iterdir()) == [
+        "close-evidence.json", "close-paths-meter.json", "close-roots.json"]
+    brief = scratch / "packet.md"
+    brief.write_text("Report the draft review and READY result for READY. No merge.\n")
+    packet = hashlib.sha256(brief.read_bytes()).hexdigest()[:16]
+    folder = fixture.job / "worktree"
+    launch = (ROOT / "scripts/session-launch.sh", "close", "READY", "--harness", "claude",
+              "--model", "claude-opus-5-5", "--name", "close", "--brief", brief,
+              "--scratch", scratch, "--cwd", folder)
+    printed = _offline(env, *launch)
+    *command, prompt = shlex.split(printed)
+    assert command == ["cd", str(folder), "&&", "claude", "--model", "claude-opus-5-5", "--name", "close"]
+    assert f"{HANDOFF}/SKILL.md in full and run that skill with --write" in prompt
+    assert f"Packet: {brief}. Shared scratch: {scratch}." in prompt
+    assert f"close-done:{packet}" in prompt
+
+    def outstanding():
+        from ledger import store
+        ledger = store.open_ledger_readonly(Path(env["LEDGER_DB"]))
+        try:
+            notes = [e for e in ledger.events(item_id="READY")
+                     if e.kind == "item.note" and ":close-" in (e.idempotency_key or "")]
+        finally:
+            ledger.close()
+        owed, = notes
+        assert owed.idempotency_key == f"row-item:note:READY:close-owed%3A{packet}"
+        assert owed.payload["text"] == f"close owed: packet={brief} scratch={scratch} dir={folder}"
+        assert not (scratch / "done.txt").exists()
+
+    outstanding()
+    assert _offline(env, *launch) == printed
+    outstanding()
+    # Synthetic close inputs, not an execution of the printed command.
+    transcript = home / ".claude/projects/example/close.jsonl"
+    transcript.parent.mkdir(parents=True)
+    marker = {"type": "tool_use", "name": "Agent", "input": {"subagent_type": "close-escalation-reviewer"}}
+    transcript.write_text(json.dumps({"type": "assistant", "message": {"content": [marker]}}) + "\n")
+    (scratch / "spawns.tsv").write_text(
+        "2026-10-10T15:00:00Z\tclose\tclaude-opus-5-5\treviewer\tagent://close-escalation-reviewer\n")
+    (scratch / "review-READY-sol-r1.txt").write_text("VERDICT: APPROVE\n")
+    assert _offline(env, "python3", HANDOFF / "close_ask_rail.py", transcript) == "PASS\n"
+    assert "covers 0 merge(s)" in _offline(
+        env, "python3", HANDOFF / "single_family_docs_batch.py", "check",
+        scratch / "single-family-docs-merges.log", scratch / "single-family-docs-batch-gpt.json")
+    head = {"pr_ref": "owner/repo#42"}
+    view = json.loads(_offline(env, "gh", "pr", "view", "42", "--repo", "owner/repo",
+                               "--json", "isDraft,headRefOid,headRefName"))
+    heads = {"drafted": [dict(head, stamped_sha=READY_HEAD)], "live": [dict(head, **view)]}
+    assert "PASS" in _offline(env, "python3", HANDOFF / "pr_head_sha_check.py", stdin=json.dumps(heads))
+    assert _offline(env, "python3", HANDOFF / "step9_meter_resample.py",
+                    stdin='{"stamp": {}, "step9": {}}') == "PASS\n"
+    source = scratch / "candidate.md"
+    source.write_text("## Session #1\nREADY: reviewed, not merged\n"
+                      "| Row | PR | CI |\n| --- | --- | --- |\n| READY | owner/repo#42 | CI 611 green |\n"
+                      "spawn ledger:\nTotal: 1\n"
+                      "review rounds:\nREADY · sol · r1 · APPROVE · review-READY-sol-r1.txt\n"
+                      "<!-- close-stage2:start -->\ndelivery: pending stage2 adapters\n<!-- close-stage2:end -->\n")
+    defaults = json.loads((config / "close-paths-meter.json").read_text())["defaults"]
+    report = home / defaults["report_dir"].removeprefix("~/")
+    stage = report / "2026-10-10-wave-current-session1-stamp-stage1.md"
+    _offline(env, "python3", HANDOFF / "stage1_stamp.py", "write", "--path", stage,
+             "--session", "1", "--from", source)
+    assert "PASS: close records rail clean" in _offline(
+        env, "python3", HANDOFF / "close_records_rail.py", stage, "--scratch", scratch,
+        "--transcript", transcript)
+    _offline(env, "python3", HANDOFF / "delivery.py", "--stage1", stage, "--report-dir", report,
+             "--wakeup-body", "READY awaits a merge decision", "--session", "1", "--date", "2026-10-10")
+    final = (report / "2026-10-10-wave-current-session1-stamp.md").read_text()
+    assert "<!-- close-stage2:start -->\ndelivery: local sent" in final
+    assert "delivery: pending" not in final and "READY: reviewed, not merged" in final
+    outstanding()
+
+
+def test_readme_preserves_existing_entries(empty_account, tmp_path):
+    env = empty_account
+    base = Path(env["XDG_CONFIG_HOME"])
+    current, legacy = base / "harness-core", base / "claude-toolkit"
+    current.mkdir(parents=True)
+    legacy.mkdir()
+    old = legacy / "close-evidence.json"
+    old.write_text("local evidence")
+    link = current / "close-roots.json"
+    link.symlink_to(tmp_path / "absent")
+    root = _readme_setup(env)
+    assert old.read_text() == "local evidence" and not os.path.lexists(current / old.name)
+    assert link.is_symlink() and not link.exists()
+    optics = root / "scripts/public-optics-patterns.tsv"
+    grants = root / "standards/trust-grants.md"
+    optics.write_text("local list")
+    grants.write_text("local policy")
+    old.rename(current / old.name)
+    link.rename(legacy / link.name)
+    _readme_setup(env, initialize=False)
+    assert (current / old.name).read_text() == "local evidence"
+    assert (legacy / link.name).is_symlink() and not os.path.lexists(link)
+    assert optics.read_text() == "local list" and grants.read_text() == "local policy"
+
+
+def test_readme_close_declarations_fail_closed(empty_account):
+    env = empty_account
+    _readme_setup(env)
+    for filename, reader, args, reason in (
+        ("close-paths-meter.json", "harness_paths.py", [], "invalid close-paths-meter declaration"),
+        ("close-evidence.json", "close_records_rail.py", ["-"], "invalid close-evidence declaration"),
+        ("close-roots.json", "close_ask_rail.py", ["absent"], "invalid session-root declaration"),
+    ):
+        path = Path(env["XDG_CONFIG_HOME"]) / "harness-core" / filename
+        path.rename(path.with_suffix(".saved"))
+        for problem in ("missing", "schema"):
+            if problem == "schema":
+                path.write_text("{}")
+            output = _offline(env, "python3", HANDOFF / reader, *args, code=2)
+            assert f"{reason} ({problem}): {path}" in output, output
+
+
+def test_readme_required_and_advisory_samples(empty_account):
+    env = empty_account
+    _readme_setup(env)
+    path = Path(env["XDG_CONFIG_HOME"]) / "harness-core/close-paths-meter.json"
+    declaration = json.loads(path.read_text())
+    primary = next(m for m in declaration["meters"] if m["role"] == "primary")
+    key = primary["key"]
+
+    def resample(stamp, live, code):
+        return _offline(env, "python3", HANDOFF / "step9_meter_resample.py",
+                        stdin=json.dumps({"stamp": stamp, "step9": live}), code=code)
+
+    assert "advisory only" in resample({key: "first"}, {key: "second"}, 0)
+    # A local installation with a required pool. Never supply stand-in values to delivery.
+    primary["required"] = True
+    path.write_text(json.dumps(declaration))
+    for live in ({}, {key: " "}):
+        assert "omitted required key(s) or has blank value(s)" in resample({}, live, 1)
+    assert "Final meter mismatch" in resample({key: "first"}, {key: "second"}, 1)
+    assert "PASS" in resample({key: "first"}, {key: "first"}, 0)
+
+
+def test_readme_stale_head_cannot_certify(empty_account, tmp_path):
+    fixture = _account_land(tmp_path)
+    _readme_setup(fixture.env)
+    result = _invoke(fixture, [_run(611, READY_HEAD)], remote_head_after_ready=LATER_HEAD,
+                     head_files={READY_HEAD: [CI_PATH], LATER_HEAD: [CI_PATH]})
+    assert result.returncode == 7 and "head changed across the READY flip" in result.stderr
+    assert "MERGE-ASK:" not in result.stdout and "roll-land: next:" not in result.stderr
+
+
+def test_readme_probe_in_review_blocks_post(empty_account, tmp_path):
+    fixture = _account_land(tmp_path, reviewed=())
+    _readme_setup(fixture.env)
+    note = {"file": "docs/EXAMPLE_OPTICS_PROBE", "line": 12, "description": "Clarify this.",
+            "cell": "nit", "cell_reason": "minor-note"}
+    _claude_receipt(fixture.store, READY_HEAD, 1, findings=[note], severity_rubric="v2",
+                    hardened_carried=[], cells={"block": 0, "harden": 0, "nit": 1})
+    _sol_receipt(fixture.store, READY_HEAD, 1)
+    result = _invoke(fixture, [_run(611, READY_HEAD)])
+    _gate_refused(fixture, result, "review_render_public_optics: findings")
+
+
+@pytest.mark.parametrize("problem", ["missing", "malformed", "unreadable"])
+def test_readme_optics_refuses_before_post(empty_account, tmp_path, problem):
+    fixture = _account_land(tmp_path)
+    path = _readme_setup(fixture.env) / "scripts/public-optics-patterns.tsv"
+    path.rename(path.with_suffix(".saved"))
+    if problem == "malformed":
+        path.write_text("pr\tinternals\t-\tprobe\n")
+    if problem == "unreadable":
+        path.mkdir()
+    reason = "malformed pattern list" if problem == "malformed" else f"pattern list {problem}"
+    result = _invoke(fixture, [_run(611, READY_HEAD)])
+    _gate_refused(fixture, result, "review_render_public_optics: " + reason)
+
+
+def test_readme_optics_extends_builtins(empty_account, tmp_path):
+    _readme_setup(empty_account)
+    body = tmp_path / "pr-body.md"
+    for text in ("EXAMPLE_OPTICS_PROBE", "typed: synthetic example"):
+        body.write_text(text)
+        output = _offline(empty_account, "python3", ROOT / "scripts/check-pr-optics.py",
+                          "--body", body, code=1)
+        assert "refuse: 1 public-optics hit" in output, output
 
 
 def test_c2_one_family_on_the_head_is_refused_with_nothing_posted(tmp_path: Path) -> None:

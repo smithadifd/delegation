@@ -1996,6 +1996,18 @@ def test_the_ownership_job_tries_the_records_against_the_release_before(hub, pas
     assert snapshot(hub) == before
 
 
+@pytest.mark.parametrize('verb, stale', [
+    ('add', [OWN, '.lanes-executables', '.lanes-manifest']), ('mode', [OWN, '.lanes-executables'])])
+def test_the_ownership_job_refuses_stale_lists_without_writing(hub, verb, stale):
+    line, _, _ = make(hub, verb, 'lanes')
+    declare(hub, line)
+    commit(hub, 'declared with stale lists')
+    before = snapshot(hub)
+    result = trial_step(hub, hub.parent)
+    assert snapshot(hub) == before
+    assert findings(result) == sorted(f'list-stale {name}' for name in stale)
+
+
 def test_the_ownership_job_passes_its_gate_clone_to_the_trial(gated, upstream):
     moved(gated, upstream)
     source = checkout(upstream, 'review-gate')

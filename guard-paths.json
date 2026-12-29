@@ -33,6 +33,7 @@
     ".loop-seats-*",
     "scripts/check-review-runner-vendor.py",
     "scripts/vendor-review-runner.py",
+    "review-runner-vendor.pin",
     "**/.review-runner-*",
     "scripts/core-manifest.py",
     "scripts/check-layers.py",

@@ -248,3 +248,24 @@ the copies, `scripts/check-review-gate-vendor.py` and `scripts/check-ledger-vend
 only the copy of review-gate under `skills/_lib/review_gate/`, which that pin
 names file by file, is on neither of its lists. When a list changes a row that
 `scripts/no-person-baseline.tsv` records, update that file by hand.
+
+## What the merge gate runs
+
+`scripts/merge_pr_gate.py` checks the review runner's bytes and modes before it
+imports any of them: against `review-runner-vendor.pin` in a repository that
+vendors the runner, and against this repository's own records here. A merge
+requires a Git checkout, and a plugin install or any other copy without its
+`.git` refuses.
+
+While the gate runs, every other file under the repository root that Python
+loads is a runner member, executed from the bytes the gate admitted, or one of
+nine files trusted by name and read from disk: `scripts/merge_pr_context.py`,
+`scripts/merge_pr_records.py`, `scripts/merge_pr_runs.py`,
+`scripts/merge_pr_decisions.py`, `scripts/merge_pr_stage8.py`,
+`scripts/merge_pr_unrelated.py`, `scripts/review_receipts.py`,
+`scripts/ci/check-suite-inventory.py` and `scripts/ci/suite_exemptions.py`. Any
+other file refuses by name, so an import from a virtual environment inside the
+checkout refuses as unlisted: there is no exception for one, and it belongs
+outside the checkout. The copy of review-gate is held to its pin by its own
+loader. A listed file that reads bytes and executes them itself, outside
+Python's import system, is outside this guard.

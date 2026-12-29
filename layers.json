@@ -1074,6 +1074,7 @@
     "launchd-kit/testdata/omp-mode-json-bucket-grok-build.jsonl": "mirror",
     "layers.json": "plumbing",
     "review-gate-vendor.pin": "review-runner",
+    "review-runner-vendor.pin": "review-runner",
     "scripts": "plumbing",
     "scripts/adapter_registry.py": "loop",
     "scripts/apply-reviewed-patch.sh": "loop",

@@ -10,6 +10,7 @@
     ["scripts/check-review-gate-vendor.py", "scripts/check-review-gate-vendor.py"],
     ["scripts/check-ledger-vendor.py", "scripts/check-ledger-vendor.py"],
     ["review-gate-vendor.pin", "review-gate-vendor.pin"],
+    ["review-runner-vendor.pin", "review-runner-vendor.pin"],
     ["skills/_lib/review_gate/**", "skills/_lib/review_gate/ledger_records.py"],
     ["skills/_lib/review_gate/**", "skills/_lib/review_gate/gate.py"],
     ["skills/_lib/review_gate/**", "skills/_lib/review_gate/data/new.md"],

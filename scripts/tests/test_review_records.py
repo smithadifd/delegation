@@ -1208,122 +1208,152 @@ def test_invalid_guard_selection(tmp_path, monkeypatch, selection):
     assert result == writer.refused(expected), result.line("unused")
 
 
+# Observes the records constructor at each site in a fresh process that imports
+# the merge gate first: the gate refuses any sibling module a process already
+# holds, so nothing may import review_records or merge_pr_* before it.
+CONSTRUCTOR = r"""
+import io, json, os, sys
+from contextlib import nullcontext
+from pathlib import Path
+from types import SimpleNamespace
+tests, tmp_path, site, selected = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4] == "1"
+sys.path.insert(0, str(tests.parents[1] / "scripts"))
+import merge_pr_gate as gate
+sys.path.insert(1, str(tests))
+import test_review_records as f
+import review_records as writer
+import review_receipts
+import merge_pr_records as port
+import merge_pr_context as context
+import train_pr
+import merge_pr_harden_sources as harden
+import merge_pr_shadow as shadow
+import review_migration_apply as migration
+import waiver_asks as waiver
+REPO, PR, URL, H1, H2, BASE, ITEM, OTHER = f.REPO, f.PR, f.URL, f.H1, f.H2, f.BASE, f.ITEM, f.OTHER
+
+rg = writer.review_gate()
+grants = f._load_module("grant_writer_constructor", f.GRANT_WRITER)
+calls = []
+
+
+class Captured(BaseException):
+    pass
+
+
+class Records:
+    def __init__(self, database, **kwargs):
+        calls.append(kwargs)
+        if len(calls) == (2 if site == "prospective-round" else 1):
+            raise Captured
+
+    def database_paths(self):
+        return None
+
+    def _open(self):
+        return nullcontext(None)
+
+
+rg.ledger_records.LedgerRecords = Records
+for module in (port, context, harden):
+    module.SettlingRecords = Records
+writer.plugin_ledger = lambda: ("ledger", tmp_path)
+grants.records_writer().plugin_ledger = lambda: ("ledger", tmp_path)
+context.plugin_root = lambda environ: str(tmp_path)
+os.environ["PYTHONPATH"] = ""
+migration.check_sources = lambda *args: None
+migration.runtime = lambda: rg
+policy = tmp_path / "policy.json"
+patterns = ("walk/**", "A.py")
+if selected:
+    policy.write_text(json.dumps({"version": 1, "patterns": patterns}))
+    os.environ["REVIEW_GUARD_PATTERNS"] = str(policy)
+
+
+def project(data, *, guard_patterns):
+    assert guard_patterns == (patterns if selected else review_receipts.GUARD_PATTERNS)
+    if selected:
+        policy.write_text("{}")
+    return SimpleNamespace(fields={"repo": REPO, "pr": PR})
+
+
+rg.receipt_document.project_document = project
+rg.ledger_runtime.ledger_module = lambda name: SimpleNamespace(_require_pr_item=lambda *args: None)
+waiver.chain = lambda *args: (
+    SimpleNamespace(document={}, fields={"repo": REPO, "pr": PR}),
+    [SimpleNamespace(payload={"findings": []})])
+os.environ["LEDGER_DB"] = str(tmp_path / "ledger.db")
+check = SimpleNamespace(check=lambda paths: None)
+argv = [URL, H1, "--items", ITEM]
+request = dict(database=str(tmp_path / "ledger.db"), command="audit")
+if site == "prospective-round":
+    request.update(command="round-cap", url=URL, round=4, item=ITEM)
+receipt_path = tmp_path / "receipt.json"
+receipt_path.write_text('{"verdict":"approved"}')
+args = SimpleNamespace(write=True, dry_run=False, receipt=str(receipt_path),
+                       store=str(tmp_path), reasons=None, db=request["database"], item=ITEM)
+def member(head, *, formation=False):
+    raw = json.dumps({"data": {"repository": {"defaultBranchRef": {"name": "main"}, "pullRequest": {
+        "headRefOid": head, "baseRefOid": BASE, "state": "OPEN", "baseRefName": "main",
+        "isDraft": False, "body": "", "changedFiles": 1}}}}).encode()
+    if formation:
+        return train_pr.admit_member(URL, PR, head, raw, (ITEM,))
+    return train_pr.regate(None, dict(url=URL, pr=PR, items=[ITEM, OTHER]), head, raw, "", H1)
+
+actions = {
+    "recovery": lambda: port.main(["recover", *argv]),
+    "write": lambda: writer._write(rg, request["database"], b"{}", ITEM, check, None, str(receipt_path)),
+    "grant": lambda: grants.grant_request(request, store_check=check),
+    "migration-apply": lambda: migration.apply(str(tmp_path / "snapshot"), {}, {}),
+    "migration-reconcile": lambda: migration.reconcile(str(tmp_path / "snapshot"), {}, {}),
+    "waiver": lambda: waiver.run(args, admission_checker=lambda args: True),
+    "merge": lambda: gate.run(argv, environ={"LEDGER_DB": request["database"]},
+                             gh=None, store_check=check, out=io.StringIO(), err=io.StringIO()),
+    "wire1_pr1-form": lambda: member(H1, formation=True),
+    "wire1_pr1-reviewed": lambda: member(H1),
+    "wire1_pr1-update": lambda: member(H2),
+    "harden-sources": lambda: harden.run(argv, environ={"LEDGER_DB": request["database"]},
+                                       gh=None, store_check=check, out=io.StringIO(), err=io.StringIO()),
+    "shadow": shadow.load_records,
+    "prospective-round": lambda: grants.grant_request(request, store_check=check),
+}
+try:
+    actions[site]()
+except Captured:
+    pass
+else:
+    raise AssertionError("the records constructor was not reached")
+if site.startswith("wire1_pr1-"):
+    assert os.environ["PYTHONPATH"] == str(tmp_path)
+if selected and site == "write":
+    assert calls[-1]["guard_patterns"] == patterns
+    try:
+        actions[site]()
+    except rg.refusal.Refusal as failure:
+        assert failure.name == "guard_file_malformed"
+    else:
+        raise AssertionError("guard_file_malformed was not raised")
+else:
+    assert calls[-1].get("guard_patterns") == review_receipts.GUARD_PATTERNS, site
+print("constructor-ok")
+"""
+
+
 @pytest.mark.parametrize("selected", [False, True])
 @pytest.mark.parametrize("site", [
     "recovery", "write", "grant", "migration-apply", "migration-reconcile",
     "waiver", "merge", "harden-sources", "shadow", "prospective-round",
     "wire1_pr1-form", "wire1_pr1-reviewed", "wire1_pr1-update",
 ])
-def test_records_constructor_guard_set(tmp_path, monkeypatch, site, selected):
+def test_records_constructor_guard_set(tmp_path, site, selected):
     """Observe the constructor boundary, not a source-code spelling."""
-    import io
-    from contextlib import nullcontext
-    from types import SimpleNamespace
-
-    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
-    import review_records as writer
-    import review_receipts
-    import merge_pr_records as port
-    import merge_pr_gate as gate
-    import merge_pr_context as context
-    import train_pr
-    import merge_pr_harden_sources as harden
-    import merge_pr_shadow as shadow
-    import review_migration_apply as migration
-    import waiver_asks as waiver
-
-    rg = writer.review_gate()
-    grants = _load_module("grant_writer_constructor", GRANT_WRITER)
-    calls = []
-
-    class Captured(BaseException):
-        pass
-
-    class Records:
-        def __init__(self, database, **kwargs):
-            calls.append(kwargs)
-            if len(calls) == (2 if site == "prospective-round" else 1):
-                raise Captured
-
-        def database_paths(self):
-            return None
-
-        def _open(self):
-            return nullcontext(None)
-
-    monkeypatch.setattr(rg.ledger_records, "LedgerRecords", Records)
-    for module in (port, context, harden):
-        monkeypatch.setattr(module, "SettlingRecords", Records)
-    monkeypatch.setattr(writer, "plugin_ledger", lambda: ("ledger", tmp_path))
-    monkeypatch.setattr(grants.records_writer(), "plugin_ledger", lambda: ("ledger", tmp_path))
-    monkeypatch.setattr(context, "plugin_root", lambda environ: str(tmp_path))
-    monkeypatch.setenv("PYTHONPATH", "")
-    monkeypatch.setattr(migration, "check_sources", lambda *args: None)
-    monkeypatch.setattr(migration, "runtime", lambda: rg)
-    policy = tmp_path / "policy.json"
-    patterns = ("walk/**", "A.py")
-    if selected:
-        policy.write_text(json.dumps({"version": 1, "patterns": patterns}))
-        monkeypatch.setenv("REVIEW_GUARD_PATTERNS", str(policy))
-
-    def project(data, *, guard_patterns):
-        assert guard_patterns == (patterns if selected else review_receipts.GUARD_PATTERNS)
-        if selected:
-            policy.write_text("{}")
-        return SimpleNamespace(fields={"repo": REPO, "pr": PR})
-
-    monkeypatch.setattr(rg.receipt_document, "project_document", project)
-    monkeypatch.setattr(rg.ledger_runtime, "ledger_module",
-                        lambda name: SimpleNamespace(_require_pr_item=lambda *args: None))
-    monkeypatch.setattr(waiver, "chain", lambda *args: (
-        SimpleNamespace(document={}, fields={"repo": REPO, "pr": PR}),
-        [SimpleNamespace(payload={"findings": []})]))
-    monkeypatch.setenv("LEDGER_DB", str(tmp_path / "ledger.db"))
-    check = SimpleNamespace(check=lambda paths: None)
-    argv = [URL, H1, "--items", ITEM]
-    request = dict(database=str(tmp_path / "ledger.db"), command="audit")
-    if site == "prospective-round":
-        request.update(command="round-cap", url=URL, round=4, item=ITEM)
-    receipt_path = tmp_path / "receipt.json"
-    receipt_path.write_text('{"verdict":"approved"}')
-    args = SimpleNamespace(write=True, dry_run=False, receipt=str(receipt_path),
-                           store=str(tmp_path), reasons=None, db=request["database"], item=ITEM)
-    def member(head, *, formation=False):
-        raw = json.dumps({"data": {"repository": {"defaultBranchRef": {"name": "main"}, "pullRequest": {
-            "headRefOid": head, "baseRefOid": BASE, "state": "OPEN", "baseRefName": "main",
-            "isDraft": False, "body": "", "changedFiles": 1}}}}).encode()
-        if formation:
-            return train_pr.admit_member(URL, PR, head, raw, (ITEM,))
-        return train_pr.regate(None, dict(url=URL, pr=PR, items=[ITEM, OTHER]), head, raw, "", H1)
-
-    actions = {
-        "recovery": lambda: port.main(["recover", *argv]),
-        "write": lambda: writer._write(rg, request["database"], b"{}", ITEM, check, None, str(receipt_path)),
-        "grant": lambda: grants.grant_request(request, store_check=check),
-        "migration-apply": lambda: migration.apply(str(tmp_path / "snapshot"), {}, {}),
-        "migration-reconcile": lambda: migration.reconcile(str(tmp_path / "snapshot"), {}, {}),
-        "waiver": lambda: waiver.run(args, admission_checker=lambda args: True),
-        "merge": lambda: gate.run(argv, environ={"LEDGER_DB": request["database"]},
-                                 gh=None, store_check=check, out=io.StringIO(), err=io.StringIO()),
-        "wire1_pr1-form": lambda: member(H1, formation=True),
-        "wire1_pr1-reviewed": lambda: member(H1),
-        "wire1_pr1-update": lambda: member(H2),
-        "harden-sources": lambda: harden.run(argv, environ={"LEDGER_DB": request["database"]},
-                                           gh=None, store_check=check, out=io.StringIO(), err=io.StringIO()),
-        "shadow": shadow.load_records,
-        "prospective-round": lambda: grants.grant_request(request, store_check=check),
-    }
-    with pytest.raises(Captured):
-        actions[site]()
-    if site.startswith("wire1_pr1-"):
-        assert os.environ["PYTHONPATH"] == str(tmp_path)
-    if selected and site == "write":
-        assert calls[-1]["guard_patterns"] == patterns
-        with pytest.raises(rg.refusal.Refusal) as failure:
-            actions[site]()
-        assert failure.value.name == "guard_file_malformed"
-    else:
-        assert calls[-1].get("guard_patterns") == review_receipts.GUARD_PATTERNS, site
+    done = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", CONSTRUCTOR, str(Path(__file__).resolve().parent),
+         str(tmp_path), site, "1" if selected else "0"],
+        capture_output=True, text=True,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stdout.splitlines()[-1:] == ["constructor-ok"], done.stdout + done.stderr
 
 
 def _settle_output_path(directory, prior):

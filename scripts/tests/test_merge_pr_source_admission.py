@@ -1,7 +1,9 @@
 """Run the real merge entry, before its first GitHub or ledger operation."""
 from __future__ import annotations
 
+import ast
 import hashlib
+import importlib.machinery
 import importlib.util
 import json
 import os
@@ -59,13 +61,21 @@ def pin(root, paths):
     (root / PIN).write_text(HEADER + ''.join(f'{blob((root / p).read_bytes())} {p}\n' for p in sorted(paths)))
 
 
-def fixture(tmp_path, kind='source', *, watch=True):
+# The receipt reader, the two CI files it loads, and the files it reads.
+READER_FILES = ('scripts/review_receipts.py', 'scripts/ci/check-suite-inventory.py', 'scripts/ci/suite_exemptions.py',
+                'guard-paths.json', 'scripts/receipt-lane-folders.txt', 'scripts/merge-pr-expected-skips.guard.json')
+
+
+def fixture(tmp_path, kind='source', *, watch=True, reader=False):
     root = tmp_path / 'tree'
     root.mkdir()
     # Include the bootstrap independently of runner membership: dropping a line
     # must not remove its module from the execution trace as well.
     controls = {GATE_PIN, 'scripts/check-review-gate-vendor.py', 'scripts/check-ledger-vendor.py'}
     files = controls | payload() | {WRITER, LOADER, 'scripts/merge-pr.sh', EXE}
+    if reader:
+        files.update(READER_FILES)
+        files.update(name for name in git(ROOT, 'ls-files', 'guard-paths.d').splitlines())
     files.update('scripts/merge_pr_' + name + '.py' for name in
                  ('gate', 'context', 'stage8', 'decisions', 'records', 'runs', 'unrelated'))
     if kind == 'source':
@@ -208,7 +218,7 @@ def test_installed_consumer(tmp_path, entry, place):
         git(tmp_path, 'add', '-f', 'tree')
     elif place == 'git-dir':
         extra = dict(GIT_DIR=str(metadata), GIT_WORK_TREE=str(root))
-    expect(root, entry, 'review_runner_unverified: ' + EXE, **extra)
+    expect(root, entry, 'runner_index_unavailable', **extra)
 
 
 @BOTH
@@ -317,7 +327,6 @@ def test_bytecode(tmp_path, kind, entry, relative):
 
 @pytest.mark.parametrize('bad', [
     'repo', 'tag', 'leading-zero', 'suffix', 'sha', 'order', 'double', 'tree', 'blank', 'comment',
-    'interleaved', 'gap',
     'space', 'non-text', 'crlf', 'no-lf', 'empty', 'unsorted', 'duplicate', 'casefold', 'blob',
     'no-list', 'source-list', 'linked-list', 'linked-pin', 'missing-list', 'wrong-blob', 'wrong-mode',
 ])
@@ -351,7 +360,6 @@ def test_pin(tmp_path, bad):
             'sha': data.replace('a' * 40, 'A' * 40), 'order': data.replace('tag v1.0.2-rc.1\n', '') + 'tag v1.0.2-rc.1\n',
             'double': 'repo smithadifd/delegation\n' + data, 'tree': HEADER + 'tree scripts\n' + ''.join(rows),
             'blank': data + '\n', 'comment': data + '# late\n', 'space': data.replace(' ' + EXE, '  ' + EXE),
-            'interleaved': data.replace('tag v1', '# note\ntag v1'), 'gap': HEADER + '\n' + ''.join(rows),
             'crlf': data.replace('\n', '\r\n'), 'no-lf': data[:-1], 'empty': HEADER,
             'unsorted': HEADER + ''.join(rows[::-1]), 'duplicate': data + rows[-1],
             'casefold': HEADER + rows[0] + rows[1].upper().replace(rows[1][:40].upper(), rows[1][:40]) + ''.join(rows[1:]),
@@ -423,17 +431,14 @@ runpy.run_path(str(root / 'scripts/merge_pr_gate.py'))
 @BOTH
 @pytest.mark.parametrize('held', ['same', 'other'])
 def test_preloaded(tmp_path, kind, held):
-    """An importing process may hold a sibling from its own file, never from another."""
+    """A sibling held before the gate refuses, from another file or its own: its bytes were never admitted."""
     root = fixture(tmp_path, kind, watch=False)
     result = subprocess.run([sys.executable, '-I', '-c', PRELOAD, held], cwd=root, env=environment(root),
                             capture_output=True, text=True)
     assert not (root / 'external').exists(), result.stderr
-    if held == 'same':
-        assert result.returncode == 0, result.stderr
-    else:
-        reason = 'runner_source_unverified' if kind == 'source' else 'review_runner_unverified'
-        assert result.returncode == 2, result.stderr
-        assert result.stderr.splitlines()[-1:] == [f'{reason}: {WRITER}']
+    reason = 'runner_source_unverified' if kind == 'source' else 'review_runner_unverified'
+    assert result.returncode == 2, result.stderr
+    assert result.stderr.splitlines()[-1:] == [f'{reason}: {WRITER}']
 
 
 LATER_LOAD = r'''
@@ -503,3 +508,265 @@ def test_closure(tmp_path):
             needed.add(name)
     listed = set((root / LIST).read_text().splitlines())
     assert not needed - listed, sorted(needed - listed)
+
+
+# One table for the gate's pin reader and the vendor checks' reader
+# (scripts/check-core-vendor.py parse_pin, read here as a reference only):
+# id, pin text, the gate accepts, the reference accepts, and the runner-only
+# restriction that explains each difference. {M} is the member lines, {M1} the
+# first and {M2} the rest; {MNOLF} drops the final newline.
+PIN_TABLE = (
+    ('plain', '{R}\n{T}\n{S}\n{M}', True, True, None),
+    ('leading', '# runner\n\n{R}\n{T}\n{S}\n{M}', True, True, None),
+    ('interleaved', '{R}\n# note\n{T}\n\n{S}\n{M}', True, True, None),
+    ('gap', '{R}\n{T}\n{S}\n\n# members\n{M}', True, True, None),
+    ('bare-hash', '#\n{R}\n#\n{T}\n{S}\n#\n\n{M}', True, True, None),
+    ('blank-inside', '{R}\n{T}\n{S}\n{M1}\n{M2}', False, False, None),
+    ('comment-inside', '{R}\n{T}\n{S}\n{M1}# note\n{M2}', False, False, None),
+    ('blank-after', '{R}\n{T}\n{S}\n{M}\n', False, False, None),
+    ('comment-after', '{R}\n{T}\n{S}\n{M}# late\n', False, False, None),
+    ('space-line', '{R}\n \n{T}\n{S}\n{M}', False, False, None),
+    ('indented-comment', '{R}\n # note\n{T}\n{S}\n{M}', False, False, None),
+    ('order', '{T}\n{R}\n{S}\n{M}', False, False, None),
+    ('double-repo', '{R}\n{R}\n{T}\n{S}\n{M}', False, False, None),
+    ('double-sha', '{R}\n{T}\n{S}\n{S}\n{M}', False, False, None),
+    ('no-tag', '{R}\n{S}\n{M}', False, False, None),
+    ('no-sha', '{R}\n{T}\n{M}', False, False, None),
+    ('no-members', '{R}\n{T}\n{S}\n', False, False, None),
+    ('leading-zero', '{R}\ntag v01.0.2\n{S}\n{M}', False, False, None),
+    ('crlf', '{R}\r\n{T}\r\n{S}\r\n{M}', False, False, None),
+    ('no-lf', '{R}\n{T}\n{S}\n{MNOLF}', False, False, None),
+    ('other-repo', 'repo smithadifd/elsewhere\n{T}\n{S}\n{M}', False, True, 'runner-only: names this repository only'),
+    ('tree', '{R}\n{T}\n{S}\ntree scripts/\n{M}', False, True, 'runner-only: no tree line'),
+    ('tree-after-comment', '{R}\n{T}\n{S}\n# owned\ntree scripts/\n\n{M}', False, True,
+     'runner-only: no tree line'),
+)
+
+
+def reference_reader():
+    """scripts/check-core-vendor.py, loaded only to compare readers."""
+    spec = importlib.util.spec_from_file_location('core_vendor_reference', ROOT / 'scripts/check-core-vendor.py')
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize('name,template,gate,reference,restriction', PIN_TABLE, ids=[row[0] for row in PIN_TABLE])
+def test_pin_header(tmp_path, name, template, gate, reference, restriction):
+    """Both readers on one table; the gate never accepts a form the reference refuses."""
+    assert (gate != reference) == (restriction is not None), name
+    assert reference or not gate, name
+    root = fixture(tmp_path, 'consumer', watch=False)
+    members = (root / PIN).read_text().removeprefix(HEADER)
+    first, rest = members.split('\n', 1)
+    text = template.format(R='repo smithadifd/delegation', T='tag v1.0.2-rc.1', S='sha ' + 'a' * 40, M=members,
+                           M1=first + '\n', M2=rest, MNOLF=members[:-1])
+    (root / PIN).write_bytes(text.encode())
+    check = reference_reader()
+    try:
+        check.parse_pin(text.encode())
+        accepted = True
+    except check.PinError:
+        accepted = False
+    assert accepted == reference, name
+    expect(root, 'direct', LATER if gate else 'review_runner_pin: invalid')
+
+
+@BOTH
+@ENTRY
+@pytest.mark.parametrize('place', ['outside', 'inside'])
+def test_hard_linked(tmp_path, kind, entry, place):
+    """A member with a second name refuses: its bytes could change through that name."""
+    root = fixture(tmp_path, kind)
+    os.link(root / WRITER, tmp_path / 'second' if place == 'outside' else root / 'scripts/second.py')
+    reason = 'runner_source_unverified' if kind == 'source' else 'review_runner_unverified'
+    expect(root, entry, f'{reason}: {WRITER}')
+
+
+NINE = {
+    'scripts/merge_pr_context.py': 'loop', 'scripts/merge_pr_records.py': 'loop', 'scripts/merge_pr_runs.py': 'loop',
+    'scripts/merge_pr_decisions.py': 'loop', 'scripts/merge_pr_stage8.py': 'loop',
+    'scripts/merge_pr_unrelated.py': 'loop', 'scripts/review_receipts.py': 'loop',
+    'scripts/ci/check-suite-inventory.py': 'plumbing', 'scripts/ci/suite_exemptions.py': 'plumbing',
+}
+
+
+def allowance(path):
+    """The gate's ALLOWED set, read from its source without running it."""
+    for node in ast.parse(path.read_text()).body:
+        if isinstance(node, ast.Assign) and [getattr(t, 'id', None) for t in node.targets] == ['ALLOWED']:
+            return set(ast.literal_eval(node.value.args[0]))
+    raise AssertionError('no ALLOWED in the gate')
+
+
+def test_allowance():
+    """Nine files by name: seven loop, two CI plumbing, none on either runner list."""
+    allowed = allowance(ROOT / GATE)
+    parts = json.loads((ROOT / 'layers.json').read_text())['parts']
+    owners = {}
+    for name in allowed:
+        keys = [key for key in parts if name == key or name.startswith(key + '/')]
+        owners[name] = parts[max(keys, key=len)] if keys else 'unassigned'
+    assert owners == NINE
+    runner = set((ROOT / LIST).read_text().splitlines()) | set((ROOT / EXE).read_text().splitlines())
+    assert not allowed & runner, sorted(allowed & runner)
+
+
+# Loads the real gate, then runs one late load inside main() in place of the
+# gate's run, after or before a stand-in merge call through main()'s own gh.
+LATE = r'''
+import importlib.util, sys
+from pathlib import Path
+root = Path.cwd().resolve()
+spec = importlib.util.spec_from_file_location('gate_under_test', root / 'scripts/merge_pr_gate.py')
+gate = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = gate
+spec.loader.exec_module(gate)
+verb, when, route, relative, body = sys.argv[1:6]
+target = root / relative
+def load():
+    if route == 'import':
+        sys.path.insert(0, str(target.parent))
+        importlib.import_module(target.name.split('.')[0])
+    elif route == 'path':
+        found = importlib.util.spec_from_file_location('late_load', target)
+        module = importlib.util.module_from_spec(found)
+        found.loader.exec_module(module)
+    elif route == 'reader':
+        reader = sys.modules['merge_pr_runs'].load_reader()
+        reader._required_jobs_at(str(root / 'absent.git'), 'HEAD')
+        held = sys.modules.get('suite_exemptions')
+        if getattr(held, '__file__', None) != str(root / 'scripts/ci/suite_exemptions.py'):
+            return 3
+    elif route == 'controls':
+        sys.modules['review_records'].review_gate()
+    return 0
+def late(argv, *, gh, **kwargs):
+    try:
+        if when == 'after':
+            gh.run(['pr', 'merge', argv[-4], '--squash', '--match-head-commit', argv[-3], '--body', body])
+        return load()
+    except (Exception, SystemExit) as exc:
+        print('swallowed:', type(exc).__name__, exc, file=sys.stderr)
+        return 0
+gate.run = late
+gate.main((['check'] if verb == 'check' else []) + ['https://github.com/example/repo/pull/7', 'b' * 40, '--items', 'item'])
+'''
+KEY = 'merge:example/repo#7:' + 'b' * 40
+NONCE = 'c' * 64
+BODY = f'Review-Gate-Merge: {KEY} {NONCE}'
+EXTENSION = importlib.machinery.EXTENSION_SUFFIXES[0]
+
+
+def late(root, verb, when, route, relative):
+    return subprocess.run([sys.executable, '-I', '-c', LATE, verb, when, route, relative, BODY], cwd=root,
+                          env=environment(root), capture_output=True, text=True)
+
+
+def plant(root, tmp_path, relative):
+    """An unlisted file under the root whose execution would leave a mark."""
+    target = root / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if relative.endswith('.pyc'):
+        poison = tmp_path / 'poison.py'
+        poison.write_text(MARK)
+        py_compile.compile(str(poison), cfile=str(target), doraise=True)
+    elif relative.endswith(EXTENSION):
+        target.write_bytes(b'not an extension module')
+    elif relative.endswith('/alias.py'):
+        target.symlink_to('../merge_pr_runs.py')
+    elif relative.endswith('/package'):
+        target.mkdir()
+    else:
+        target.write_text(MARK)
+
+
+def refused(result, root, reason, code=2):
+    assert not (root / 'imported').exists(), (root / 'imported').read_text()
+    assert 'swallowed' not in result.stderr, result.stderr
+    assert result.returncode == code, result.stderr
+    lines = [line for line in result.stderr.splitlines() if line.strip()]
+    assert lines[-1:] == [reason], result.stderr
+    assert not any(line.startswith('merge-pr: ') for line in lines)
+    return lines
+
+
+@BOTH
+@pytest.mark.parametrize('route,relative', [
+    ('import', 'scripts/ci/main_tree_proof.py'), ('path', 'scripts/ci/main_tree_proof.py'),
+    ('import', 'scripts/ci/third.pyc'), ('path', 'scripts/ci/third.pyc'),
+    ('import', 'scripts/ci/third' + EXTENSION), ('path', 'scripts/ci/third' + EXTENSION),
+    ('path', 'scripts/ci/alias.py'), ('import', 'scripts/ci/package'),
+    ('import', '.venv/lib/site-packages/venv_module.py'),
+], ids=['import', 'path', 'bytecode-import', 'bytecode-path', 'extension-import', 'extension-path',
+        'linked', 'namespace', 'virtualenv'])
+def test_unlisted_load(tmp_path, kind, route, relative):
+    """While the gate runs, a file under the root that is neither admitted nor allowed refuses by name."""
+    root = fixture(tmp_path, kind, watch=False)
+    plant(root, tmp_path, relative)
+    reason = 'runner_source_unverified' if kind == 'source' else 'review_runner_unverified'
+    refused(late(root, 'merge', 'before', route, relative), root, f'{reason}: {relative}')
+    assert not (root / 'external').exists()
+
+
+@BOTH
+@pytest.mark.parametrize('verb,when,code', [('merge', 'before', 2), ('merge', 'after', 4),
+                                            ('check', 'before', 2), ('check', 'after', 2)])
+def test_late_refusal_exit(tmp_path, kind, verb, when, code):
+    """A refusal while the gate runs: 2 before the merge call, 4 after it with the attempt; check always 2."""
+    root = fixture(tmp_path, kind, watch=False)
+    relative = 'scripts/ci/main_tree_proof.py'
+    plant(root, tmp_path, relative)
+    reason = 'runner_source_unverified' if kind == 'source' else 'review_runner_unverified'
+    lines = refused(late(root, verb, when, 'path', relative), root, f'{reason}: {relative}', code)
+    assert (root / 'external').exists() == (when == 'after')
+    attempt = hashlib.sha256(KEY.encode() + b'\0' + NONCE.encode()).hexdigest()
+    unconfirmed = f'merge_unconfirmed: a load was refused after the merge call attempt={attempt}'
+    assert (lines[-2:-1] == [unconfirmed]) == (code == 4), lines
+    assert NONCE not in '\n'.join(lines)
+
+
+@BOTH
+@pytest.mark.parametrize('tenth', [False, True])
+def test_reader_boundary(tmp_path, kind, tenth):
+    """Both CI files load; a tenth file under scripts/ci refuses by name through the reader's own catches."""
+    root = fixture(tmp_path, kind, watch=False, reader=True)
+    reason = 'runner_source_unverified' if kind == 'source' else 'review_runner_unverified'
+    if tenth:
+        plant(root, tmp_path, 'scripts/ci/yaml.py')
+        lines = refused(late(root, 'check', 'before', 'reader', 'scripts/ci/yaml.py'), root,
+                        f'{reason}: scripts/ci/yaml.py')
+        assert not any('YAML' in line or 'unchecked_head' in line for line in lines), lines
+    else:
+        result = late(root, 'check', 'before', 'reader', 'scripts/ci/suite_exemptions.py')
+        assert result.returncode == 0, result.stderr
+        assert 'swallowed' not in result.stderr, result.stderr
+
+
+@BOTH
+@pytest.mark.parametrize('control', [GATE_PIN, 'scripts/check-ledger-vendor.py', 'scripts/check-review-gate-vendor.py'])
+def test_control_after_admission(tmp_path, kind, control):
+    """Replacing a control on disk after admission changes neither the pin used nor the code executed."""
+    root = fixture(tmp_path, kind, watch=False)
+    script = LATE.replace("spec.loader.exec_module(gate)\n",
+                          "spec.loader.exec_module(gate)\n" + REPLACE.format(control=control), 1)
+    result = subprocess.run([sys.executable, '-I', '-c', script, 'check', 'before', 'controls', control, BODY],
+                            cwd=root, env=environment(root), capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert 'swallowed' not in result.stderr, result.stderr
+    assert not (root / 'imported').exists(), (root / 'imported').read_text()
+    assert (root / control).read_bytes() != (ROOT / control).read_bytes()
+
+
+# Run after the gate's own admission: the pin's repo line no longer names
+# review-gate, and each checker would leave a mark if executed from disk.
+REPLACE = r'''
+control = root / {control!r}
+if control.suffix == '.pin':
+    control.write_bytes(control.read_bytes().replace(b'smithadifd/review-gate', b'smithadifd/elsewhere'))
+else:
+    text = control.read_text()
+    future = 'from __future__ import annotations\n'
+    control.write_text(text.replace(future, future + 'open("imported", "a").write(__file__ + "\\n")\n', 1))
+'''

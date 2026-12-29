@@ -1476,7 +1476,10 @@ def test_an_existing_settle_output_with_wrong_bytes_is_not_replaced(tmp_path):
     data = b"the output to place\n"
     path, digest, expected, _leaf = _settled_with_probe(fixture, data)
     placed = Path(fixture.db + ".documents") / "settle-output" / hashlib.sha256(data).hexdigest()
-    placed.parent.mkdir(parents=True, mode=0o700)
+    # Each folder by itself: mkdir(parents=True) gives its mode to the last one only,
+    # and the writer refuses a document root the caller's umask left group-writable.
+    placed.parent.parent.mkdir(mode=0o700)
+    placed.parent.mkdir(mode=0o700)
     placed.write_bytes(b"wrong bytes")
     state, value = fixture.write(path, digest)
     assert [state, value] == ["refused", "settle_output_exists"], (state, value)

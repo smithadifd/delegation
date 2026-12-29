@@ -1272,6 +1272,7 @@
     "scripts/tests/test_review_records.py": "review-runner",
     "scripts/tests/test_review_run.py": "review-runner",
     "scripts/tests/test_review_run_loop.py": "loop",
+    "scripts/tests/test_review_settle_bound.py": "review-runner",
     "scripts/tests/test_reviewed_head.py": "loop",
     "scripts/tests/test_roadmap_status_probe.py": "loop",
     "scripts/tests/test_roll_land_post_ready.py": "loop",

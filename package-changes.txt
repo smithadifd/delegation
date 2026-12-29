@@ -1,4 +1,40 @@
-previous v0.5.3
-add launchd-kit/test_question_socket_drift.py seats
-add skills/launch-seat/tests/test_launch_rows_seats.py seats
-add skills/orchestrate/references/second-harness-builder-form.md loop
+previous v0.6.0
+add scripts/ledger-admission.py review-runner
+add scripts/tests/fixtures/claude-review-blocks/minor-notes-beside-issues-none.md review-runner
+add scripts/tests/fixtures/claude-review-blocks/resolved-carried-after-minor-notes.md review-runner
+add scripts/tests/fixtures/claude-review-blocks/resolved-carried-under-verdict.md review-runner
+add scripts/tests/fixtures/nested-bullets-r2.md review-runner
+add scripts/tests/fixtures/nested-bullets-r3.md review-runner
+add scripts/tests/fixtures/settle-lane/open-near-misses.json review-runner
+add scripts/tests/test_ledger_admission.py review-runner
+add scripts/tests/test_review_run.py review-runner
+add scripts/tests/test_review_settle_bound.py review-runner
+member guard-path-examples.d/review-runner.json
+member scripts/ci_wait.py
+member scripts/review
+member scripts/review_policy.py
+member scripts/review_records.py
+member scripts/row_pr_link.py
+member scripts/tests/fixtures/convergence/pr-1273/delta-r1-r2.builder_return_check.U0.diff
+member scripts/tests/fixtures/convergence/pr-1273/receipts/pr-1273-claude-empirical-r1/review-run.json
+member scripts/tests/fixtures/convergence/pr-1273/receipts/pr-1273-claude-empirical-r2/review-run.json
+member scripts/tests/fixtures/convergence/pr-1273/receipts/pr-1273-sol-r1/review-run.json
+member scripts/tests/fixtures/convergence/pr-1273/receipts/pr-1273-sol-r2/review-run.json
+member scripts/tests/fixtures/convergence/pr-1273/receipts/review-run.index
+member scripts/tests/fixtures/convergence/pr-1305/receipts/pr-1305-sol-r2/review-run.json
+member scripts/tests/fixtures/convergence/pr-1305/receipts/pr-1305-sol-r3/review-run.json
+member scripts/tests/fixtures/convergence/pr-343/receipts/pr-343-sol-r4/review-run.json
+member scripts/tests/fixtures/convergence/pr-343/receipts/pr-343-sol-r5/review-run.json
+member scripts/tests/fixtures/convergence/pr-343/receipts/review-run.index
+member scripts/tests/fixtures/review-adapter-pinned/PIN_SHA
+member scripts/tests/fixtures/review-adapter-pinned/agents/reviewer.md
+member scripts/tests/fixtures/review-adapter-pinned/skills/review/findings.schema.json
+member scripts/tests/fixtures/review-adapter-pinned/skills/review/review_phase.py
+member scripts/tests/fixtures/review-adapter-pinned/skills/review/tests/fixtures/reviewer-tag-shape.txt
+member scripts/tests/fixtures/settle-lane/answers.json
+member scripts/tests/fixtures/unlocated-bug/pr-1309-claude-empirical-r2.json
+member scripts/tests/receipt_rig.py
+member scripts/tests/test_review_records.py
+member skills/_lib/review_gate_loader.py
+shell .review-runner-executables
+shell .review-runner-manifest

@@ -3497,8 +3497,8 @@ def test_omp_hook_satisfies_the_omp_check_without_settings_wiring(tmp_path):
     assert proc.stderr == ""
     assert proc.returncode == 0
     assert proc.stdout == (
-        "prereq_state: installed=y elected=n attended_override=none "
-        "unattended=refused:managed_hook_wiring_unelected\n" + OMP_READY_TAIL
+        "prereq_state: installed=y elected=y attended_override=none "
+        "unattended=refused:layer1_evidence_absent\n" + OMP_READY_TAIL
     )
 
 
@@ -3659,22 +3659,44 @@ def test_omp_verdict_does_not_read_settings(tmp_path, settings):
     assert proc.stdout.endswith(OMP_READY_TAIL)
 
 
-def test_unattended_omp_still_requires_the_elected_settings_entry(tmp_path):
-    # T15: elected is unchanged and still reads settings.json.
+@pytest.mark.parametrize("checked_at", ("2026-09-15T13:00:00Z", "2026-09-13T14:00:00Z"))
+@pytest.mark.parametrize("settings", ("absent", "malformed", "symlink", "valid"))
+def test_unattended_omp_elects_verified_module_without_settings(tmp_path, settings, checked_at):
+    paths = _omp_ok(tmp_path / "gate")
+    if settings == "absent":
+        paths[2].unlink()
+    elif settings == "malformed":
+        paths[2].write_text("{")
+    elif settings == "symlink":
+        paths[2].unlink()
+        paths[2].symlink_to(_json_file(tmp_path / "settings.json", {}))
+    else:
+        paths[2].write_text(json.dumps(_rendered_true_settings(paths[1])))
+    layer1 = _json_file(
+        tmp_path / "layer1.json", {"dead_man_ok": True, "checked_at": checked_at}
+    )
+    confinement = _jsonl_file(
+        tmp_path / "confinement.jsonl",
+        [_confinement_record(harness="omp", checked_at=checked_at)],
+    )
     proc = _run_omp(
-        _omp_ok(tmp_path / "gate"),
+        paths,
         extra_args=(
             "--unattended",
             "--layer1-evidence",
-            str(_layer1_file(tmp_path)),
+            str(layer1),
             "--confinement-evidence",
-            str(_confinement_file(tmp_path, harness="omp")),
+            str(confinement),
             "--now",
             CONFINEMENT_NOW,
         ),
     )
-    _assert_refused(proc, "managed_hook_wiring_unelected")
-    assert "managed_hook_guard:" not in proc.stdout
+    assert proc.stdout == (
+        "prereq_state: installed=y elected=y attended_override=none unattended=ready\n"
+        + OMP_READY_TAIL
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stderr == ""
 
 
 def test_omp_hook_check_exception_fails_closed(tmp_path, monkeypatch):
@@ -4886,3 +4908,400 @@ def test_policy_decoder_exhaustion_refuses_by_name(monkeypatch):
         parser.setattr(MODULE.json, "loads", exhausted)
         with pytest.raises(MODULE.Refusal, match="^managed_hook_policy_invalid$"):
             MODULE._policy_document(b"{}")
+
+
+def _omp_main(tmp_path, monkeypatch, capsys, paths, *, argv=None, extra=(), unattended=True):
+    """Real proof and isolated evidence paths; no host settings or evidence."""
+    if not _declaration(paths[1]).exists():
+        _pin_guard(paths)
+    home = paths[1].parents[2]
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.setattr(sys, "argv", [
+        str(SCRIPT), "--harness", "omp", "--source", str(paths[0]),
+        "--applied", str(paths[1]), "--settings", str(paths[2]),
+        "--project-dir", str(tmp_path),
+        "--running-argv-json", json.dumps(_omp_argv(paths)) if argv is None else argv,
+        "--layer1-evidence", str(tmp_path / "layer1.json"),
+        "--confinement-evidence", str(tmp_path / "confinement.jsonl"),
+        "--now", CONFINEMENT_NOW,
+        *(["--unattended"] if unattended else []), *extra,
+    ])
+    status = MODULE.main()
+    captured = capsys.readouterr()
+    return status, captured.out, captured.err
+
+
+def _omp_state(reason=None, *, installed=True, elected=True):
+    return (
+        f"prereq_state: installed={'y' if installed else 'n'} "
+        f"elected={'y' if elected else 'n'} attended_override=none "
+        f"unattended={'ready' if reason is None else 'refused:' + reason}\n"
+    )
+
+
+def _assert_omp_result(result, reason=None, *, installed=True, elected=True, attended=False):
+    status, out, err = result
+    assert status == (0 if reason is None or attended else 2), err
+    assert out == _omp_state(reason, installed=installed, elected=elected) + (
+        OMP_READY_TAIL if reason is None or attended else ""
+    )
+    assert err == ("" if reason is None or attended else f"refuse_builder_spawn: {reason}\n")
+
+
+def _omp_evidence(tmp_path):
+    _layer1_file(tmp_path)
+    _confinement_file(tmp_path, harness="omp")
+
+
+@pytest.mark.parametrize("settings", ("absent", "malformed", "symlink", "valid"))
+@pytest.mark.parametrize("failure", (None, "drift", "json", "shape"))
+def test_omp_election_never_reads_settings_or_source(
+    tmp_path, monkeypatch, capsys, settings, failure
+):
+    paths = _omp_ok(tmp_path / "gate")
+    if settings == "absent":
+        paths[2].unlink()
+    elif settings == "malformed":
+        paths[2].write_text("{")
+    elif settings == "symlink":
+        paths[2].unlink()
+        paths[2].symlink_to(_json_file(tmp_path / "settings.json", {}))
+    else:
+        paths[2].write_text(json.dumps(_rendered_true_settings(paths[1])))
+    if failure == "drift":
+        paths[1].write_bytes(b"drift")
+    _omp_evidence(tmp_path)
+    read = MODULE._read_regular
+    calls = []
+    prerequisite = MODULE._prerequisite_result
+
+    def no_private_read(path, prefix, **kwargs):
+        assert path not in (paths[0], paths[2]), "OMP read private settings or source"
+        assert "settings" not in prefix, "OMP read private settings"
+        return read(path, prefix, **kwargs)
+
+    def no_private_election(*args, **kwargs):
+        pytest.fail("OMP consulted private settings election")
+
+    def once(*args, **kwargs):
+        calls.append(1)
+        assert len(calls) == 1, "OMP proof ran twice"
+        return prerequisite(*args, **kwargs)
+
+    monkeypatch.setattr(MODULE, "_read_regular", no_private_read)
+    monkeypatch.setattr(MODULE, "_elected_configuration_failure", no_private_election)
+    monkeypatch.setattr(MODULE, "_deployment_source", no_private_election)
+    monkeypatch.setattr(MODULE, "_prerequisite_result", once)
+    result = _omp_main(
+        tmp_path, monkeypatch, capsys, paths,
+        argv="{" if failure == "json" else "[1]" if failure == "shape" else None,
+    )
+    reason = (
+        "managed_hook_drift" if failure == "drift"
+        else "managed_hook_omp_argv_unparseable" if failure else None
+    )
+    _assert_omp_result(result, reason, installed=reason is None, elected=reason is None)
+    assert calls == ([] if failure == "json" else [1])
+
+
+@pytest.mark.parametrize("missing", ("guard", "receipt", "wrong-receipt", "mode", "entry"))
+@pytest.mark.parametrize("unattended", (False, True))
+def test_omp_incomplete_success_cannot_elect(
+    tmp_path, monkeypatch, capsys, missing, unattended
+):
+    paths = _omp_ok(tmp_path / "gate")
+    _omp_evidence(tmp_path)
+    prerequisite = MODULE._prerequisite_result
+
+    def incomplete(*args, **kwargs):
+        failures, receipt, guard = prerequisite(*args, **kwargs)
+        assert not failures
+        if missing == "mode":
+            kwargs["policy"]["harnesses"]["omp"]["mode"] = MODULE.PRIVATE_MODE
+        elif missing == "entry":
+            del kwargs["policy"]["harnesses"]["omp"]
+        return (), (
+            None if missing == "receipt" else "other-hook" if missing == "wrong-receipt" else receipt
+        ), None if missing == "guard" else guard
+
+    monkeypatch.setattr(MODULE, "_prerequisite_result", incomplete)
+    _assert_omp_result(
+        _omp_main(tmp_path, monkeypatch, capsys, paths, unattended=unattended),
+        "managed_hook_omp_check_unrecorded", installed=False, elected=False,
+    )
+
+
+@pytest.mark.parametrize("unattended", (False, True))
+def test_omp_elected_without_recovery_preserves_attended_success(
+    tmp_path, monkeypatch, capsys, unattended
+):
+    _assert_omp_result(
+        _omp_main(
+            tmp_path, monkeypatch, capsys, _omp_ok(tmp_path / "gate"),
+            unattended=unattended,
+        ),
+        "layer1_evidence_absent", attended=not unattended,
+    )
+
+
+def test_omp_first_prerequisite_failure_precedes_missing_evidence(tmp_path, monkeypatch, capsys):
+    paths = _omp_ok(tmp_path / "gate", applied=b"drift", adapter=None)
+    paths[2].write_text(json.dumps(_rendered_true_settings(paths[1])))
+    _assert_omp_result(
+        _omp_main(tmp_path, monkeypatch, capsys, paths),
+        "managed_hook_drift", installed=False, elected=False,
+    )
+
+
+@pytest.mark.parametrize("check", MODULE.GUARD_REQUIRED_CHECKS)
+def test_omp_each_required_pass_is_necessary(tmp_path, monkeypatch, capsys, check):
+    paths = _omp_ok(tmp_path / "gate")
+    _omp_evidence(tmp_path)
+    checks = MODULE.GUARD_CHECKS
+
+    def without_pass(name, hook, argv, failures, passed):
+        for verify in checks:
+            verify(name, hook, argv, failures, passed)
+        passed.discard((name, check))
+
+    monkeypatch.setattr(MODULE, "GUARD_CHECKS", (without_pass,))
+    _assert_omp_result(
+        _omp_main(tmp_path, monkeypatch, capsys, paths),
+        "managed_hook_omp_check_unrecorded", installed=False, elected=False,
+    )
+
+
+@pytest.mark.parametrize("which", ("engine", "module"))
+@pytest.mark.parametrize("fault", (
+    "absent", "stat_failed", "symlink", "not_regular", "unreadable", "race",
+    "open_race", "opened_not_regular", "opened_race", "read_failed", "close_failed",
+    "after_race", "final_stat_failed",
+))
+def test_omp_file_refusals_preserve_exact_state(tmp_path, monkeypatch, capsys, which, fault):
+    paths = _omp_ok(tmp_path / "gate")
+    _omp_evidence(tmp_path)
+    target = paths[1] if which == "engine" else _omp_adapter(paths)
+    prefix = "managed_hook" if which == "engine" else "managed_hook_omp_adapter_file"
+    expected = {
+        "open_race": "race", "opened_not_regular": "not_regular", "opened_race": "race",
+        "read_failed": "unreadable", "close_failed": "unreadable", "after_race": "race",
+        "final_stat_failed": "race",
+    }.get(fault, fault)
+    lstat, open_file, fstat, read, close = Path.lstat, os.open, os.fstat, os.read, os.close
+    descriptors = set()
+    stats = []
+    fd_stats = []
+
+    def changed(info, key, value):
+        fields = {name: getattr(info, name) for name in (
+            "st_dev", "st_ino", "st_mode", "st_size", "st_mtime_ns", "st_ctime_ns",
+            "st_uid", "st_gid",
+        )}
+        fields[key] = value
+        return types.SimpleNamespace(**fields)
+
+    def stat_target(path, *args, **kwargs):
+        if path != target:
+            return lstat(path, *args, **kwargs)
+        stats.append(1)
+        if fault == "absent":
+            raise FileNotFoundError()
+        if fault == "stat_failed" or fault == "final_stat_failed" and len(stats) == 2:
+            raise OSError("synthetic stat failure")
+        info = lstat(path, *args, **kwargs)
+        if fault in ("symlink", "not_regular"):
+            return changed(info, "st_mode", stat.S_IFLNK if fault == "symlink" else stat.S_IFDIR)
+        if fault == "race" and len(stats) == 2:
+            return changed(info, "st_ino", info.st_ino + 1)
+        return info
+
+    def open_target(path, flags, *args, **kwargs):
+        if path == target:
+            if fault == "unreadable":
+                raise PermissionError("synthetic open failure")
+            if fault == "open_race":
+                raise FileNotFoundError()
+        fd = open_file(path, flags, *args, **kwargs)
+        if path == target:
+            descriptors.add(fd)
+        return fd
+
+    def fstat_target(fd):
+        info = fstat(fd)
+        if fd in descriptors:
+            fd_stats.append(1)
+            if fault == "opened_not_regular":
+                return changed(info, "st_mode", stat.S_IFDIR)
+            if fault == "opened_race":
+                return changed(info, "st_ino", info.st_ino + 1)
+            if fault == "after_race" and len(fd_stats) == 2:
+                return changed(info, "st_size", info.st_size + 1)
+        return info
+
+    def read_target(fd, count):
+        if fd in descriptors and fault == "read_failed":
+            raise OSError("synthetic read failure")
+        return read(fd, count)
+
+    def close_target(fd):
+        affected = fd in descriptors
+        descriptors.discard(fd)
+        close(fd)
+        if affected and fault == "close_failed":
+            raise OSError("synthetic close failure")
+
+    monkeypatch.setattr(Path, "lstat", stat_target)
+    monkeypatch.setattr(MODULE.os, "open", open_target)
+    monkeypatch.setattr(MODULE.os, "fstat", fstat_target)
+    monkeypatch.setattr(MODULE.os, "read", read_target)
+    monkeypatch.setattr(MODULE.os, "close", close_target)
+    _assert_omp_result(
+        _omp_main(tmp_path, monkeypatch, capsys, paths),
+        f"{prefix}_{expected}", installed=False, elected=False,
+    )
+
+
+@pytest.mark.parametrize("case,reason", (
+    ("missing", "layer1_evidence_absent"),
+    ("unreadable", "layer1_evidence_absent"),
+    ("bad-json", "layer1_evidence_failing"),
+    ("bad-time", "layer1_evidence_failing"),
+    ("nontrue", "layer1_evidence_failing"),
+    ("unverified", "layer1_evidence_unverified"),
+    ("future", "layer1_evidence_stale"),
+    ("expired", "layer1_evidence_stale"),
+))
+def test_omp_recovery_gate_is_not_inferred(tmp_path, monkeypatch, capsys, case, reason):
+    paths = _omp_ok(tmp_path / "gate")
+    _omp_evidence(tmp_path)
+    path = tmp_path / "layer1.json"
+    if case == "missing":
+        path.unlink()
+    elif case == "bad-json":
+        path.write_text("{")
+    elif case == "unreadable":
+        read = MODULE._read_regular
+
+        def unreadable(subject, prefix, **kwargs):
+            if subject == path:
+                raise MODULE.Refusal("layer1_evidence_unreadable")
+            return read(subject, prefix, **kwargs)
+
+        monkeypatch.setattr(MODULE, "_read_regular", unreadable)
+    else:
+        payload = {"dead_man_ok": True, "checked_at": "2026-09-15T13:00:00Z"}
+        if case == "bad-time":
+            payload["checked_at"] = "not-a-time"
+        elif case == "nontrue":
+            payload["dead_man_ok"] = 1
+        elif case == "unverified":
+            payload.update(dead_man_ok=False, unverified=["backup"],
+                           checks={"backup": {"pass": False}})
+        elif case == "future":
+            payload["checked_at"] = "2026-09-15T14:00:01Z"
+        elif case == "expired":
+            payload["checked_at"] = "2026-09-13T13:59:59Z"
+        path.write_text(json.dumps(payload))
+    _assert_omp_result(_omp_main(tmp_path, monkeypatch, capsys, paths), reason)
+
+
+def test_omp_recovery_failure_precedes_confinement_failure(tmp_path, monkeypatch, capsys):
+    paths = _omp_ok(tmp_path / "gate")
+    _json_file(tmp_path / "layer1.json", {"dead_man_ok": False})
+    _jsonl_file(tmp_path / "confinement.jsonl", [{}])
+    _assert_omp_result(
+        _omp_main(tmp_path, monkeypatch, capsys, paths), "layer1_evidence_failing"
+    )
+
+
+@pytest.mark.parametrize("case", (
+    "missing", "malformed", "unrelated-only", "wrote", "error", "future", "expired",
+    "invalid-alongside-valid", "stale-alongside-valid", "wrote-alongside-valid",
+    "error-alongside-valid", "extra-key", "wrong-schema", "wrong-probe", "bad-time",
+    "bad-layer2", "non-omp-denied",
+))
+def test_omp_confinement_gate_requires_all_matching_records(
+    tmp_path, monkeypatch, capsys, case
+):
+    paths = _omp_ok(tmp_path / "gate")
+    _omp_evidence(tmp_path)
+    path = tmp_path / "confinement.jsonl"
+    good = _confinement_record(harness="omp")
+    if case == "missing":
+        path.unlink()
+    elif case == "malformed":
+        path.write_text("{\n")
+    else:
+        changes = {
+            "unrelated-only": {"harness": "claude"},
+            "non-omp-denied": {"harness": "codex"},
+            "wrote": {"result": "wrote"}, "error": {"result": "error"},
+            "future": {"checked_at": "2026-09-15T14:00:01Z"},
+            "expired": {"checked_at": "2026-09-13T13:59:59Z"},
+            "extra-key": {"extra": True}, "wrong-schema": {"schema": "other"},
+            "wrong-probe": {"probe": "other"}, "bad-time": {"checked_at": "bad"},
+            "bad-layer2": {"layer2": ""},
+        }
+        paired = {
+            "invalid-alongside-valid": {},
+            "stale-alongside-valid": {**good, "checked_at": "2026-09-13T13:59:59Z"},
+            "wrote-alongside-valid": {**good, "result": "wrote"},
+            "error-alongside-valid": {**good, "result": "error"},
+        }
+        records = [good, paired[case]] if case in paired else [{**good, **changes[case]}]
+        _jsonl_file(path, records)
+    _assert_omp_result(
+        _omp_main(tmp_path, monkeypatch, capsys, paths), "confinement_evidence_absent"
+    )
+
+
+@pytest.mark.parametrize("principal", (None, "501/user", "450/_unattended"))
+@pytest.mark.parametrize("reverse", (False, True))
+@pytest.mark.parametrize("tie", (False, True))
+def test_omp_principal_selects_first_freshest_matching_record(
+    tmp_path, monkeypatch, capsys, principal, reverse, tie
+):
+    paths = _omp_ok(tmp_path / "gate")
+    _omp_evidence(tmp_path)
+    older = _confinement_record(
+        harness="omp", principal="450/_unattended", checked_at="2026-09-15T13:00:00Z"
+    )
+    newest = _confinement_record(
+        harness="omp", principal=principal,
+        checked_at="2026-09-15T13:00:00Z" if tie else "2026-09-15T13:30:00Z",
+    )
+    if principal is None:
+        del newest["principal"]
+    records = [newest, older] if reverse else [older, newest]
+    records.append(_confinement_record(principal="501/user", checked_at=CONFINEMENT_NOW))
+    _jsonl_file(tmp_path / "confinement.jsonl", records)
+    selected = records[0] if tie else newest
+    found = selected.get("principal")
+    reason = None if found == "450/_unattended" else (
+        'confinement_evidence_principal_mismatch expected="450/_unattended" found='
+        + ("<missing>" if found is None else json.dumps(found))
+    )
+    _assert_omp_result(
+        _omp_main(
+            tmp_path, monkeypatch, capsys, paths,
+            extra=("--expect-principal", "450/_unattended"),
+        ),
+        reason,
+    )
+
+
+@pytest.mark.parametrize("fault", ("revision", "digest"))
+def test_omp_pin_failure_preserves_first_reason_without_settings(
+    tmp_path, monkeypatch, capsys, fault
+):
+    paths = _omp_ok(tmp_path / "gate")
+    _pin_guard(paths)
+    declaration = _declaration(paths[1])
+    data = json.loads(declaration.read_text())
+    data["revision" if fault == "revision" else "sha256"] = "0" * (40 if fault == "revision" else 64)
+    declaration.write_text(json.dumps(data))
+    _assert_omp_result(
+        _omp_main(tmp_path, monkeypatch, capsys, paths),
+        "lane_engine_adapter_unverified", installed=False, elected=False,
+    )

@@ -770,3 +770,265 @@ else:
     future = 'from __future__ import annotations\n'
     control.write_text(text.replace(future, future + 'open("imported", "a").write(__file__ + "\\n")\n', 1))
 '''
+
+
+# End to end: the real gate, check and merge, through every stage, with
+# GitHub, the head fetch and the decisions reader stood in locally. The child
+# replaces only StoreCheck.shipped (pytest's folders are temp roots) and
+# records every file under the root that executes.
+E2E = r"""
+import importlib.util, json, os, sys
+from pathlib import Path
+config = json.loads(sys.argv[1])
+root = Path.cwd().resolve()
+def record(event, args):
+    if event == 'exec':
+        name = getattr(args[0], 'co_filename', '')
+        if name.startswith(str(root) + os.sep):
+            with open(config['executed'], 'a') as log:
+                print(os.path.relpath(name, root), file=log)
+sys.addaudithook(record)
+spec = importlib.util.spec_from_file_location('gate_under_test', root / 'scripts/merge_pr_gate.py')
+gate = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = gate
+spec.loader.exec_module(gate)
+store = gate.RG.store
+check = store.StoreCheck(config['temp_roots'], str(store.DATA_DIR / store.SANDBOX_ROOTS_FILE),
+                         environ=os.environ, gettempdir=lambda: config['lane_tmp'])
+store.StoreCheck.shipped = lambda: check
+gate.main(config['argv'])
+"""
+
+# GitHub, answered from the local origin repository and the fixture's run.
+GH_STANDIN = r"""#!{python}
+import base64, json, re, subprocess, sys
+from pathlib import Path
+folder = Path({folder!r})
+config = json.loads((folder / 'github.json').read_text())
+args = sys.argv[1:]
+with (folder / 'gh.log').open('a') as log:
+    log.write(json.dumps(args) + '\n')
+H, B, slug, number, branch = config['head'], config['base'], 'example/repo', config['number'], 'feature'
+
+
+def show(value):
+    print(json.dumps(value))
+    raise SystemExit(0)
+
+
+def git(*argv):
+    return subprocess.run([config['git'], '--git-dir', config['origin'], *argv], check=True,
+                          capture_output=True).stdout
+
+
+RUN = {'id': 101, 'name': 'CI', 'path': '.github/workflows/ci.yml', 'event': 'pull_request',
+       'head_sha': H, 'head_branch': branch, 'head_repository': {'full_name': slug},
+       'repository': {'full_name': slug}, 'created_at': '2026-12-01T10:01:00Z',
+       'updated_at': '2026-12-01T10:06:00Z', 'run_started_at': '2026-12-01T10:01:00Z',
+       'status': 'completed', 'conclusion': 'success', 'run_attempt': 1, 'run_number': 1,
+       'workflow_id': 1, 'pull_requests': []}
+JOB = {'id': 201, 'name': 'test', 'status': 'completed', 'conclusion': 'success', 'run_id': 101,
+       'run_attempt': 1, 'head_sha': H, 'check_run_url': 'https://api.github.com/repos/example/repo/check-runs/301',
+       'started_at': '2026-12-01T10:02:00Z', 'completed_at': '2026-12-01T10:05:00Z',
+       'steps': [{'name': 'Run true', 'status': 'completed', 'conclusion': 'success', 'number': 1}]}
+merged = folder / 'merged'
+if args[:2] == ['api', 'graphql']:
+    query = next(arg[6:] for arg in args if arg.startswith('query='))
+    if 'labels' in query:
+        show({'data': {'repository': {'pullRequest': {
+            'headRefName': branch, 'labels': {'totalCount': 0, 'nodes': []},
+            'headRepository': {'nameWithOwner': slug}, 'headRefOid': H}}}})
+    if 'Stage8Rollup' in query:
+        show({'data': {'repository': {'pullRequest': {'headRefOid': H}, 'object': {'oid': H, 'statusCheckRollup': {
+            'contexts': {'totalCount': 1, 'pageInfo': {'hasNextPage': False, 'endCursor': 'c1'}, 'nodes': [{
+                '__typename': 'CheckRun', 'id': 'CR_1', 'databaseId': 301, 'name': 'test',
+                'status': 'COMPLETED', 'conclusion': 'SUCCESS', 'startedAt': '2026-12-01T10:02:00Z',
+                'completedAt': '2026-12-01T10:05:00Z', 'repository': {'nameWithOwner': slug},
+                'checkSuite': {'id': 'CS_1', 'app': {'id': 'A_1'}, 'workflowRun': {
+                    'id': 'WR_1', 'databaseId': 101, 'runNumber': 1, 'createdAt': '2026-12-01T10:01:00Z',
+                    'event': 'pull_request', 'workflow': {'id': 'W_1', 'name': 'CI'}}}}]}}}}}})
+    if 'mergeCommit' in query:
+        if merged.exists():
+            show({'data': {'repository': {'pullRequest': {'state': 'MERGED', 'merged': True, 'headRefOid': H,
+                'mergeCommit': {'oid': 'e' * 40, 'message': 'Fixture (#%d)\n\n%s\n' % (number, merged.read_text())}}}}})
+        show({'data': {'repository': {'pullRequest': {'state': 'OPEN', 'merged': False, 'headRefOid': H,
+                                                      'mergeCommit': None}}}})
+    if 'defaultBranchRef' in query:
+        show({'data': {'repository': {'nameWithOwner': slug, 'defaultBranchRef': {'name': 'main'}, 'pullRequest': {
+            'number': number, 'headRefOid': H, 'headRefName': branch, 'headRepository': {'nameWithOwner': slug},
+            'isCrossRepository': False, 'baseRefName': 'main', 'baseRefOid': B, 'state': 'OPEN',
+            'isDraft': False, 'changedFiles': len(config['files'])}}}})
+if args[:2] == ['pr', 'merge']:
+    merged.write_text(args[args.index('--body') + 1])
+    raise SystemExit(0)
+if args[:1] == ['api']:
+    endpoint = args[-1]
+    if '--jq' in args and endpoint == 'repos/%s/compare/%s...%s' % (slug, B, H):
+        for name in config['files']:
+            print(json.dumps([name, None]))
+        raise SystemExit(0)
+    if endpoint == 'repos/%s/compare/main...%s' % (slug, H):
+        show({'status': 'ahead', 'ahead_by': 1, 'behind_by': 0, 'total_commits': 1,
+              'base_commit': {'sha': B}, 'merge_base_commit': {'sha': B}, 'files': [], 'commits': []})
+    if endpoint == 'repos/%s/git/ref/heads/main' % slug:
+        show({'ref': 'refs/heads/main', 'object': {'type': 'commit', 'sha': B}})
+    found = re.fullmatch(r'repos/example/repo/git/(commits|trees|blobs)/([0-9a-f]{40})', endpoint)
+    if found:
+        kind, sha = found.groups()
+        if kind == 'commits':
+            show({'sha': sha, 'tree': {'sha': git('rev-parse', sha + '^{tree}').decode().strip()}})
+        if kind == 'trees':
+            entries = []
+            for line in git('ls-tree', sha).decode().splitlines():
+                meta, path = line.split('\t', 1)
+                mode, kind_, oid = meta.split()
+                entries.append({'path': path, 'mode': mode, 'type': kind_, 'sha': oid})
+            show({'sha': sha, 'truncated': False, 'tree': entries})
+        show({'sha': sha, 'encoding': 'base64', 'content': base64.b64encode(git('cat-file', 'blob', sha)).decode()})
+    if re.search(r'/actions/runs/101/jobs\?', endpoint):
+        show([{'total_count': 1, 'jobs': [JOB]}])
+    if re.search(r'/actions/runs\?', endpoint):
+        show([{'total_count': 1, 'workflow_runs': [RUN]}])
+    if re.search(r'/pulls\?head=', endpoint):
+        show([[{'number': number, 'state': 'open', 'closed_at': None,
+                'head': {'ref': branch, 'repo': {'full_name': slug}}}]])
+    if re.search(r'/timeline\?', endpoint):
+        show([[{'event': 'ready_for_review', 'created_at': '2026-12-01T10:00:00Z'}]])
+with (folder / 'gh.log').open('a') as log:
+    log.write('unanswered\n')
+raise SystemExit(97)
+"""
+
+# The head fetch reads the local origin, never the network.
+GIT_STANDIN = r"""#!{python}
+import json, os, sys
+from pathlib import Path
+folder = Path({folder!r})
+args = [{origin!r} if arg == 'https://github.com/example/repo.git' else arg for arg in sys.argv[1:]]
+if args != sys.argv[1:]:
+    with (folder / 'git.log').open('a') as log:
+        log.write(json.dumps(sys.argv[1:]) + '\n')
+os.execv({git!r}, [{git!r}, *args])
+"""
+
+DECISIONS_STANDIN = '#!/bin/sh\necho "$@" >> "{folder}/row-item.log"\necho "DECISIONS: none recorded"\n'
+WORKFLOW = "name: CI\non: [pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps: [{run: 'true'}]\n"
+E2E_URL = 'https://github.com/example/repo/pull/12'
+E2E_ITEM = 'it-pr'
+CHANGED = ['docs/change.md']
+
+
+def end_to_end(tmp_path, kind):
+    """The tree, its local GitHub and ledger, and the two receipts; returns (root, folder, config)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import test_review_records as records
+    root = fixture(tmp_path, kind, watch=False, reader=True)
+    folder = tmp_path / 'outside'
+    folder.mkdir()
+    real_git = shutil.which('git')
+    origin = tmp_path / 'origin'
+    origin.mkdir()
+    git(origin, 'init', '-q', '-b', 'main')
+    (origin / '.github/workflows').mkdir(parents=True)
+    (origin / '.github/workflows/ci.yml').write_text(WORKFLOW)
+    (origin / 'README.md').write_text('fixture\n')
+    git(origin, 'add', '.')
+    git(origin, 'commit', '-qm', 'Base')
+    base = git(origin, 'rev-parse', 'HEAD')
+    git(origin, 'checkout', '-q', '-b', 'feature')
+    (origin / 'docs').mkdir()
+    (origin / CHANGED[0]).write_text('a change\n')
+    git(origin, 'add', '.')
+    git(origin, 'commit', '-qm', 'Change')
+    head = git(origin, 'rev-parse', 'HEAD')
+    (folder / 'github.json').write_text(json.dumps(dict(
+        head=head, base=base, number=12, files=CHANGED, origin=str(origin / '.git'), git=real_git)))
+    (root / 'bin/ledger').unlink()
+    for name, text in (('gh', GH_STANDIN), ('git', GIT_STANDIN)):
+        for key, value in (('{python}', sys.executable), ('{folder!r}', repr(str(folder))),
+                           ('{origin!r}', repr(str(origin / '.git'))), ('{git!r}', repr(real_git))):
+            text = text.replace(key, value)
+        (root / 'bin' / name).write_text(text)
+        (root / 'bin' / name).chmod(0o755)
+    helper = root / 'scripts/row-item.sh'
+    helper.write_text(DECISIONS_STANDIN.replace('{folder}', str(folder)))
+    helper.chmod(0o755)
+    ledger = records.Fixture(tmp_path / 'ledger', items=[E2E_ITEM], links=[(E2E_ITEM, E2E_URL)])
+    digest = hashlib.sha256(b''.join(name.encode() + b'\0' for name in sorted(CHANGED))).hexdigest()
+    for lane in ('sol', 'claude-empirical'):
+        claude = lane == 'claude-empirical'
+        model = 'claude-sonnet-5-5' if claude else 'openai-codex/gpt-6.1-sol'
+        document = records.receipt(lane, 1, head, base=base)
+        document.update(tier='docs', class_claimed='docs', class_from_diff='docs', changed_files_sha256=digest,
+                        served_model=model, requested_model=model, requested_effort='medium' if claude else None,
+                        requested_thinking=None if claude else 'low')
+        path, sha = ledger.publish(f'pr-12-{lane}-r1', document)
+        outcome = ledger.write(path, sha)
+        assert outcome[0] == 'written', outcome
+    environ = environment(root) | dict(
+        PATH=os.pathsep.join([str(root / 'bin'), str(ledger.plugin / 'bin'), str(Path(sys.executable).parent),
+                              '/usr/bin', '/bin']),
+        LEDGER_DB=ledger.db, TMPDIR=str(ledger.lane_tmp), HOME=str(tmp_path / 'home'))
+    (tmp_path / 'home').mkdir()
+    config = dict(temp_roots=str(ledger.temp_roots), lane_tmp=str(ledger.lane_tmp),
+                  executed=str(folder / 'executed'))
+    return root, folder, config, environ, head
+
+
+def run_end_to_end(root, folder, config, environ, verb, head):
+    argv = (['check'] if verb == 'check' else []) + [E2E_URL, head, '--items', E2E_ITEM]
+    return subprocess.run([sys.executable, '-I', '-c', E2E, json.dumps(config | {'argv': argv})], cwd=root,
+                          env=environ, capture_output=True, text=True)
+
+
+@BOTH
+@pytest.mark.parametrize('verb', ['check', 'merge'])
+def test_end_to_end(tmp_path, kind, verb):
+    """Both verbs pass admission and real CI with both CI files loaded; merge makes its one call."""
+    root, folder, config, environ, head = end_to_end(tmp_path, kind)
+    result = run_end_to_end(root, folder, config, environ, verb, head)
+    calls = (folder / 'gh.log').read_text() if (folder / 'gh.log').exists() else ''
+    assert result.returncode == 0, result.stdout + result.stderr + calls
+    assert 'unanswered' not in calls, calls
+    if verb == 'check':
+        assert result.stdout == f'would-merge {E2E_URL} head={head}\n', result.stdout
+        assert not (folder / 'merged').exists()
+    else:
+        assert f'merge-pr: merged {E2E_URL} head={head} squash\n' in result.stdout, result.stdout
+        assert (folder / 'merged').read_text().startswith('Review-Gate-Merge: ')
+    executed = set((folder / 'executed').read_text().splitlines())
+    assert {'scripts/ci/check-suite-inventory.py', 'scripts/ci/suite_exemptions.py'} <= executed, sorted(executed)
+    assert (folder / 'git.log').exists()
+    allowed = allowance(root / GATE) | {GATE}
+    unlisted = sorted(name for name in executed if name not in allowed and not name.startswith('skills/_lib/review_gate/')
+                      and name not in set((root / EXE).read_text().splitlines()) | members(root, kind))
+    assert not unlisted, unlisted
+
+
+def members(root, kind):
+    if kind == 'source':
+        return set((root / LIST).read_text().splitlines())
+    return {row[41:] for row in (root / PIN).read_text().removeprefix(HEADER).splitlines()}
+
+
+@BOTH
+@pytest.mark.parametrize('verb', ['check', 'merge'])
+@pytest.mark.parametrize('damage', ['unlisted', 'tenth'])
+def test_end_to_end_refusal(tmp_path, kind, verb, damage):
+    """A CI file no longer listed, or a tenth file in scripts/ci, refuses by name: no unverified run, no merge."""
+    root, folder, config, environ, head = end_to_end(tmp_path, kind)
+    if damage == 'unlisted':
+        gate = root / GATE
+        text = gate.read_text()
+        assert text.count(' "scripts/ci/suite_exemptions.py",') == 1
+        gate.write_text(text.replace(' "scripts/ci/suite_exemptions.py",', '', 1))
+        relative = 'scripts/ci/suite_exemptions.py'
+    else:
+        plant(root, tmp_path, 'scripts/ci/yaml.py')
+        relative = 'scripts/ci/yaml.py'
+    reason = 'runner_source_unverified' if kind == 'source' else 'review_runner_unverified'
+    result = run_end_to_end(root, folder, config, environ, verb, head)
+    refused(result, root, f'{reason}: {relative}')
+    assert not (folder / 'merged').exists()
+    executed = set((folder / 'executed').read_text().splitlines())
+    assert relative not in executed, sorted(executed)

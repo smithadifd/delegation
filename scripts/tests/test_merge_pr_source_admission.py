@@ -36,11 +36,14 @@ HEADER = '# runner\n\nrepo smithadifd/delegation\ntag v1.0.2-rc.1\nsha ' + 'a' *
 
 
 def environment(root):
-    return dict(PATH=os.pathsep.join([str(root / 'bin'), str(Path(sys.executable).parent), os.defpath]),
+    base = dict(PATH=os.pathsep.join([str(root / 'bin'), str(Path(sys.executable).parent), os.defpath]),
                 HOME=str(root), TMPDIR=str(root), PYTHONDONTWRITEBYTECODE='1',
                 GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1',
                 GIT_AUTHOR_NAME='Fixture', GIT_AUTHOR_EMAIL='fixture@example.invalid',
                 GIT_COMMITTER_NAME='Fixture', GIT_COMMITTER_EMAIL='fixture@example.invalid')
+    if 'GIT_CEILING_DIRECTORIES' in os.environ:
+        base['GIT_CEILING_DIRECTORIES'] = os.environ['GIT_CEILING_DIRECTORIES']
+    return base
 
 
 def git(root, *args):
@@ -708,6 +711,72 @@ def test_unlisted_load(tmp_path, kind, route, relative):
     reason = 'runner_source_unverified' if kind == 'source' else 'review_runner_unverified'
     refused(late(root, 'merge', 'before', route, relative), root, f'{reason}: {relative}')
     assert not (root / 'external').exists()
+
+
+@BOTH
+@pytest.mark.parametrize('route', ['import', 'path'])
+def test_linked_allowed_load(tmp_path, kind, route):
+    """An allowed name whose bytes are reached through a link refuses by that name.
+
+    The name is allowed and the file may run, so only the link refuses it: without
+    that condition the link's target would execute and leave a mark.
+    """
+    root = fixture(tmp_path, kind, watch=False)
+    relative = 'scripts/ci/suite_exemptions.py'
+    assert relative in allowance(root / GATE)
+    assert relative not in members(root, kind)
+    target = root / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    (target.parent / 'linked_target.py').write_text(MARK)
+    target.symlink_to('linked_target.py')
+    assert target.is_symlink()
+    reason = 'runner_source_unverified' if kind == 'source' else 'review_runner_unverified'
+    refused(late(root, 'merge', 'before', route, relative), root, f'{reason}: {relative}')
+    assert not (root / 'external').exists()
+
+
+# Loads the real gate, then, inside main() in place of the gate's run, asks the
+# real extension loader to create a module from a plain file that may run.
+EXTENSION_LOAD = r"""
+import importlib.machinery, importlib.util, sys
+from pathlib import Path
+root = Path.cwd().resolve()
+spec = importlib.util.spec_from_file_location('gate_under_test', root / 'scripts/merge_pr_gate.py')
+gate = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = gate
+spec.loader.exec_module(gate)
+target = str(root / sys.argv[1])
+def extension(argv, **kwargs):
+    try:
+        loader = importlib.machinery.ExtensionFileLoader('late_extension', target)
+        found = importlib.util.spec_from_file_location('late_extension', target, loader=loader)
+        importlib.util.module_from_spec(found)
+    except (Exception, SystemExit) as exc:
+        print('swallowed:', type(exc).__name__, exc, file=sys.stderr)
+    return 0
+gate.run = extension
+gate.main(['check', 'https://github.com/example/repo/pull/7', 'b' * 40, '--items', 'item'])
+"""
+
+
+@BOTH
+@pytest.mark.parametrize('relative', [WRITER, 'scripts/merge_pr_runs.py'], ids=['member', 'allowed'])
+def test_extension_loader_on_runnable(tmp_path, kind, relative):
+    """An extension loader on a plain admitted or allowed file refuses by name.
+
+    The file is no link and may run as source, so only the extension kind refuses
+    it: without that condition the loader reaches the dynamic loader instead.
+    """
+    root = fixture(tmp_path, kind, watch=False)
+    target = root / relative
+    assert target.is_file() and not target.is_symlink()
+    assert relative in (members(root, kind) if relative == WRITER else allowance(root / GATE))
+    result = subprocess.run([sys.executable, '-I', '-c', EXTENSION_LOAD, relative], cwd=root,
+                            env=environment(root), capture_output=True, text=True)
+    reason = 'runner_source_unverified' if kind == 'source' else 'review_runner_unverified'
+    refused(result, root, f'{reason}: {relative}')
+    assert 'Traceback' not in result.stderr, result.stderr
+    assert not (root / 'external').exists(), result.stderr
 
 
 @BOTH

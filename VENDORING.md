@@ -242,9 +242,9 @@ the ownership list if it is new or that list named it at TAG. A
 renamed file goes on the list of its new path's part, and both commands print a
 move between lists. The second and third pair of lists may be absent; this
 repository has all three. A pair exists only while it has a member and an
-executable, both files or neither, and no file is on two member lists. Some files
-of the `review-runner` part are on neither of its lists: the copy of review-gate,
-which `review-gate-vendor.pin` names file by file, that pin itself, and the two
-checks of the copies, `scripts/check-review-gate-vendor.py` and
-`scripts/check-ledger-vendor.py`. When a list changes a row that
+executable, both files or neither, and no file is on two member lists. The
+`review-runner` member list names `review-gate-vendor.pin` and both checks of
+the copies, `scripts/check-review-gate-vendor.py` and `scripts/check-ledger-vendor.py`;
+only the copy of review-gate under `skills/_lib/review_gate/`, which that pin
+names file by file, is on neither of its lists. When a list changes a row that
 `scripts/no-person-baseline.tsv` records, update that file by hand.

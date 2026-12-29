@@ -1254,6 +1254,7 @@
     "scripts/tests/test_loop_adapter.py": "loop",
     "scripts/tests/test_loop_adapter_close.py": "loop",
     "scripts/tests/test_merge_pr.py": "loop",
+    "scripts/tests/test_merge_pr_source_admission.py": "loop",
     "scripts/tests/test_merge_pr_toolkit.py": "loop",
     "scripts/tests/test_roll_post_fix_adapter_toolkit.py": "loop",
     "scripts/tests/test_mk_builder_brief.py": "loop",

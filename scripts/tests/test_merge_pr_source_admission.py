@@ -727,6 +727,73 @@ def test_late_refusal_exit(tmp_path, kind, verb, when, code):
     assert NONCE not in '\n'.join(lines)
 
 
+# Loads the real gate, swaps one sibling its own first imports loaded for
+# another object, then enters main(); the gate's run is stood in so nothing
+# past the entry check can act.
+SWAP = r"""
+import importlib.util, sys, types
+from pathlib import Path
+root = Path.cwd().resolve()
+spec = importlib.util.spec_from_file_location('gate_under_test', root / 'scripts/merge_pr_gate.py')
+gate = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = gate
+spec.loader.exec_module(gate)
+name = sys.argv[1]
+if name not in gate._LOADED or sys.modules.get(name) is not gate._LOADED[name]:
+    raise SystemExit(3)
+sys.modules[name] = types.ModuleType(name)
+def ran(argv, **kwargs):
+    with open('ran', 'a') as log:
+        log.write(' '.join(argv) + '\n')
+    return 0
+gate.run = ran
+gate.main(['https://github.com/example/repo/pull/7', 'b' * 40, '--items', 'item'])
+"""
+
+
+@BOTH
+def test_swapped_sibling_at_main(tmp_path, kind):
+    """A sibling the first imports loaded, replaced before main(), refuses by name at main's own entry check."""
+    root = fixture(tmp_path, kind, watch=False)
+    sibling = 'merge_pr_context'
+    result = subprocess.run([sys.executable, '-I', '-c', SWAP, sibling], cwd=root, env=environment(root),
+                            capture_output=True, text=True)
+    reason = 'runner_source_unverified' if kind == 'source' else 'review_runner_unverified'
+    refused(result, root, f'{reason}: scripts/{sibling}.py')
+    assert 'Traceback' not in result.stderr, result.stderr
+    assert not (root / 'ran').exists(), (root / 'ran').read_text()
+    assert not (root / 'external').exists(), result.stderr
+
+
+# Placed in an allowed module, which is read from disk, so admission still
+# passes: during the gate's first imports it imports an unlisted file.
+FIRST_IMPORT = ('import os as _first_os, sys as _first_sys\n'
+                '_first_sys.path.insert(0, _first_os.path.join(_first_os.path.dirname(__file__), "ci"))\n'
+                'import first_import\n')
+
+
+@BOTH
+def test_unlisted_first_import(tmp_path, kind):
+    """An unlisted file imported by the gate's first imports refuses by name: exit 2, no traceback, never run."""
+    root = fixture(tmp_path, kind, watch=False)
+    relative = 'scripts/ci/first_import.py'
+    plant(root, tmp_path, relative)
+    context = root / 'scripts/merge_pr_context.py'
+    future = 'from __future__ import annotations\n'
+    text = context.read_text()
+    assert text.count(future) == 1
+    context.write_text(text.replace(future, future + FIRST_IMPORT, 1))
+    result = subprocess.run([sys.executable, '-I', GATE, 'https://github.com/example/repo/pull/7', 'b' * 40,
+                             '--items', 'item', '--remediation='], cwd=root, env=environment(root),
+                            capture_output=True, text=True)
+    reason = 'runner_source_unverified' if kind == 'source' else 'review_runner_unverified'
+    refused(result, root, f'{reason}: {relative}')
+    assert 'Traceback' not in result.stderr, result.stderr
+    assert '_Refused' not in result.stderr, result.stderr
+    assert not result.stdout
+    assert not (root / 'external').exists(), result.stderr
+
+
 @BOTH
 @pytest.mark.parametrize('tenth', [False, True])
 def test_reader_boundary(tmp_path, kind, tenth):

@@ -2474,11 +2474,11 @@ import io, json, os, sys
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0, sys.argv[1])
+import test_merge_pr_gate as g
+m = g.entry()
 import test_review_records as f
 import test_merge_pr_records as p
-import test_merge_pr_gate as g
 tmp, verdict = Path(sys.argv[2]), sys.argv[3]
-m = g.entry()
 fixture = f.Fixture(tmp, items=["it-pr"], managed=["it-pr"])
 env = {"PATH": str(fixture.plugin / "bin"), "LEDGER_DB": fixture.db,
        "PYTHONPATH": str(fixture.plugin), "TMPDIR": str(fixture.lane_tmp)}

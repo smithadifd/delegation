@@ -12,6 +12,8 @@
 .lanes-owned-manifest
 .loop-seats-executables
 .loop-seats-manifest
+.review-runner-executables
+.review-runner-manifest
 CHANGELOG.md
 LICENSE
 README.md
@@ -126,6 +128,7 @@ scripts/lanes/tests/test_spawn_ledger_loop.py
 scripts/lanes/tests/usage_engine_setup.py
 scripts/launch-seat.sh
 scripts/ledger
+scripts/ledger-admission.py
 scripts/ledger-drift.py
 scripts/ledger-triage.py
 scripts/lib/bounded-run.py
@@ -200,6 +203,9 @@ scripts/summarize-handback
 scripts/tests/conftest.py
 scripts/tests/fixtures/apply_reviewed_patch/dot_claude/rules/harness-home.md
 scripts/tests/fixtures/apply_reviewed_patch/harness-home.patch
+scripts/tests/fixtures/claude-review-blocks/minor-notes-beside-issues-none.md
+scripts/tests/fixtures/claude-review-blocks/resolved-carried-after-minor-notes.md
+scripts/tests/fixtures/claude-review-blocks/resolved-carried-under-verdict.md
 scripts/tests/fixtures/convergence/pr-1273/delta-r1-r2.builder_return_check.U0.diff
 scripts/tests/fixtures/convergence/pr-1273/receipts/pr-1273-claude-empirical-r1/review-run.json
 scripts/tests/fixtures/convergence/pr-1273/receipts/pr-1273-claude-empirical-r2/review-run.json
@@ -228,6 +234,8 @@ scripts/tests/fixtures/lanes-engine/engine.py
 scripts/tests/fixtures/lanes-engine/model-policy.json
 scripts/tests/fixtures/lanes-engine/pool-defaults.json
 scripts/tests/fixtures/merge-pr-runs/hoard-pr-511.json
+scripts/tests/fixtures/nested-bullets-r2.md
+scripts/tests/fixtures/nested-bullets-r3.md
 scripts/tests/fixtures/pane-prompts/ask-user-question.txt
 scripts/tests/fixtures/pane-prompts/bash-no-countdown.provenance
 scripts/tests/fixtures/pane-prompts/bash-no-countdown.txt
@@ -301,6 +309,7 @@ scripts/tests/fixtures/review-adapter-pinned/skills/review/tests/fixtures/review
 scripts/tests/fixtures/roadmap_status_probe/foundry/roadmaps/three.md
 scripts/tests/fixtures/roadmap_status_probe/prs.json
 scripts/tests/fixtures/settle-lane/answers.json
+scripts/tests/fixtures/settle-lane/open-near-misses.json
 scripts/tests/fixtures/unlocated-bug/pr-1309-claude-empirical-r2.json
 scripts/tests/fixtures/waste-audit/rounds-2026-10-18--2026-11-01.tsv
 scripts/tests/fixtures/work_kind_identity/lane-launch.json
@@ -365,6 +374,7 @@ scripts/tests/test_launch_seat_watch_by_session_id.py
 scripts/tests/test_launch_seat_watch_refusal.py
 scripts/tests/test_launch_seat_work_kind.py
 scripts/tests/test_launch_seat_worktree.py
+scripts/tests/test_ledger_admission.py
 scripts/tests/test_ledger_drift.py
 scripts/tests/test_ledger_triage.py
 scripts/tests/test_loop_adapter.py
@@ -382,6 +392,8 @@ scripts/tests/test_review_gate_loader.py
 scripts/tests/test_review_migration.py
 scripts/tests/test_review_reader_parity.py
 scripts/tests/test_review_records.py
+scripts/tests/test_review_run.py
+scripts/tests/test_review_settle_bound.py
 scripts/tests/test_reviewed_head.py
 scripts/tests/test_roadmap_status_probe.py
 scripts/tests/test_roll_land_post_ready.py

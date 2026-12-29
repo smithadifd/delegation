@@ -1311,6 +1311,155 @@ def test_an_interrupt_lets_git_clean_up_before_the_lock_is_freed(config_lock_rig
     assert config_lock_rig.lock_is_free()
 
 
+# --- the blocked push address -------------------------------------------------------
+#
+# A clone may have its push address blocked on purpose. The dispatch accepts one
+# exact text there and takes the repository from the fetch address. Unless a test
+# says otherwise the stub `gh` answers PUBLIC, so an address accepted by mistake
+# shows as a dispatch that succeeds and writes the identity.
+
+BLOCKED_PUSH = "no-upload.invalid:blocked"
+BLOCKED_PUSH_SAME = "https://github.com/acme/app"  # the rig's repository, spelled another way
+BLOCKED_PUSH_OTHER = "https://github.com/Acme/Other.git"
+
+# Answers the push read only; every other call goes to the real git.
+BLOCKED_PUSH_SHIM = """#!/bin/bash
+case " $* " in
+  *" remote get-url "*" --push "*) printf '%%s' '%s'; exit %d ;;
+esac
+exec "$SHIM_GIT" "$@"
+"""
+
+
+def blocked_push_bytes(rig: ConfigLockRig, *args: str) -> bytes:
+    """Git's answer as raw bytes; text mode would hide a CR."""
+    return subprocess.run(["git", "-C", str(rig.clone), *args], check=True, env=rig.env,
+                          capture_output=True).stdout
+
+
+def blocked_push_reported(rig: ConfigLockRig) -> bytes:
+    return blocked_push_bytes(rig, "remote", "get-url", "--all", "--push", "origin")
+
+
+def blocked_push_settings(rig: ConfigLockRig) -> bytes:
+    """Every stored address of origin, and every rewrite rule."""
+    return blocked_push_bytes(rig, "config", "--local", "--get-regexp", r"^(remote\.origin|url)\.")
+
+
+def blocked_push_set(rig: ConfigLockRig, *urls: str) -> None:
+    rig.env["FIXTURE_VISIBILITY"] = "PUBLIC"
+    for url in urls:
+        rig.git("config", "--local", "--add", "remote.origin.pushurl", url)
+
+
+def blocked_push_shim(rig: ConfigLockRig, answer: str, status: int) -> None:
+    rig.env["SHIM_GIT"] = shutil.which("git", path=rig.env["PATH"])
+    rig.write("bin/git", BLOCKED_PUSH_SHIM % (answer, status))
+
+
+def blocked_push_accepted(rig: ConfigLockRig) -> None:
+    before = blocked_push_settings(rig)
+    asked = rig.base / "gh-asked"
+    rig.env["FIXTURE_GH_ASKED"] = str(asked)
+    rig.write("bin/gh", CONFIG_LOCK_STUB_GH.replace(
+        "#!/bin/bash\n", '#!/bin/bash\necho "$*" >> "$FIXTURE_GH_ASKED"\n', 1))
+    rc, err = rig.dispatch("L1")
+    assert rc == 0, err
+    assert rig.git("config", "--local", "--get-all", "user.email") == CONFIG_LOCK_EMAIL + "\n"
+    assert rig.git("config", "--local", "--get-all", "user.name") == "Octo Cat\n"
+    assert [line for line in asked.read_text().splitlines() if line.startswith("repo ")] == [
+        "repo view github.com/acme/app --json visibility --jq .visibility"]
+    assert blocked_push_settings(rig) == before
+
+
+def blocked_push_refused(rig: ConfigLockRig) -> None:
+    before = blocked_push_settings(rig)
+    rc, err = rig.dispatch("L1")
+    assert rc == 2, "dispatched with this push address: exit %d %s" % (rc, err)
+    assert err.splitlines().count("roll_dispatch_visibility_unknown") == 1, err
+    assert list((rig.base / "scratch-L1").rglob("brief-*")) == []
+    assert rig.worktrees() == ["clone"]
+    assert "user." not in rig.git("config", "--local", "--list")
+    assert blocked_push_settings(rig) == before
+
+
+def test_blocked_push_takes_the_repository_from_the_fetch_address(config_lock_rig):
+    blocked_push_set(config_lock_rig, BLOCKED_PUSH)
+    assert blocked_push_reported(config_lock_rig) == b"no-upload.invalid:blocked\n"
+    blocked_push_accepted(config_lock_rig)
+
+
+def test_blocked_push_is_not_required(config_lock_rig):
+    blocked_push_set(config_lock_rig, BLOCKED_PUSH_SAME)
+    blocked_push_accepted(config_lock_rig)
+
+
+@pytest.mark.parametrize("urls", [
+    pytest.param(["No-Upload.invalid:Blocked"], id="letter-case"),
+    pytest.param([BLOCKED_PUSH + "x"], id="one-more-at-the-end"),
+    pytest.param(["x" + BLOCKED_PUSH], id="one-more-at-the-front"),
+    pytest.param([BLOCKED_PUSH + " "], id="trailing-space"),
+    pytest.param([BLOCKED_PUSH_OTHER], id="another-repository"),
+    pytest.param(["/srv/git/app.git"], id="not-on-github"),
+    pytest.param([BLOCKED_PUSH, BLOCKED_PUSH_SAME], id="blocked-then-same"),
+    pytest.param([BLOCKED_PUSH_SAME, BLOCKED_PUSH], id="same-then-blocked"),
+    pytest.param([BLOCKED_PUSH, BLOCKED_PUSH], id="blocked-twice"),
+])
+def test_blocked_push_near_miss_refuses(config_lock_rig, urls):
+    blocked_push_set(config_lock_rig, *urls)
+    assert blocked_push_reported(config_lock_rig) == "".join(url + "\n" for url in urls).encode()
+    blocked_push_refused(config_lock_rig)
+
+
+def test_blocked_push_with_a_trailing_cr_refuses(config_lock_rig):
+    blocked_push_set(config_lock_rig)
+    with open(config_lock_rig.clone / ".git" / "config", "ab") as handle:
+        handle.write(b'[remote "origin"]\n\tpushurl = "no-upload.invalid:blocked\r"\n')
+    assert blocked_push_reported(config_lock_rig) == b"no-upload.invalid:blocked\r\n"
+    blocked_push_refused(config_lock_rig)
+
+
+# The stored push address names the fetch address's repository in both cases, so a
+# shim that is not used shows as a dispatch that succeeds.
+@pytest.mark.parametrize("answer, status", [
+    pytest.param("", 0, id="empty"),
+    pytest.param(BLOCKED_PUSH + "\n", 1, id="failed"),
+])
+def test_blocked_push_read_without_an_answer_refuses(config_lock_rig, answer, status):
+    blocked_push_set(config_lock_rig, BLOCKED_PUSH_SAME)
+    blocked_push_shim(config_lock_rig, answer, status)
+    blocked_push_refused(config_lock_rig)
+
+
+def test_blocked_push_rewritten_to_another_repository_refuses(config_lock_rig):
+    blocked_push_set(config_lock_rig, BLOCKED_PUSH)
+    config_lock_rig.git("config", "--local", "url.%s.insteadOf" % BLOCKED_PUSH_OTHER, BLOCKED_PUSH)
+    assert blocked_push_reported(config_lock_rig) == BLOCKED_PUSH_OTHER.encode() + b"\n"
+    blocked_push_refused(config_lock_rig)
+
+
+@pytest.mark.parametrize("fetch", [
+    pytest.param([BLOCKED_PUSH], id="blocked-too"),
+    pytest.param(["git@github.com:Acme/App.git", BLOCKED_PUSH_OTHER], id="two"),
+    pytest.param(["/srv/git/app.git"], id="not-on-github"),
+])
+def test_blocked_push_with_an_unusable_fetch_address_refuses(config_lock_rig, fetch):
+    blocked_push_set(config_lock_rig, BLOCKED_PUSH)
+    config_lock_rig.git("config", "--local", "--unset-all", "remote.origin.url")
+    for url in fetch:
+        config_lock_rig.git("config", "--local", "--add", "remote.origin.url", url)
+    assert blocked_push_bytes(config_lock_rig, "remote", "get-url", "--all", "origin") == (
+        "".join(url + "\n" for url in fetch).encode())
+    assert blocked_push_reported(config_lock_rig) == b"no-upload.invalid:blocked\n"
+    blocked_push_refused(config_lock_rig)
+
+
+def test_blocked_push_does_not_skip_the_visibility_check(config_lock_rig):
+    blocked_push_set(config_lock_rig, BLOCKED_PUSH)
+    config_lock_rig.env["FIXTURE_VISIBILITY"] = "UNKNOWN"
+    blocked_push_refused(config_lock_rig)
+
+
 # --- the main pin of a fix round --------------------------------------------------
 #
 # A numeric fix round whose history overlaps origin/main after the row's recorded

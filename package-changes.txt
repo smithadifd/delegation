@@ -1,7 +1,4 @@
-previous v0.5.3
-add launchd-kit/test_question_socket_drift.py seats
+previous v0.6.0
 add scripts/cmux-calls.sh seats
 add scripts/cmux_calls.py seats
 add scripts/tests/test_cmux_calls.py seats
-add skills/launch-seat/tests/test_launch_rows_seats.py seats
-add skills/orchestrate/references/second-harness-builder-form.md loop

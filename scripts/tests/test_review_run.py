@@ -2996,12 +2996,25 @@ def test_hard_link_in_a_sealed_directory_of_the_copy_keeps_the_outside_file_mode
         outside.chmod(0o600)
 
 
+def run_pending_swap(pending: list) -> None:
+    """Run the one swap in pending, and empty the list only once it has returned.
+
+    Cleanup catches OSError and carries on, so one raised by the swap is raised
+    again as an AssertionError, which fails the test with that error.
+    """
+    try:
+        pending[0]()
+    except OSError as error:
+        raise AssertionError(f"swap hook failed: {error!r}") from error
+    pending.clear()
+
+
 def swap_after_look(namespace: dict, monkeypatch, name: str, swap) -> list:
     """Run swap just after cleanup looks at the entry name, before it opens it.
 
     The runner's own `os` name gets a stand-in whose lstat of that name calls
     swap once it has looked; everything else is the real os module, which is
-    untouched. Returns the pending list, empty once the seam was reached.
+    untouched. Returns the pending list, empty once the swap has run.
     """
     pending = [swap]
 
@@ -3012,7 +3025,7 @@ def swap_after_look(namespace: dict, monkeypatch, name: str, swap) -> list:
         def lstat(self, path, *args, **kwargs):
             seen = os.lstat(path, *args, **kwargs)
             if path == name and pending:
-                pending.pop()()
+                run_pending_swap(pending)
             return seen
 
     monkeypatch.setitem(namespace["delete_mutation_copy"].__globals__, "os", StandIn())
@@ -3057,9 +3070,14 @@ def test_owner_access_restore_leaves_a_directory_swapped_in_after_the_look_alone
 ):
     namespace = runpy.run_path(str(REVIEW))
     entry = sealed_entry(tmp_path)
+    looked_at = entry.parent / "looked-at"
 
     def swap():
-        entry.rename(entry.parent / "looked-at")
+        # A hosted macOS 15 runner appears to refuse renaming a directory its
+        # owner cannot write, so write access is lent for the rename.
+        entry.chmod(0o700)
+        entry.rename(looked_at)
+        looked_at.chmod(0o500)
         entry.mkdir()
         (entry / "kept.txt").write_text("kept\n", encoding="utf-8")
         entry.chmod(0o500)
@@ -3085,7 +3103,10 @@ def test_owner_access_restore_never_follows_a_symlink_swapped_in_after_the_look(
     moved = entry.parent / "moved"
 
     def swap():
+        # Write access is lent for the rename, as in the directory swap above.
+        entry.chmod(0o700)
         entry.rename(moved)
+        moved.chmod(0o500)
         entry.symlink_to(moved, target_is_directory=True)
 
     pending = swap_after_look(namespace, monkeypatch, "entry", swap)
@@ -3162,7 +3183,7 @@ def test_copy_directory_swapped_for_a_symlink_once_opened_leaves_the_outside_tre
         def open(self, path, *args, **kwargs):
             descriptor = os.open(path, *args, **kwargs)
             if path == "a" and pending:
-                pending.pop()()
+                run_pending_swap(pending)
             return descriptor
 
     monkeypatch.setitem(namespace["delete_mutation_copy"].__globals__, "os", StandIn())
@@ -3205,7 +3226,7 @@ def test_copy_directory_swapped_for_a_symlink_at_the_permission_retry_leaves_the
 
         def fchmod(self, descriptor, mode):
             if pending:
-                pending.pop()()
+                run_pending_swap(pending)
             os.fchmod(descriptor, mode)
 
     monkeypatch.setitem(namespace["delete_mutation_copy"].__globals__, "os", StandIn())
@@ -3261,7 +3282,7 @@ def test_mutation_copy_with_a_directory_the_lane_made_unreadable_once_opened_is_
         def open(self, path, *args, **kwargs):
             descriptor = os.open(path, *args, **kwargs)
             if path == "locked" and pending:
-                pending.pop()()
+                run_pending_swap(pending)
             return descriptor
 
     monkeypatch.setitem(namespace["delete_mutation_copy"].__globals__, "os", StandIn())
@@ -3336,7 +3357,7 @@ def test_copy_directory_swapped_before_the_walk_opens_it_again_is_left_alone(
         def open(self, path, *args, **kwargs):
             descriptor = os.open(path, *args, **kwargs)
             if path == "c" and pending:
-                pending.pop()()
+                run_pending_swap(pending)
             return descriptor
 
     globals_ = namespace["delete_mutation_copy"].__globals__
@@ -3373,7 +3394,7 @@ def test_copy_directory_made_unsearchable_before_the_walk_opens_it_again_is_remo
         def open(self, path, *args, **kwargs):
             descriptor = os.open(path, *args, **kwargs)
             if path == "c" and pending:
-                pending.pop()()
+                run_pending_swap(pending)
             return descriptor
 
     globals_ = namespace["delete_mutation_copy"].__globals__

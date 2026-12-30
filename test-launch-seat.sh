@@ -2315,6 +2315,17 @@ auto_watch_case() {
     fail "$harness $kind detached watcher exits after done.txt (pid ${watcher_pid:-none} still alive)"
   fi
   watch_pointer="Watcher scratch: $case_scratch/watch-$case_name. Poll WRAP, STOP, done.txt, and ask-*.md there. Lane-scratch asks at $case_scratch or one direct non-watch-* subdirectory are also surfaced; reply beside each ask."
+  if [ "$harness" = claude ]; then
+    watch_pointer="$watch_pointer To be woken by a context-growth warning, wait for one in the background. Stop this wait before your packet final. Run this now, and again after each warning it prints: python3 $case_scratch/watch-$case_name/wait-reply.py $case_scratch/watch-$case_name --growth-warn $case_scratch/handoff-$case_name.txt"
+    assert_has "$(cat "$CMUX_LOG")" "$watch_pointer" \
+      "$harness $kind seat receives the growth wait command"
+    assert_has "$(cat "$case_scratch/watch-$case_name/watcher.out")" \
+      "launch-seat watch: growth-warning wait not running for $case_name" \
+      "$harness $kind watcher shows the seat has no growth wait"
+  else
+    assert_not_has "$(cat "$CMUX_LOG")" "--growth-warn" \
+      "$harness $kind seat is asked for no growth wait"
+  fi
   assert_has "$(cat "$CMUX_LOG")" "$watch_pointer" \
     "$harness $kind seat receives the exact watcher scratch after arming"
 }

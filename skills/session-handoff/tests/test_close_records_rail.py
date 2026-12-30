@@ -1629,6 +1629,43 @@ def test_4_diet_warn_line_in_context_ledger_is_accepted(tmp_path, capsys):
     assert exit_code == 0, out
     assert out.strip().startswith("PASS")
 
+
+def test_4_growth_warn_line_in_context_ledger_is_accepted(tmp_path, capsys):
+    """A GROWTH-WARN line is a recognized record kind in context.tsv."""
+    scratch, stamp_file = _clean_scratch(tmp_path)
+    _write_launch_record(
+        scratch, kind="ROLL", model="claude-opus-5", label="fill-seat"
+    )
+    _bind_seat(scratch, label="fill-seat")
+    (scratch / "context.tsv").write_text(
+        "2026-09-08T03:11:00Z\tlaunch\tfill-seat\tturns=3\t"
+        "context=172526\tpeak=172526\tbound=self\tsession=redacted.jsonl\n"
+        "2026-09-08T03:11:00Z\tGROWTH-WARN\tfill-seat\ttrigger=rise\t"
+        "peak=172526\tsession=redacted.jsonl\tcontext rose\n"
+    )
+    exit_code = rail.main([str(stamp_file), "--scratch", str(scratch)])
+    out = capsys.readouterr().out
+    assert exit_code == 0, out
+    assert out.strip().startswith("PASS")
+
+
+def test_4_growth_warn_line_without_a_peak_is_a_defect(tmp_path, capsys):
+    """A GROWTH-WARN row cut off before its counter is named, like the others."""
+    scratch, stamp_file = _clean_scratch(tmp_path)
+    _write_launch_record(
+        scratch, kind="ROLL", model="claude-opus-5", label="fill-seat"
+    )
+    _bind_seat(scratch, label="fill-seat")
+    (scratch / "context.tsv").write_text(
+        "2026-09-08T03:11:00Z\tlaunch\tfill-seat\tturns=3\t"
+        "context=172526\tpeak=172526\tbound=self\tsession=redacted.jsonl\n"
+        "2026-09-08T03:11:00Z\tGROWTH-WARN\tfill-seat\ttrigger=rise\n"
+    )
+    exit_code = rail.main([str(stamp_file), "--scratch", str(scratch)])
+    out = capsys.readouterr().out
+    assert exit_code != 0, out
+    assert "GROWTH-WARN record with no readable peak= counter" in out
+
 def test_4_absent_context_ledger_is_not_a_failure(tmp_path, capsys):
     """Compatibility: sittings that predate the helper wrote no context.tsv.
     An absent ledger records no crossing, so this check has nothing to say —

@@ -1906,6 +1906,8 @@ calls_naming_after_fault() {  # <fault> <ref>
 expected_watch_pointer() {
   printf 'Watcher scratch: %s/watch-%s. Poll WRAP, STOP, done.txt, and ask-*.md there. Lane-scratch asks at %s or one direct non-watch-* subdirectory are also surfaced; reply beside each ask.' \
     "$SCRATCH" "$NAME" "$SCRATCH"
+  printf ' To be woken by a context-growth warning, wait for one in the background. Stop this wait before your packet final. Run this now, and again after each warning it prints: python3 %s/watch-%s/wait-reply.py %s/watch-%s --growth-warn %s/handoff-%s.txt' \
+    "$SCRATCH" "$NAME" "$SCRATCH" "$NAME" "$SCRATCH" "$NAME"
 }
 # Waits (at most 30 s) for the armed watcher's first pane scan to finish.
 wait_watch_scan() {

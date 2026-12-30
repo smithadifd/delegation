@@ -1,5 +1,4 @@
-previous v0.7.0
-add scripts/tests/test_merge_pr_source_admission.py loop
-member review-gate-vendor.pin
-member scripts/check-ledger-vendor.py
-member scripts/check-review-gate-vendor.py
+previous v0.8.0
+add scripts/cmux-calls.sh seats
+add scripts/cmux_calls.py seats
+add scripts/tests/test_cmux_calls.py seats

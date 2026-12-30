@@ -135,6 +135,7 @@ test-portable-3	scripts/tests/test_lane_launch_mix_report.py	long
 test-portable-3	scripts/tests/test_model_selection_dispatchers.py	long
 test-portable	scripts/tests/test_claude_launch_spec.py
 test-portable	scripts/tests/test_launch_seat_session_name.py
+test-portable	scripts/tests/test_cmux_calls.py
 test-portable	scripts/tests/test-roll-land.sh
 test-portable-4	scripts/tests/test_roll_land_post_ready.py	long
 test-portable-6	scripts/tests/test_roll_land_post_ready.py	long

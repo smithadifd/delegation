@@ -729,6 +729,7 @@ def isolated_launcher(root: Path, *, resolver_output: str | None = None,
     scripts.mkdir(parents=True)
     for source in (LAUNCH, WAIT_REPLY, MODEL_SELECTION, MODEL_IDENTITY, WORK_KIND_MODEL):
         shutil.copy2(source, scripts / source.name)
+    shutil.copy2(ROOT / "scripts" / "cmux-calls.sh", scripts / "cmux-calls.sh")
     # K8: a model id that is not Claude's reaches the guard's engine facade and its loads.
     for name in ("lane_engine_identity.py", "lane_engine.py"):
         shutil.copy2(ROOT / "scripts" / name, scripts / name)
@@ -1214,6 +1215,7 @@ class WorkKindResolutionTests(unittest.TestCase):
         scripts.mkdir(parents=True)
         for source in (LAUNCH, WAIT_REPLY, MODEL_SELECTION, MODEL_IDENTITY):
             shutil.copy2(source, scripts / source.name)
+        shutil.copy2(ROOT / "scripts" / "cmux-calls.sh", scripts / "cmux-calls.sh")
         (scripts / "lib").mkdir()
         shutil.copy2(SANDBOX_ENVELOPE, scripts / "lib" / SANDBOX_ENVELOPE.name)
         # Every launch reads its brief through launch_rows.py.

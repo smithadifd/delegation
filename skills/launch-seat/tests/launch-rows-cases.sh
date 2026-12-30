@@ -1822,7 +1822,7 @@ fi
 kit_copy() {  # a scratch copy of the launcher with its own skills/launch-seat
   KIT="$CASE/kit"
   mkdir -p "$KIT/scripts" "$KIT/skills/launch-seat"
-  cp "$ROOT/scripts/launch-seat.sh" "$ROOT/scripts/model-selection.sh" "$ROOT/scripts/model-identity.sh" "$KIT/scripts/"
+  cp "$ROOT/scripts/launch-seat.sh" "$ROOT/scripts/model-selection.sh" "$ROOT/scripts/model-identity.sh" "$ROOT/scripts/cmux-calls.sh" "$KIT/scripts/"
   cp -R "$ROOT/scripts/lib" "$KIT/scripts/lib"
 }
 kit_launch() {
@@ -2075,7 +2075,7 @@ if want p4; then
   assert_not_has "$ERR" "Run by hand" "P4 (Enter, other error) does not keep the old DENIED path"
   assert_has "$ERR" "SENDMESSAGE: lpu-p4e (the full pointer may sit typed but unsubmitted in the input line; if INSPECT-PANE cannot show it was submitted, submit or resend the POINTER-TEXT text with SendMessage, never send nothing)" \
     "P4 (Enter, other error) calls out an unsubmitted pointer"
-  assert_has "$ERR" "INSPECT-PANE: workspace_uuid=$WS_UUID read the pane first; the full pointer may sit typed but unsubmitted in the input line; if the pane cannot show it was submitted, treat it as unsent and submit or resend the POINTER-TEXT text (never send nothing; this line is not a cmux send)" \
+  assert_has "$ERR" "INSPECT-PANE: workspace_uuid=$WS_UUID read the pane first; the full pointer may sit typed but unsubmitted in the input line; if the pane cannot show it was submitted, treat it as unsent and submit or resend the POINTER-TEXT text (never send nothing; this line is not itself a send)" \
     "P4 (Enter, other error) INSPECT-PANE calls out an unsubmitted pointer"
 
   omp_case p4-omp
@@ -2085,7 +2085,7 @@ if want p4; then
   omp_case p4-omp-enter
   CMUX_POINTER_ENTER=other omp_launch
   assert_omp_unsent "P4 (omp, Enter other error)" "pointer enter" yes enter
-  assert_has "$ERR" "INSPECT-PANE: workspace_uuid=$WS_UUID read the pane first; the full pointer may sit typed but unsubmitted in the input line; if the pane cannot show it was submitted, treat it as unsent and submit or resend the POINTER-TEXT text (never send nothing; this line is not a cmux send)" \
+  assert_has "$ERR" "INSPECT-PANE: workspace_uuid=$WS_UUID read the pane first; the full pointer may sit typed but unsubmitted in the input line; if the pane cannot show it was submitted, treat it as unsent and submit or resend the POINTER-TEXT text (never send nothing; this line is not itself a send)" \
     "P4 (omp, Enter other error) INSPECT-PANE calls out an unsubmitted pointer"
 fi
 

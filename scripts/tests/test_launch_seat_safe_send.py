@@ -737,6 +737,8 @@ def scratch_safe_send(tmp_path: Path, **constants: str) -> Path:
     copy.write_text(source, encoding="utf-8")
     copy.chmod(0o755)
     shutil.copy2(SAFE_SEND.parent / "watch-pane-prompt.py", scripts / "watch-pane-prompt.py")
+    shutil.copy2(SAFE_SEND.parent / "cmux-calls.sh", scripts / "cmux-calls.sh")
+    shutil.copy2(SAFE_SEND.parent / "cmux_calls.py", scripts / "cmux_calls.py")
     return copy
 
 

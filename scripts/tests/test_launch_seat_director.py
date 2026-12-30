@@ -87,6 +87,7 @@ class DirectorFixture:
         shutil.copy2(LAUNCH, scripts / "launch-seat.sh")
         shutil.copy2(ROOT / "scripts" / "model-selection.sh", scripts)
         shutil.copy2(ROOT / "scripts" / "model-identity.sh", scripts)
+        shutil.copy2(ROOT / "scripts" / "cmux-calls.sh", scripts)
         shutil.copy2(ROOT / "scripts" / "lane_engine_identity.py", scripts)
         shutil.copy2(ROOT / "scripts" / "lane_engine.py", scripts)
         shutil.copy2(ROOT / "scripts" / "wait-reply.py", scripts)

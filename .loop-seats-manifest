@@ -181,6 +181,7 @@ scripts/tests/test_ledger_triage.py
 scripts/tests/test_loop_adapter.py
 scripts/tests/test_loop_adapter_close.py
 scripts/tests/test_merge_pr.py
+scripts/tests/test_merge_pr_source_admission.py
 scripts/tests/test_mk_builder_brief.py
 scripts/tests/test_model_selection_dispatchers.py
 scripts/tests/test_posture_probe.py
@@ -462,6 +463,7 @@ skills/orchestrate/references/seat-cards/roll-retire.md
 skills/orchestrate/references/seat-cards/roll-wrap.md
 skills/orchestrate/references/seat-cards/roll.md
 skills/orchestrate/references/seat-read-delegation.md
+skills/orchestrate/references/second-harness-builder-form.md
 skills/orchestrate/references/second-harness-seat-form.md
 skills/orchestrate/review_runner_adapter.py
 skills/orchestrate/review_split.py

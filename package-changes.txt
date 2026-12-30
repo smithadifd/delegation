@@ -1,3 +1,5 @@
-previous v0.5.3
-add launchd-kit/test_question_socket_drift.py seats
-add skills/launch-seat/tests/test_launch_rows_seats.py seats
+previous v0.7.0
+add scripts/tests/test_merge_pr_source_admission.py loop
+member review-gate-vendor.pin
+member scripts/check-ledger-vendor.py
+member scripts/check-review-gate-vendor.py

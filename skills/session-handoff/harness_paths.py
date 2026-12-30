@@ -28,6 +28,8 @@ WHAT IS RESOLVED (and against which subkey)
                                         grants, found by the same ordered search
   autonomy_adr              decisions   ADR 0020 — read by `headless_close.py`
   memory_index              (harness_root.memory_index — derived from root)
+  report_dir                (printed by the CLI only) the close's report folder:
+                                        `--report-dir`, else the merged settings
   harness_root / roadmaps / standards / decisions / topics — the root and
   its four subkey directories, printed so a seat can address
   `<topics>/README.md` or `<roadmaps>/last-stretch.md` without a literal.
@@ -35,7 +37,8 @@ WHAT IS RESOLVED (and against which subkey)
 WHAT IS DELIBERATELY NOT RESOLVED HERE
 ---------------------------------------
 `handoff_mirror_index_path` (Q1, DEFAULTABLE — a Desktop path, not a root
-path; kept absolute in config), `report_dir` (a local report path) and
+path; kept absolute in config), `report_dir` (a local report path: absent
+from `resolve_paths()`, added by the CLI's own print, last) and
 adapter-owned question stores. Transport paths are not skill config keys.
 These are delivery adapters (`delivery.py`, `harness_root.delivery`, default
 `local`): when a target is absent the close skips it and says so on the
@@ -82,7 +85,11 @@ standard that is missing or ambiguous, goes to stderr and NO path is printed, so
 caller never receives a guessed path. `--init-root` is the
 only way this CLI creates a root; it refuses if the path exists and is
 non-empty. `--write` requires a configured, creatable `report_dir`, otherwise
-exit 3 `harness_paths_report_dir_unusable: <path>`. An absent SoT does not
+exit 3 `harness_paths_report_dir_unusable: <path>`. Without `--write` nothing
+is created: a full or `--json` print leaves an unset, empty or uncreatable
+`report_dir` out, names it in that same line on stderr and keeps its exit
+code, while asking for the key `report_dir` exits 3. It never falls back to the
+packaged folder. An absent SoT does not
 block a close. `--report-only-if-sot-absent` is accepted and ignored with one
 stderr line. Python 3 stdlib only; no network, no subprocess.
 
@@ -410,6 +417,32 @@ def _printout(
     return 0
 
 
+#: What an unusable report folder raises: a lookup or `mkdir` that fails, `~name`
+#: with no such user, and a value no path can hold (a NUL character).
+_REPORT_DIR_ERRORS = (OSError, RuntimeError, ValueError)
+
+
+def _usable_report_dir(raw: Any) -> Path:
+    """The report folder `raw` names, `~` expanded; raises when it is unset,
+    empty or could not be created. It only looks: `--write` alone creates.
+    """
+    if not isinstance(raw, str) or not raw.strip():
+        raise OSError("report_dir unset")
+    path = Path(raw).expanduser()
+    if os.path.isdir(path):
+        return path
+    for place in (path, *path.parents):
+        try:
+            os.lstat(place)
+        except FileNotFoundError:
+            continue
+        # The nearest entry that is there: `mkdir` needs a folder it can write in.
+        if os.path.isdir(place) and os.access(place, os.W_OK | os.X_OK):
+            return path
+        break
+    raise OSError("report_dir cannot be created")
+
+
 def _main(argv: Optional[list[str]] = None) -> int:
     import argparse
 
@@ -470,17 +503,22 @@ def _main(argv: Optional[list[str]] = None) -> int:
         print(f"harness_paths: {exc}", file=sys.stderr)
         return 2
 
+    raw = args.report_dir or _load_config(args.config).get("report_dir")
+    unusable = f"harness_paths_report_dir_unusable: {raw or '(unset)'}"
     if args.write:
-        raw = args.report_dir or _load_config(args.config).get("report_dir")
         try:
             if not raw or not str(raw).strip():
                 raise OSError("report_dir unset")
             Path(str(raw)).expanduser().mkdir(parents=True, exist_ok=True)
-        except OSError:
-            print(f"harness_paths_report_dir_unusable: {raw or '(unset)'}", file=sys.stderr)
+        except _REPORT_DIR_ERRORS:
+            print(unusable, file=sys.stderr)
             return 3
+    try:
+        resolved["report_dir"] = _usable_report_dir(raw)
+    except _REPORT_DIR_ERRORS:
+        pass  # Left out of the print; the reason is given below.
 
-    ordered = [k for k in PRINT_ORDER if k in resolved]
+    ordered = [k for k in (*PRINT_ORDER, "report_dir") if k in resolved]
 
     wanted = args.keys or ordered
     refused = [k for k in (wanted if args.keys else refusals) if k in refusals]
@@ -488,11 +526,15 @@ def _main(argv: Optional[list[str]] = None) -> int:
         for k in refused:
             print(f"harness_paths: {refusals[k]}", file=sys.stderr)
         return 2
-    unknown = [k for k in wanted if k not in resolved]
+    unknown = [k for k in wanted if k not in resolved and k != "report_dir"]
     if unknown:
         print(f"harness_paths: unknown key(s): {', '.join(unknown)}", file=sys.stderr)
         print(f"  known: {', '.join(ordered)}", file=sys.stderr)
         return 1
+    if "report_dir" not in resolved and (not args.keys or "report_dir" in args.keys):
+        print(unusable, file=sys.stderr)
+        if args.keys:
+            return 3
 
     if args.json:
         print(json.dumps({k: str(resolved[k]) for k in wanted}, indent=2))

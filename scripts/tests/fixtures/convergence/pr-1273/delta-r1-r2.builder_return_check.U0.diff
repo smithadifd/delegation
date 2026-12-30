@@ -1,7 +1,7 @@
-diff --git a/skills/orchestrate/builder_return_check.py b/skills/orchestrate/builder_return_check.py
+diff --git a/fixture_guard/gate/sample_check.py b/fixture_guard/gate/sample_check.py
 index 6d1b4d27..4bc0c187 100755
---- a/skills/orchestrate/builder_return_check.py
-+++ b/skills/orchestrate/builder_return_check.py
+--- a/fixture_guard/gate/sample_check.py
++++ b/fixture_guard/gate/sample_check.py
 @@ -1790 +1790 @@ def _patch_gate_refusals(text: str, handback: Path) -> list[str]:
 -# that defines a shell function is skipped.
 +# that defines a shell function is skipped. Every site on a line counts.

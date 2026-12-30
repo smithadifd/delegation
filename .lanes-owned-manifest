@@ -380,6 +380,7 @@ scripts/tests/test_ledger_triage.py
 scripts/tests/test_loop_adapter.py
 scripts/tests/test_loop_adapter_close.py
 scripts/tests/test_merge_pr.py
+scripts/tests/test_merge_pr_source_admission.py
 scripts/tests/test_mk_builder_brief.py
 scripts/tests/test_model_identity_shell.py
 scripts/tests/test_model_selection.py

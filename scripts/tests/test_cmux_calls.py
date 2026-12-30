@@ -6,10 +6,10 @@ The first check: launch-seat.sh, safe-send.sh and watch-pane-prompt.py hold no
 plain cmux call. Plain means, on a line that is not a comment: in shell,
 "$cmux_bin" or "$cmd_bin" followed by a subcommand the calls files make, or the
 word cmux and such a subcommand first on the line; in Python, a list that opens
-with "cmux" in double quotes, cmux or args.cmux. It does not see any other file,
-or any call not written in the plain form. Each line is matched alone and
-literally, so a call split over lines is not seen, and in Python neither is one
-written in single quotes.
+with "cmux" in double quotes, cmux or args.cmux. Python written inside a shell
+file is read too. It does not see any other file, or any call not written in the
+plain form. Each line is matched alone and literally, so a call split over lines
+is not seen, and in Python neither is one written in single quotes.
 
 The second check compares file names: the scripts in the seats' own folders that
 hold the word cmux are the ones listed here. It says nothing about what they do.
@@ -379,11 +379,11 @@ def plain_call_lines(path: Path) -> list[int]:
 
     Each line is matched alone and literally, and a comment line is skipped.
     """
-    form = PYTHON_CALL if path.suffix == ".py" else SHELL_CALL
+    forms = (PYTHON_CALL,) if path.suffix == ".py" else (SHELL_CALL, PYTHON_CALL)
     lines = path.read_text(encoding="utf-8").splitlines()
     return [
         number for number, line in enumerate(lines, 1)
-        if not line.lstrip().startswith("#") and form.search(line)
+        if not line.lstrip().startswith("#") and any(form.search(line) for form in forms)
     ]
 
 
@@ -412,6 +412,7 @@ def test_each_named_call_typed_out_in_a_caller_is_plain(
     ("a.sh", '"${cmux_bin}" send "$text"', []),
     ("a.sh", '"$cmux_bin" send-keys', []),
     ("a.sh", 'refuse "cmux send failed"', []),
+    ("a.sh", 'subprocess.run(["cmux", "ping"])', [2]),
     ("a.py", '[cmux, "surface", "size"]', [2]),
     ("a.py", 'run(["cmux", "send", text])', [2]),
     ("a.py", 'run([args.cmux, "send"])', [2]),

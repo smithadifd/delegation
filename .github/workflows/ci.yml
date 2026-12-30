@@ -199,7 +199,7 @@ jobs:
       - name: Named cmux calls
         if: ${{ !cancelled() }}
         run: >-
-          bash scripts/ci/min-tests.sh --pytest 168 --
+          bash scripts/ci/min-tests.sh --pytest 169 --
           python3 -m pytest -q -p no:cacheprovider scripts/tests/test_cmux_calls.py
           --junitxml="$RUNNER_TEMP/evidence/scripts-tests-02.xml"
       - name: Evidence identity and disclosure check

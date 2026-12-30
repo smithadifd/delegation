@@ -99,9 +99,14 @@ commit and package bytes disagree. TAG below is the last release that passed
 `check`. It cannot be v0.1.0, which has no review-gate or job-host pin.
 The first previous release is v0.2.0.
 
-The two record files, `lanes.manifest` and `delegation-source.pin`, are written
-once per release, by the release pull request. Any other pull request leaves them
-alone, so two of them never conflict there.
+The two record files, `lanes.manifest` and `delegation-source.pin`, are written by
+the release pull request, and by a pull request that changes, adds or lists a
+review-runner member. The members are the files that `.review-runner-manifest`
+names, `review-gate-vendor.pin` included. The merge gate holds them to the records,
+as [What the merge gate runs](#what-the-merge-gate-runs) says, so their records
+cannot wait for the release. Two such pull requests conflict in the record files.
+Any other pull request leaves both files alone, so two of those never conflict
+there.
 
 1. In an ordinary pull request, commit the edit, with a
    [declaration](#declaring-a-change-of-files) when it is more than new bytes in
@@ -118,7 +123,17 @@ alone, so two of them never conflict there.
    records that the pull request did not touch, and then
    `refresh --trial --previous TAG`, which writes nothing and names everything
    that would make `refresh` refuse, and each list that is not the rebuilt one as
-   `list-stale NAME`. Review and merge.
+   `list-stale NAME`.
+
+   When the pull request changes, adds or lists a review-runner member, run
+   `refresh` without `--lists-only` after committing the edit, with or without a
+   declaration, also where [Moving the review-gate pin](#moving-the-review-gate-pin)
+   says `--lists-only`. It writes the lists and both record files: commit them with
+   the `git add` command of step 2. The `ownership` job then compares every package
+   file with the records. So each time main is brought in, run `refresh` again and
+   commit what it writes, even when nothing conflicted.
+
+   Review and merge.
 2. For a release, make a branch from current main and run `refresh` before any other
    commit, so that S is a commit of main. Commit what it writes:
 
@@ -141,10 +156,12 @@ alone, so two of them never conflict there.
    withdrawn. The `Release source` workflow repeats the check on the tag.
 4. claude-toolkit moves its pin to the new tag and copies the files from it.
 
-Between releases, main carries the records of the last release pull request, and
-its package files may differ from them. `install.sh DEST` refuses from such a
-commit; `install.sh --loop` does not read the records. Only a commit that passed
-`check` is certified.
+Between releases, main carries the records of the last pull request that wrote
+them, and its package files may differ from them, except the review-runner members:
+those always match, and the merge gate refuses a commit where one does not. Only
+`.review-runner-executables` has no record to match. `install.sh DEST` refuses from
+a commit where any package file differs; `install.sh --loop` does not read the
+records. Only a commit that passed `check` is certified.
 
 Both commands refuse, naming each path:
 

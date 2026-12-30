@@ -33,10 +33,11 @@ env:
 # file of it a step of that workflow names.
 jobs:
   # The two release records, lanes.manifest and delegation-source.pin, are written by
-  # the release pull request alone. The byte check compares the package files with them
-  # when this change touches either one. On every change the trial shows that the next
-  # refresh would accept the commit. Its previous tag and its review-gate clone are made
-  # as .github/workflows/release-source.yml makes them.
+  # the release pull request, and by one that changes a review-runner member. The byte
+  # check compares the package files with them when this change touches either one. On
+  # every change the trial shows that the next refresh would accept the commit. Its
+  # previous tag and its review-gate clone are made as
+  # .github/workflows/release-source.yml makes them.
   ownership:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}

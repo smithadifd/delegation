@@ -6,9 +6,10 @@ assembled. The exporter supplies independent package and output tuples. With
 --source the caller also supplies a trusted core checkout including fetched
 main and tags. Run on quiescent checkouts; rerun after concurrent changes.
 
-The two record files, lanes.manifest and delegation-source.pin, are written once
-per release. With --records-since REV, when git shows both unchanged between REV
-and HEAD, a package file may differ from its recorded blob or be gone at HEAD.
+The two record files, lanes.manifest and delegation-source.pin, are written by
+the release pull request, and by one that changes a review-runner member. With
+--records-since REV, when git shows both unchanged between REV and HEAD, a
+package file may differ from its recorded blob or be gone at HEAD.
 Every other finding stays. When either file changed, or REV cannot be read, the
 records are compared in full, as they are without the option.
 

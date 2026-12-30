@@ -222,8 +222,7 @@ The other two pins cannot move yet.
 3. Go on with the steps of [Changing a package file](#changing-a-package-file),
    with `--gate-source "$GATE_SOURCE"` added to each `refresh`. When the new tag adds
    or removes a file, run `refresh --lists-only` although no declaration names it.
-   A new file enters the ownership list and, at the release, `lanes.manifest`, and
-   no member list.
+   A new file enters the ownership list and `lanes.manifest`, and no member list.
 4. For the `check` before the tag, make another new clone with the first step's
    commands, into another new empty folder, and pass that one:
 

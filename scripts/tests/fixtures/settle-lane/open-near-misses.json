@@ -1,0 +1,31 @@
+{
+  "_comment": "Near misses of the settle turn's `Settle: open — <why>` line, for review settle --fixed <id>=lane:<lane>. Each is the lane's terminal assistant message (final) and the text one tool call of the turn returned (tool_output); every one refuses review_settle_lane_answer_invalid and writes nothing.",
+  "open-hyphen": {
+    "final": "Settle: open - the named test passes without the fix too\n",
+    "tool_output": ".\n1 passed in 0.01s\n"
+  },
+  "open-extra-space": {
+    "final": "Settle:  open — the named test passes without the fix too\n",
+    "tool_output": ".\n1 passed in 0.01s\n"
+  },
+  "open-bullet": {
+    "final": "- Settle: open — the named test passes without the fix too\n",
+    "tool_output": ".\n1 passed in 0.01s\n"
+  },
+  "open-other-case": {
+    "final": "Settle: Open — the named test passes without the fix too\n",
+    "tool_output": ".\n1 passed in 0.01s\n"
+  },
+  "open-no-why": {
+    "final": "The test shows nothing.\n\nSettle: open —\n",
+    "tool_output": ".\n1 passed in 0.01s\n"
+  },
+  "open-fenced": {
+    "final": "Here is my answer:\n\n```\nSettle: open — the named test passes without the fix too\n```\n",
+    "tool_output": ".\n1 passed in 0.01s\n"
+  },
+  "open-and-fixed": {
+    "final": "Settle: open — the named test passes without the fix too\nSettle: fixed — python3 -m pytest -q tests/test_p.py; red 1 green 0\n",
+    "tool_output": "1 failed\n1 passed\n"
+  }
+}

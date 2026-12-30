@@ -195,7 +195,7 @@ def recordable_receipt(lane, head, patch_sha, *, pr=7, repo="example/repo", file
     doc = fixtures.receipt(lane, head=head)
     files = (TARGET,) if files is None else files
     claude = lane == "claude-empirical"
-    model = "claude-sonnet-5-5" if claude else "openai-codex/gpt-6.1-sol"
+    model = "claude-sonnet-5-6" if claude else "openai-codex/gpt-6.1-sol"
     doc.update(
         pr=pr, pr_repo=repo, reviewed_patch_sha256=patch_sha, tier="docs",
         class_claimed="docs", class_from_diff="docs", served_model=model,
@@ -664,7 +664,7 @@ class Boundary:
 
     def claude(self, store: Path, **change) -> Path:
         return self.write(store, "pr-7-claude-empirical-r1/review-run.json",
-                          self.receipt("claude-empirical", "claude-opus-5-5", **change))
+                          self.receipt("claude-empirical", "claude-opus-5-6", **change))
 
     def sol(self, store: Path, index: bool = True, **change) -> Path:
         return self.write(store, "pr-7-sol-r1/review-run.json",

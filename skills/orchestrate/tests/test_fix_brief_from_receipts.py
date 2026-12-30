@@ -36,7 +36,7 @@ CHECK = Path(
 )
 TEMPLATE = ROOT / "skills" / "orchestrate" / "references" / "builder-brief-template.md"
 HEAD = "a" * 40
-CLAUDE = ("claude-empirical", "claude-opus-5-5")
+CLAUDE = ("claude-empirical", "claude-opus-5-6")
 SOL = ("sol", "gpt-5.6-sol")
 ROW = "FX"
 SIBLINGS_TEMPLATE = (

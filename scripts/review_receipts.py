@@ -313,6 +313,12 @@ mergeable until then (`lane_model_refusal`). A lane's entry never counts a
 receipt of another lane. Receipts carry no recording time, so the bound is the
 sunset, never a receipt's age; a sunset that does not parse refuses.
 
+A tiered Claude receipt goes through the same reader. It counts when served by
+its tier's pin in `TIERS`. The one exception is that tier's own previous pin in
+`RETIRED_CLAUDE_MODELS`: served by it, requested exactly as it, and read while
+the gate's clock is strictly before the entry's sunset. A tier's entry never
+counts a receipt of another tier.
+
 A reviewed patch is applied only one way, `STRICT_APPLY` below: the apply
 command uses it on the worktree, and `scripts/review` uses it to check that a
 committed head is its base plus exactly the patch a round reviewed.
@@ -746,9 +752,9 @@ ABSENT = (errno.ENOENT, errno.ENOTDIR)
 # lane-launch's <thinking>; the fallback lane passes its word as
 # `-c model_reasoning_effort=`. The GPT models are the same at every tier.
 TIERS = {
-    "docs": {"claude": "claude-sonnet-5-5", "claude_effort": "medium", "sol": "low", FALLBACK_LANE: "low"},
-    "code": {"claude": "claude-sonnet-5-5", "claude_effort": "high", "sol": "high", FALLBACK_LANE: "high"},
-    "guard": {"claude": "claude-opus-5-5", "claude_effort": "high", "sol": "xhigh", FALLBACK_LANE: "high"},
+    "docs": {"claude": "claude-sonnet-5-6", "claude_effort": "medium", "sol": "low", FALLBACK_LANE: "low"},
+    "code": {"claude": "claude-sonnet-5-6", "claude_effort": "high", "sol": "high", FALLBACK_LANE: "high"},
+    "guard": {"claude": "claude-opus-5-6", "claude_effort": "high", "sol": "xhigh", FALLBACK_LANE: "high"},
 }
 MODELS = {"sol": "openai-codex/gpt-6.1-sol", "codex": "gpt-6.1-sol"}
 # Each GPT lane's previous pin and the UTC instant its receipts stop counting.
@@ -760,6 +766,18 @@ MODELS = {"sol": "openai-codex/gpt-6.1-sol", "codex": "gpt-6.1-sol"}
 # (gate_now), never a receipt's age. Keep the table and its reader even when
 # empty.
 RETIRED_MODELS = {}
+# The one UTC instant at which every previous Claude pin below stops counting.
+# PLACEHOLDER: a past date, so until the real one is set no receipt on a
+# previous Claude pin counts.
+CLAUDE_PREVIOUS_SUNSET = "2000-01-01T04:59:59Z"
+# Each review tier's previous Claude pin and its sunset, read by the same
+# lane_model_refusal under the same rule. It is keyed by tier because the
+# Claude pin is. An entry past its sunset counts nothing and can be deleted.
+RETIRED_CLAUDE_MODELS = {
+    "docs": ("claude-sonnet-5-5", CLAUDE_PREVIOUS_SUNSET),
+    "code": ("claude-sonnet-5-5", CLAUDE_PREVIOUS_SUNSET),
+    "guard": ("claude-opus-5-5", CLAUDE_PREVIOUS_SUNSET),
+}
 # The one form a sunset takes: an ISO-8601 UTC instant to the second, trailing Z.
 SUNSET = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 TIER_RANK = {"docs": 0, "code": 1, "guard": 2}
@@ -1192,7 +1210,7 @@ def gate_now() -> datetime:
 
 
 def sunset_instant(text):
-    """A `RETIRED_MODELS` sunset as an aware UTC datetime, or None when it does not parse.
+    """A previous pin's sunset as an aware UTC datetime, or None when it does not parse.
 
     Only `SUNSET`'s form parses. None is never read as open: the caller refuses.
     """
@@ -1204,26 +1222,36 @@ def sunset_instant(text):
         return None
 
 
-def lane_model_refusal(lane: str, served, requested):
-    """Why a tiered receipt's models do not count for `lane`, or None when they do.
+def lane_model_refusal(lane: str, tier: str, served, requested):
+    """Why a tiered receipt's models do not count for `lane` at `tier`, or None when they do.
 
-    The receipt counts when it is served by the lane's pin (`MODELS`) and
-    requested exactly that pin. Otherwise it counts only when all hold: the
-    lane has a `RETIRED_MODELS` entry, the receipt is served by that previous
-    pin and requested exactly it, and the gate's clock is strictly before the
-    entry's sunset. Every other receipt gets the reason it does not count.
+    A GPT receipt counts when it is served by the lane's pin (`MODELS`) and
+    requested exactly that pin; a Claude receipt when it is served by the
+    tier's pin (`TIERS`). Otherwise a receipt counts only when all hold: the
+    lane (`RETIRED_MODELS`) or, for Claude, the tier (`RETIRED_CLAUDE_MODELS`)
+    has an entry, the receipt is served by that previous pin and requested
+    exactly it, and the gate's clock is strictly before the entry's sunset.
+    Every other receipt gets the reason it does not count.
     """
-    pin = MODELS[lane]
-    if served_matches(pin, served) and requested == pin:
-        return None
-    retired = RETIRED_MODELS.get(lane)
-    if retired is None:
-        return "requested_model=%r, needs %s requested and served" % (requested, pin)
+    if lane == "claude-empirical":
+        pin = TIERS[tier]["claude"]
+        if served_matches(pin, served):
+            return None
+        retired = RETIRED_CLAUDE_MODELS.get(tier)
+        if retired is None:
+            return "needs %s" % pin
+        needs = "needs %s served, or the previous pin %s requested and served before %s"
+    else:
+        pin = MODELS[lane]
+        if served_matches(pin, served) and requested == pin:
+            return None
+        retired = RETIRED_MODELS.get(lane)
+        if retired is None:
+            return "requested_model=%r, needs %s requested and served" % (requested, pin)
+        needs = "needs %s requested and served, or the previous pin %s before %s"
     previous, sunset_text = retired
     if not (served_matches(previous, served) and requested == previous):
-        return "requested_model=%r, needs %s requested and served, or the previous pin %s before %s" % (
-            requested, pin, previous, sunset_text,
-        )
+        return "requested_model=%r, %s" % (requested, needs % (pin, previous, sunset_text))
     sunset = sunset_instant(sunset_text)
     if sunset is None:
         return "requested_model=%r, the previous pin %s has a sunset %r that does not parse" % (
@@ -5183,10 +5211,10 @@ def refuse_below_tier(path: str, doc: dict, fam: str, required: str, culprits: l
     A legacy receipt (no `tier`) reads as docs and gets only the floor
     compare. A tiered one must also name its family's lane, be served by its
     tier's and lane's model, carry a ranked effort (Claude) or thinking (GPT)
-    word at least its tier's, and, at merge, name the gate's file digest. A
-    GPT receipt's (sol or fallback lane) served and requested models go through
-    lane_model_refusal, which also counts the lane's own previous pin until
-    its sunset.
+    word at least its tier's, and, at merge, name the gate's file digest. The
+    served and requested models go through lane_model_refusal, which also
+    counts the lane's own previous pin (for Claude, the tier's) until its
+    sunset.
     """
     try:
         tier, legacy = tier_of_receipt(doc)
@@ -5206,7 +5234,6 @@ def refuse_below_tier(path: str, doc: dict, fam: str, required: str, culprits: l
     if fam == "claude":
         if lane != "claude-empirical":
             refuse("receipt_tier_lane_invalid: %s tier=%s lane=%r, needs lane claude-empirical" % (path, tier, lane))
-        model = TIERS[tier]["claude"]
         value, need = doc.get("requested_effort"), TIERS[tier]["claude_effort"]
         below = "receipt_tier_effort_below: %s tier=%s requested_effort=%r%s, needs %s or higher"
     else:
@@ -5214,17 +5241,11 @@ def refuse_below_tier(path: str, doc: dict, fam: str, required: str, culprits: l
             refuse("receipt_tier_lane_invalid: %s tier=%s lane=%r, needs lane sol or codex" % (path, tier, lane))
         value, need = doc.get("requested_thinking"), TIERS[tier][lane]
         below = "receipt_tier_thinking_below: %s tier=%s lane=" + lane + " requested_thinking=%r%s, needs %s or higher"
-    if fam != "claude":
-        why = lane_model_refusal(lane, served, doc.get("requested_model"))
-        if why is not None:
-            refuse(
-                "receipt_tier_model_mismatch: %s tier=%s lane=%s served_model=%s, %s"
-                % (path, tier, lane, served, why)
-            )
-    elif not served_matches(model, served):
+    why = lane_model_refusal(lane, tier, served, doc.get("requested_model"))
+    if why is not None:
         refuse(
-            "receipt_tier_model_mismatch: %s tier=%s lane=%s served_model=%s, needs %s"
-            % (path, tier, lane, served, model)
+            "receipt_tier_model_mismatch: %s tier=%s lane=%s served_model=%s, %s"
+            % (path, tier, lane, served, why)
         )
     got = word_rank(value)
     if got is None:

@@ -1093,7 +1093,7 @@ def end_to_end(tmp_path, kind):
     digest = hashlib.sha256(b''.join(name.encode() + b'\0' for name in sorted(CHANGED))).hexdigest()
     for lane in ('sol', 'claude-empirical'):
         claude = lane == 'claude-empirical'
-        model = 'claude-sonnet-5-5' if claude else 'openai-codex/gpt-6.1-sol'
+        model = 'claude-sonnet-5-6' if claude else 'openai-codex/gpt-6.1-sol'
         document = records.receipt(lane, 1, head, base=base)
         document.update(tier='docs', class_claimed='docs', class_from_diff='docs', changed_files_sha256=digest,
                         served_model=model, requested_model=model, requested_effort='medium' if claude else None,

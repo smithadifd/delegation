@@ -60,7 +60,7 @@ def corpus():
                              unfixed_tree="d" * 40, head_tree="e" * 40,
                              red=dict(exit=1, output_sha256="3" * 64), green=dict(exit=0, output_sha256="4" * 64)))
     settled["fixed_by_delta"] = [dict(carried, settle=settle)]
-    raw = doc(lane="claude-empirical", served_model="claude-sonnet-5-5", requested_model="claude-sonnet-5-5",
+    raw = doc(lane="claude-empirical", served_model="claude-sonnet-5-6", requested_model="claude-sonnet-5-6",
               verdict="unparseable")
     adjudicated = dict(raw, verdict="approved", adjudicated_by="fixture", adjudication_reason="a synthetic adjudication",
                         adjudicated_from=dict(receipt="pr-7-claude-empirical-r1/review-run.json",
@@ -318,7 +318,7 @@ def test_fallback_scope_boundaries(tmp_path, case):
     if case == "round3":
         source["round"] = sibling["round"] = 3
     elif case == "wrong-family":
-        source["served_model"] = sibling["served_model"] = "claude-sonnet-5-5"
+        source["served_model"] = sibling["served_model"] = "claude-sonnet-5-6"
     else:
         adjudicated = copy.deepcopy(source)
         source["verdict"] = "unparseable"
@@ -396,7 +396,7 @@ def test_settlement_archive_binding(tmp_path, binding):
                     red=1, green=0, output_path=archive + suffix, output_sha256=output_digest)
     settle.pop("probe")
     settle.update(kind="lane-probe", lane_probe=turn("sol", "gpt-6-sol", "lane-launch", ".raw"))
-    settle["lane_probe"]["second"] = turn("claude-empirical", "claude-sonnet-5-5", "claude-p", ".second.raw")
+    settle["lane_probe"]["second"] = turn("claude-empirical", "claude-sonnet-5-6", "claude-p", ".second.raw")
     if binding == "path":
         settle["lane_probe"]["output_path"] = "elsewhere.raw"
     else:

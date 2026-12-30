@@ -2134,7 +2134,7 @@ def lane_receipts(rig: LaneRig) -> tuple[str, ...]:
     finding = {"file": "scripts/a.py", "line": 3, "description": "it breaks", "reach": "user", "breaks": "gate",
                "evidence": "probed", "cell": "block", "cell_reason": None}
     data = json.dumps({
-        "lane": "claude-empirical", "served_model": "claude-opus-5-5", "pr": 7, "pr_repo": "acme/app",
+        "lane": "claude-empirical", "served_model": "claude-opus-5-6", "pr": 7, "pr_repo": "acme/app",
         "reviewed_head": "a" * 40, "round": 1, "verdict": "changes_requested", "open_bugs": 1,
         "severity_rubric": "v2", "findings": [finding], "cells": {"block": 1, "harden": 0, "nit": 0},
         "hardened_carried": [], "resolved_carried": [], "result_path": "/dev/null"}).encode()

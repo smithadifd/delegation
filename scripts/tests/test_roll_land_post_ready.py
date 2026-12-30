@@ -890,7 +890,7 @@ def _write_receipt(
 
 
 def _claude_receipt(store: Path, head: str, round_number: int, **change: object) -> Path:
-    return _write_receipt(store, "claude-empirical", "claude-opus-5-5", head, round_number, **change)
+    return _write_receipt(store, "claude-empirical", "claude-opus-5-6", head, round_number, **change)
 
 
 def _sol_receipt(store: Path, head: str, round_number: int, **change: object) -> Path:
@@ -1099,7 +1099,7 @@ def test_rendered_review_posts_without_seat_file(tmp_path: Path):
     assert result.returncode == 0, result.stderr
     body = _posted_review(fixture)
     assert "## Review" in body, "receipt-derived review heading missing"
-    assert "Round 1; lane claude-empirical; family claude; model claude-opus-5-5" in body
+    assert "Round 1; lane claude-empirical; family claude; model claude-opus-5-6" in body
     assert "head aaaaaaaa; verdict approved; issues 0" in body
     assert "cccccccc" not in body, "another head's receipt reached the review"
 
@@ -1530,7 +1530,7 @@ def test_render_metadata_refuses_before_posting(tmp_path, change, field):
 
 def _render_doc(**changes):
     doc = {"tier": "guard", "round": 1, "lane": "claude-empirical",
-           "served_model": "claude-opus-5-5", "reviewed_head": READY_HEAD,
+           "served_model": "claude-opus-5-6", "reviewed_head": READY_HEAD,
            "verdict": "approved", "open_bugs": 0}
     doc.update(changes)
     return doc
@@ -1624,7 +1624,7 @@ def test_review_render_escapes_note_structure(note, expected):
 @pytest.mark.parametrize("field,value", [
     ("tier", None), ("tier", "Guard"), ("tier", " guard"), ("tier", "guard "),
     ("round", 0), ("round", True), ("round", "1"), ("round", 1.0),
-    ("lane", "Sol"), ("lane", "sol "), ("served_model", "claude-opus-5-5\n"),
+    ("lane", "Sol"), ("lane", "sol "), ("served_model", "claude-opus-5-6\n"),
     ("served_model", "claude-" + "a" * 128), ("reviewed_head", "A" * 40),
     ("verdict", "APPROVE"), ("open_bugs", -1), ("open_bugs", True),
 ])

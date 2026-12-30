@@ -329,7 +329,7 @@ class Fixture:
 def receipt(lane: str = "sol", round_number: int = 1, head: str = H1, *, prior: tuple | None = None,
             verdict: str = "approved", **changes) -> dict:
     """A receipt document as scripts/review writes one for a --pr run."""
-    served = "gpt-5.5" if lane == "sol" else "claude-opus-5-5"
+    served = "gpt-5.5" if lane == "sol" else "claude-opus-5-6"
     document = {
         "lane": lane, "served_model": served, "pr": PR, "pr_repo": REPO, "reviewed_head": head,
         "round": round_number, "round_order": "enforced", "verdict": verdict, "open_bugs": 0,

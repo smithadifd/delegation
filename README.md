@@ -774,6 +774,60 @@ ledger item, with your own names after `--harness` and `--agent`:
 bash scripts/row-item.sh link-pr ITEM PULL_REQUEST_URL --harness NAME --agent NAME
 ```
 
+### Dry-run the review runner
+
+`scripts/review run` reviews the git work tree it is run from, and refuses with
+`review_run_worktree_dirty` while that tree has a changed file, or an untracked
+file that git does not ignore. The install leaves one such folder in the
+checkout, `.skills-upstream`. This repository ships no `.gitignore`, because its
+offline check refuses one, so tell git to ignore that folder in your checkout.
+Do it once, after the install, from the top of the checkout:
+
+```sh
+echo '/.skills-upstream/' >> .git/info/exclude
+```
+
+Any other untracked or changed file still refuses the run.
+
+The dry run below needs the install above, with the same `HOME`, and Claude Code's
+`claude` command on `PATH`. It prints the `claude` command a real run would start,
+then a line beginning `review-run:`, and exits 0. It does not start `claude`. Run
+it from the top of the checkout too. The first two lines make a patch file to
+review, one that adds `LICENSE`; the long id is git's name for an empty tree, so
+this works in a shallow clone:
+
+```sh
+mkdir "$HOME/delegation-review"
+git diff 4b825dc642cb6eb9a060e54bf8d69288fbee4904 HEAD -- LICENSE > "$HOME/delegation-review/example.patch"
+python3 -B scripts/review run --lane claude-empirical --round 1 --diff "$HOME/delegation-review/example.patch" --scratch "$HOME/delegation-review/scratch" --dry-run
+```
+
+The scratch folder must be outside the checkout. Its path may hold only ASCII
+letters, digits and `/ . _ - + @ , = :`. Without `--dry-run` the same command
+starts a real review with your Claude login, and refuses a scratch folder under a
+temporary folder.
+
+To review a pull request, pass `--pr PULL_REQUEST_URL` in place of `--diff FILE`.
+Run that form from a clean work tree of the pull request's repository, at the
+pull request's head, and call `scripts/review` by its full path in this checkout.
+Known limit: after a run in that form, Python cache folders (`__pycache__`) stay in
+this checkout, and the next run from it is refused as dirty. Start the next run
+from a fresh checkout, still calling `scripts/review` by its full path in this one;
+the fresh checkout needs no install. The pull-request form needs more, and its dry
+run does too:
+
+- **`LEDGER_DB`**, the path of a ledger database that holds an item for the pull
+  request: one already linked to it, or one you name with `--item`, which the
+  runner then links, under `--dry-run` too. Without `LEDGER_DB` the run refuses
+  `pr_item_lookup_failed`.
+- **The ledger-hooks plugin, with its `ledger` command on `PATH`**, in a version the
+  merge entry accepts (see [Before you use the loop](#before-you-use-the-loop)).
+  A counted round past 3 needs it to read its grant. A real run needs it to
+  record its receipt in the ledger, where the merge entry looks; without it the
+  review still runs, and a line on standard error says that the ledger write was
+  skipped.
+- **The GitHub command `gh`**, signed in, to read the pull request.
+
 ### Remove the loop
 
 ```sh

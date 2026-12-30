@@ -711,9 +711,10 @@ def make(repo, verb, part):
     return f'mode {path} 100644 100755', [f'mode {path}'], {executables: ({path}, set())}
 
 
-def stage_as_documented(repo):
+def stage_as_documented(repo, lists_only=False):
     """Run the `git add` of VENDORING.md, which must leave nothing that refresh wrote."""
-    line, = re.findall(r'^ +(git add .*)$', (ROOT / 'VENDORING.md').read_text(), re.M)
+    lines = re.findall(r'^ +(git add .*)$', (ROOT / 'VENDORING.md').read_text(), re.M)
+    line, = [line for line in lines if (PKG not in line) == lists_only]
     subprocess.run(['bash', '-c', line], cwd=repo, env=env(), check=True)
     assert not re.search(r'^(?:.\S|\?\?)', subprocess.run(
         ['git', 'status', '--porcelain'], cwd=repo, env=env(), check=True, capture_output=True, text=True).stdout, re.M)
@@ -1672,10 +1673,14 @@ def test_the_documented_gate_clone_reads_no_settings():
     assert target == '$GATE_SOURCE'
 
 
-def workflow_steps():
-    """Return each named step of the workflow: its text, without the indent of the step."""
-    first, *steps = re.split(r'^      - name: (.*)\n', (ROOT / WORKFLOW).read_text(), flags=re.M)
+def steps_of(text):
+    """Return each named step of a job: its text, without the indent of the step."""
+    first, *steps = re.split(r'^      - name: (.*)\n', text, flags=re.M)
     return {name: textwrap.dedent(text) for name, text in zip(steps[::2], steps[1::2])}
+
+
+def workflow_steps():
+    return steps_of((ROOT / WORKFLOW).read_text())
 
 
 CHECK_STEP, CLONE_STEP = 'Check the recorded source', 'Clone the review-gate repository'
@@ -1703,3 +1708,316 @@ def test_the_tag_workflow_passes_its_gate_clone_to_the_check(gated, upstream):
     git(gated, 'tag', 'v0.3.0')
     done = check_step(clone(gated), source.parent)
     verified((done.returncode, done.stdout, done.stderr))
+
+
+# The release pull request and one that changes a review-runner member write the records; any other leaves both alone.
+SINCE = ('--records-since', 'HEAD^1')
+OWNED = (0, 'lanes ownership: ok\n', '')
+
+
+def ownership(repo, *args):
+    return run(repo, SCRIPTS[0], *args)
+
+
+def snapshot(repo):
+    return {str(path.relative_to(repo)): (path.lstat().st_mode, path.read_bytes()) for path in repo.rglob('*')
+            if path.is_file() and '.git' not in path.relative_to(repo).parts}
+
+
+def ordinary(repo):
+    edit(repo)
+
+
+def full_release(repo):
+    edit(repo)
+    refresh_and_commit(repo)
+
+
+def amend(repo):
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-q', '--amend', '-m', 'amended')
+
+
+def test_a_stale_record_passes_while_the_record_files_are_untouched(hub):
+    edit(hub)
+    assert ownership(hub, *SINCE) == OWNED
+
+
+def test_a_stale_record_is_refused_without_the_option(hub):
+    edit(hub)
+    assert findings(ownership(hub)) == ['package lanes/b.txt', 'package seats/c.py']
+
+
+@pytest.mark.parametrize('written', [(PIN, PKG), (PKG,)], ids=['both', 'manifest'])
+def test_a_release_change_with_a_stale_record_is_refused(hub, written):
+    old = blob(hub, 'lanes/b.txt')
+    edit(hub)
+    verified(release_source(hub, 'refresh'))
+    swap(hub, PKG, blob(hub, 'lanes/b.txt'), old)
+    git(hub, 'add', *written)
+    git(hub, 'commit', '-q', '-m', 'records')
+    git(hub, 'checkout', '-q', 'HEAD', '--', '.')
+    assert git(hub, 'diff', '--name-only', 'HEAD^1').split('\n') == list(written)
+    assert findings(ownership(hub, *SINCE)) == ['package lanes/b.txt']
+
+
+def test_a_change_of_the_source_file_alone_gets_the_full_comparison(hub):
+    edit(hub)
+    swap(hub, PIN, TOOLKIT, 'e' * 40)
+    commit(hub, 'source file')
+    assert git(hub, 'diff', '--name-only', 'HEAD^1') == PIN
+    assert findings(ownership(hub, *SINCE)) == ['package lanes/b.txt', 'package seats/c.py']
+
+
+CHANGE_KINDS = pytest.mark.parametrize('change', [ordinary, full_release])
+
+
+@CHANGE_KINDS
+@pytest.mark.parametrize('listed, expected', [(False, 'unowned README.md'), (True, 'unexpected lanes/none.txt')])
+def test_a_wrong_ownership_list_is_refused_on_every_change(hub, change, listed, expected):
+    change(hub)
+    if listed:
+        own(hub, 'lanes/none.txt')
+    else:
+        swap(hub, OWN, 'README.md\n', '')
+    amend(hub)
+    assert findings(ownership(hub, *SINCE)) == [expected]
+
+
+@CHANGE_KINDS
+@pytest.mark.parametrize('kind', ['blob', 'not-on-the-manifest'])
+def test_a_wrong_core_pin_is_refused_on_every_change(hub, change, kind):
+    change(hub)
+    path = CORE
+    if kind == 'blob':
+        swap(hub, CORE_PIN, blob(hub, CORE), 'b' * 40)
+    else:
+        # The pin and the tree agree on the file, and no other list names it.
+        path = 'core/y.txt'
+        write(hub, path, 'pinned\n')
+        oid = git(hub, 'hash-object', path)
+        write(hub, CORE_PIN, (hub / CORE_PIN).read_text() + f'{oid} {path}\n')
+    amend(hub)
+    assert findings(ownership(hub, *SINCE)) == [f'pin {path}']
+
+
+def test_a_removed_package_file_passes_until_the_release(hub):
+    line, _, _ = make(hub, 'remove', 'lanes')
+    declare(hub, line)
+    commit(hub, 'remove')
+    verified(release_source(hub, 'refresh', '--lists-only'))
+    amend(hub)
+    assert ownership(hub, *SINCE) == OWNED
+    assert findings(ownership(hub)) == ['package lanes/b.txt']
+    verified(release_source(hub, 'refresh', '--trial'))
+
+
+@pytest.mark.parametrize('rev', ['no-such-revision', 'HEAD^9', 'HEAD:README.md', '', '-q'])
+def test_a_revision_that_cannot_be_read_gets_the_full_comparison(hub, rev):
+    edit(hub)
+    assert findings(ownership(hub, f'--records-since={rev}')) == ['package lanes/b.txt', 'package seats/c.py']
+
+
+@pytest.mark.parametrize('rev', ['HEAD^1', 'no-such-revision'])
+def test_a_disk_file_that_differs_from_the_commit_is_refused_either_way(hub, rev):
+    recorded = (hub / 'lanes/b.txt').read_bytes()
+    edit(hub, 'lanes/b.txt')
+    # The recorded bytes are back on disk alone, so the manifest agrees with the disk and not with HEAD.
+    (hub / 'lanes/b.txt').write_bytes(recorded)
+    write(hub, SUPPORT, 'only on disk\n')
+    result = findings(ownership(hub, '--records-since', rev))
+    assert [line for line in result if not line.startswith('package ')] == ['changed lanes/b.txt', f'changed {SUPPORT}']
+
+
+def test_an_index_that_differs_from_the_commit_is_refused_with_the_option(hub):
+    edit(hub)
+    held = (hub / SUPPORT).read_bytes()
+    write(hub, SUPPORT, 'staged\n')
+    git(hub, 'add', SUPPORT)
+    (hub / SUPPORT).write_bytes(held)
+    assert findings(ownership(hub, *SINCE)) == [f'changed {SUPPORT}']
+
+
+def test_control_modes_and_the_manifest_grammar_hold_with_the_option(hub):
+    (hub / PKG).chmod(0o755)
+    commit(hub, 'mode')
+    edit(hub)
+    assert findings(ownership(hub, *SINCE)) == [f'mode {PKG}']
+    swap(hub, PKG, 'sha ', 'Sha ')
+    commit(hub, 'malformed')
+    edit(hub, SUPPORT)
+    assert refusal(ownership(hub, *SINCE)) == PKG
+
+
+def test_a_trial_writes_nothing_and_names_what_refresh_and_the_lists_lack(hub):
+    write(hub, CORE, 'changed\n')
+    write(hub, 'lanes/new.sh', 'new\n', 0o755)
+    _change_and_disown(hub)
+    commit(hub, 'four faults')
+    before = snapshot(hub)
+    refused_by_refresh = findings(release_source(hub, 'refresh'))
+    assert refused_by_refresh == ['added lanes/new.sh', f'control {OWN}', f'not-owned {SUPPORT}', f'pinned {CORE}',
+                                  f'removed {SUPPORT}']
+    result = findings(release_source(hub, 'refresh', '--trial'))
+    assert result == sorted([*refused_by_refresh, f'list-stale {OWN}'])
+    assert snapshot(hub) == before
+
+
+@pytest.mark.parametrize('verb, stale', [
+    ('add', [OWN, '.lanes-executables', '.lanes-manifest']), ('mode', [OWN, '.lanes-executables'])])
+def test_a_trial_names_each_list_that_a_declared_change_left_stale(hub, verb, stale):
+    line, _, _ = make(hub, verb, 'lanes')
+    declare(hub, line)
+    commit(hub, 'declared')
+    before = snapshot(hub)
+    # Refresh accepts these lists, because it is about to write them.
+    assert findings(release_source(hub, 'refresh', '--trial')) == sorted(f'list-stale {name}' for name in stale)
+    assert snapshot(hub) == before
+    verified(release_source(hub, 'refresh', '--lists-only'))
+    commit(hub, 'lists')
+    before = snapshot(hub)
+    verified(release_source(hub, 'refresh', '--trial'))
+    assert snapshot(hub) == before
+
+
+def test_a_trial_names_a_list_that_is_absent_or_must_go(hub):
+    start_runner(hub, 'review/run.sh')
+    named = [f'list-stale {name}' for name in sorted((OWN, *RUNNER))]
+    assert findings(release_source(hub, 'refresh', '--trial')) == named
+    refresh_and_commit(hub)
+    git(hub, 'tag', 'v0.2.0')
+    (hub / 'review/run.sh').unlink()
+    declare(hub, 'remove review/run.sh', previous='v0.2.0')
+    commit(hub, 'drop')
+    assert findings(release_source(hub, 'refresh', '--trial', previous='v0.2.0')) == named
+
+
+@pytest.mark.parametrize('part', PART_FILES)
+@pytest.mark.parametrize('verb', VERBS)
+def test_the_lists_alone_are_rebuilt_and_both_record_files_stay(hub, verb, part):
+    line, _, moved = make(hub, verb, part)
+    declare(hub, line)
+    commit(hub, 'change')
+    kept = [(hub / name).read_bytes() for name in (PKG, PIN)]
+    before = {name: set(listed(hub, name)) for name in (*LISTS, OWN)}
+    verified(release_source(hub, 'refresh', '--lists-only'))
+    assert [(hub / name).read_bytes() for name in (PKG, PIN)] == kept
+    stage_as_documented(hub, lists_only=True)
+    amend(hub)
+    for name, paths in before.items():
+        new, lost = moved.get(name, (set(), set()))
+        assert listed(hub, name) == sorted((paths | new | ({CHANGES} if name == OWN else set())) - lost), name
+    assert ownership(hub, *SINCE) == OWNED
+
+
+def test_the_lists_alone_are_not_written_when_refresh_would_refuse(hub):
+    line, _, _ = make(hub, 'add', 'lanes')
+    declare(hub, line)
+    write(hub, CORE, 'changed\n')
+    commit(hub, 'pinned')
+    before = snapshot(hub)
+    assert findings(release_source(hub, 'refresh', '--lists-only')) == [f'pinned {CORE}']
+    assert snapshot(hub) == before
+
+
+def test_a_trial_that_writes_the_lists_is_a_usage_error(hub):
+    edit(hub)
+    before = snapshot(hub)
+    code, out, err = release_source(hub, 'refresh', '--trial', '--lists-only')
+    assert (code, out) == (2, '') and err.endswith('not allowed with argument --trial\n')
+    assert snapshot(hub) == before
+
+
+def test_two_ordinary_changes_do_not_conflict_and_one_release_records_both(hub):
+    for branch, path in (('one', 'lanes/b.txt'), ('two', 'seats/c.py')):
+        git(hub, 'switch', '-q', '-c', branch, 'v0.1.0')
+        edit(hub, path)
+    git(hub, 'switch', '-q', 'main')
+    for branch in ('one', 'two'):
+        git(hub, 'merge', '-q', '--squash', branch)
+        commit(hub, branch)
+        assert ownership(hub, *SINCE) == OWNED
+        verified(release_source(hub, 'refresh', '--trial'))
+    git(hub, 'switch', '-q', '-c', 'release')
+    verified(release_source(hub, 'refresh'))
+    stage_as_documented(hub)
+    commit(hub, 'records')
+    assert ownership(hub, *SINCE) == OWNED
+    git(hub, 'switch', '-q', 'main')
+    git(hub, 'merge', '-q', '--squash', 'release')
+    commit(hub, 'release')
+    assert ownership(hub, *SINCE) == ownership(hub) == OWNED
+    verified(release_source(clone(hub), 'check'))
+
+
+TESTS_WORKFLOW = '.github/workflows/ci.yml'
+BYTE_STEP, TRIAL_STEP = 'Byte check against the pin', 'Trial of the release records'
+
+
+def ownership_steps():
+    job, = re.findall(r'^  ownership:\n(.*?)^  \S', (ROOT / TESTS_WORKFLOW).read_text(), re.M | re.S)
+    return steps_of(job)
+
+
+def trial_step(repo, runner_temp):
+    script = textwrap.dedent(ownership_steps()[TRIAL_STEP].partition('run: |\n')[2])
+    done = subprocess.run(['bash', '-e', '-c', script], cwd=repo, env=env() | {'RUNNER_TEMP': str(runner_temp)},
+                          capture_output=True, text=True)
+    return done.returncode, done.stdout, done.stderr
+
+
+def test_the_ownership_job_runs_the_byte_check_and_then_the_trial():
+    steps = ownership_steps()
+    assert list(steps) == ['Check out the full history', 'Python', BYTE_STEP, CLONE_STEP, TRIAL_STEP]
+    assert '\n    fetch-depth: 0\n' in '\n' + textwrap.indent(steps['Check out the full history'], '  ')
+    command, = re.findall(r'^run: (.*)$', steps[BYTE_STEP], re.M)
+    assert shlex.split(command) == ['python3', '-B', SCRIPTS[0], *SINCE]
+    release = workflow_steps()
+    assert steps[CLONE_STEP] == release[CLONE_STEP]
+    # The same script as on a tag, but for its last line.
+    assert steps[TRIAL_STEP].splitlines()[:-1] == release[CHECK_STEP].splitlines()[:-1]
+    # A step that may fail or be skipped would be no check.
+    assert not re.search(r'^(?:if|continue-on-error):', '\n'.join(steps.values()), re.M)
+
+
+@pytest.mark.parametrize('passed_over', [None, 'v1'])
+def test_the_ownership_job_tries_the_records_against_the_release_before(hub, passed_over):
+    edit(hub)
+    if passed_over:
+        git(hub, 'tag', passed_over)
+    commit_empty(hub)
+    before = snapshot(hub)
+    verified(trial_step(hub, hub.parent))
+    assert snapshot(hub) == before
+    write(hub, CORE, 'changed\n')
+    commit(hub, 'pinned')
+    before = snapshot(hub)
+    assert findings(trial_step(hub, hub.parent)) == [f'pinned {CORE}']
+    assert snapshot(hub) == before
+
+
+@pytest.mark.parametrize('verb, stale', [
+    ('add', [OWN, '.lanes-executables', '.lanes-manifest']), ('mode', [OWN, '.lanes-executables'])])
+def test_the_ownership_job_refuses_stale_lists_without_writing(hub, verb, stale):
+    line, _, _ = make(hub, verb, 'lanes')
+    declare(hub, line)
+    commit(hub, 'declared with stale lists')
+    before = snapshot(hub)
+    result = trial_step(hub, hub.parent)
+    assert snapshot(hub) == before
+    assert findings(result) == sorted(f'list-stale {name}' for name in stale)
+
+
+def test_the_ownership_job_passes_its_gate_clone_to_the_trial(gated, upstream):
+    moved(gated, upstream)
+    source = checkout(upstream, 'review-gate')
+    verified(with_source(gated, source))
+    git(gated, 'checkout', '-q', 'HEAD', '--', PKG, PIN)
+    amend(gated)
+    verified(trial_step(gated, source.parent))
+
+
+def test_the_pinned_floors_of_the_scripts_tests_job_count_these_tests():
+    floor, = re.findall(r'--pytest \$\(\[ "\$RUNNER_OS" = Linux \] && echo (\d+) \|\| echo (\d+)\) --',
+                        (ROOT / TESTS_WORKFLOW).read_text())
+    assert int(floor[0]) >= 3564 and int(floor[1]) >= 3568

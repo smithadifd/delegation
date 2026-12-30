@@ -32,6 +32,12 @@ env:
 # file runs in both workflows: a job that runs a folder leaves out, by name, each
 # file of it a step of that workflow names.
 jobs:
+  # The two release records, lanes.manifest and delegation-source.pin, are written by
+  # the release pull request, and by one that changes a review-runner member. The byte
+  # check compares the package files with them when this change touches either one. On
+  # every change the trial shows that the next refresh would accept the commit. Its
+  # previous tag and its review-gate clone are made as
+  # .github/workflows/release-source.yml makes them.
   ownership:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
@@ -41,9 +47,10 @@ jobs:
       matrix:
         os: ${{ fromJSON((github.event_name != 'pull_request' || !github.event.pull_request.draft) && '["ubuntu-24.04", "macos-15"]' || '["ubuntu-24.04"]') }}
     steps:
-      - name: Check out
+      - name: Check out the full history
         uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Python
         uses: actions/setup-python@v6
@@ -51,7 +58,23 @@ jobs:
           # scripts/lane_process.py calls os.waitid, which macOS Python 3.12 lacks.
           python-version: '3.13'
       - name: Byte check against the pin
-        run: python3 -B scripts/check-lanes-core.py
+        # HEAD^1 is main before this change, for the merge commit of a pull request
+        # and for a landing on main.
+        run: python3 -B scripts/check-lanes-core.py --records-since HEAD^1
+      - name: Clone the review-gate repository
+        env:
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_NOSYSTEM: '1'
+        run: git clone --quiet --template= https://github.com/smithadifd/review-gate.git "$RUNNER_TEMP/review-gate"
+      - name: Trial of the release records
+        run: |
+          commit=$(git rev-parse --verify 'HEAD^{commit}')
+          releases=$(git tag | python3 -B -c '
+          import runpy, sys
+          TAG = runpy.run_path("scripts/check-lanes-core.py")["TAG"]
+          print(*("--match=" + name for name in sys.stdin.read().split() if TAG.fullmatch(name)))')
+          previous=$(git describe --tags --abbrev=0 $releases "$commit^")
+          python3 -B scripts/release-source.py refresh --trial --previous "$previous" --gate-source "$RUNNER_TEMP/review-gate"
   launch-kind:
     if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
@@ -165,7 +188,7 @@ jobs:
         # Each system has its own floor. Two workers, not one per core: many cases start
         # processes of their own.
         run: >-
-          bash scripts/ci/min-tests.sh --pytest $([ "$RUNNER_OS" = Linux ] && echo 3521 || echo 3525) --
+          bash scripts/ci/min-tests.sh --pytest $([ "$RUNNER_OS" = Linux ] && echo 3564 || echo 3568) --
           python3 -m pytest -q -p no:cacheprovider scripts/tests
           --ignore=scripts/tests/test_lane_launch_work_kind.py
           --ignore=scripts/tests/test_review_records.py

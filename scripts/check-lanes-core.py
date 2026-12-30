@@ -6,6 +6,13 @@ assembled. The exporter supplies independent package and output tuples. With
 --source the caller also supplies a trusted core checkout including fetched
 main and tags. Run on quiescent checkouts; rerun after concurrent changes.
 
+The two record files, lanes.manifest and delegation-source.pin, are written by
+the release pull request, and by one that changes a review-runner member. With
+--records-since REV, when git shows both unchanged between REV and HEAD, a
+package file may differ from its recorded blob or be gone at HEAD.
+Every other finding stays. When either file changed, or REV cannot be read, the
+records are compared in full, as they are without the option.
+
 All records are UTF-8 LF with a final newline. The pin has repo/tag/sha,
 then tree dir/ headers, then sorted SHA-1/path pairs (one space); comments
 and blanks only in its header. Upstream has tree headers then sorted paths.
@@ -27,6 +34,7 @@ Files = Mapping[str, tuple[str, bytes]]
 Expected = Mapping[str, tuple[str, str]]
 PIN, OWN, PKG = 'core-vendor.pin', '.lanes-owned-manifest', 'lanes.manifest'
 CONTROLS = {PIN, OWN, PKG}
+RECORDS = (PKG, 'delegation-source.pin')
 MANIFEST = '.core-manifest'
 MAIN = 'refs/remotes/origin/main'
 REPO = 'smithadifd/harness-core'
@@ -294,7 +302,7 @@ def _drift(actual, expected):
 
 
 def verify_ownership(files: Files, *, expected: Expected, package: Sequence[Triple],
-                     core_source: Path | None = None) -> list[tuple[str, str]]:
+                     core_source: Path | None = None, compare_records: bool = True) -> list[tuple[str, str]]:
     pkg = _package(package)
     baseline = _inventory(((p, *entry) for p, entry in expected.items()), 'expected')
     actual = _inventory(((p, mode, _blob(data)) for p, (mode, data) in files.items()), 'files')
@@ -310,7 +318,8 @@ def verify_ownership(files: Files, *, expected: Expected, package: Sequence[Trip
     union = owned.union(pin.blobs)
     findings.extend(('unowned', p) for p in baseline.keys() - union)
     findings.extend(('unexpected', p) for p in union - baseline.keys())
-    for p in pkg.keys() | provenance.keys():
+    # Without this comparison, _drift still refuses bytes that differ from the commit.
+    for p in pkg.keys() | provenance.keys() if compare_records else ():
         if p not in pkg or pkg[p] != actual.get(p) or provenance.get(p) != pkg[p][1]:
             findings.append(('package', p))
     for p, oid in pin.blobs.items():
@@ -347,9 +356,20 @@ def _disk(root):
     return files
 
 
+def _records_unchanged(root, rev, sha):
+    """Return whether git shows both record files the same at REV and SHA; False when it cannot tell."""
+    try:
+        since = _git(root, 'rev-parse', '--verify', '--end-of-options', rev + '^{commit}').decode().strip()
+        old, new = (_git(root, 'ls-tree', '-z', '--full-tree', commit, '--', *RECORDS) for commit in (since, sha))
+    except ProjectionError:
+        return False
+    return old == new
+
+
 def main():
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument('--source', type=Path)
+    parser.add_argument('--records-since', metavar='REV')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     try:
@@ -363,7 +383,9 @@ def main():
         members = _package_record(_git(root, 'cat-file', 'blob', expected[PKG][1]))
         package = [(p, expected[p][0], oid) for p, oid in members.items() if p in expected]
         findings = _drift(index, expected)
-        findings.extend(verify_ownership(_disk(root), expected=expected, package=package, core_source=args.source))
+        unchanged = args.records_since is not None and _records_unchanged(root, args.records_since, sha)
+        findings.extend(verify_ownership(_disk(root), expected=expected, package=package, core_source=args.source,
+                                         compare_records=not unchanged))
     except (OSError, ProjectionError) as exc:
         print(exc, file=sys.stderr)
         return 2

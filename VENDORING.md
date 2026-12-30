@@ -68,6 +68,18 @@ Git metadata, does not work yet:
 python3 -B scripts/check-lanes-core.py
 ```
 
+That holds at a release tag. Between releases a package file may differ from its
+recorded blob, or be gone, and the command names each one as `package PATH`. To
+check a commit whose two record files are the ones of REV, for example
+`origin/main`, allow that and nothing else:
+
+```sh
+python3 -B scripts/check-lanes-core.py --records-since REV
+```
+
+When either record file differs between REV and HEAD, or REV cannot be read, the
+option changes nothing.
+
 Additionally verify the selected upstream core membership, tag, commit and
 main ancestry against an existing core checkout:
 
@@ -87,22 +99,52 @@ commit and package bytes disagree. TAG below is the last release that passed
 `check`. It cannot be v0.1.0, which has no review-gate or job-host pin.
 The first previous release is v0.2.0.
 
-1. In the pull request, commit the edit, with a
+The two record files, `lanes.manifest` and `delegation-source.pin`, are written by
+the release pull request, and by a pull request that changes, adds or lists a
+review-runner member. The members are the files that `.review-runner-manifest`
+names, `review-gate-vendor.pin` included. The merge gate holds them to the records,
+as [What the merge gate runs](#what-the-merge-gate-runs) says, so their records
+cannot wait for the release. Two such pull requests conflict in the record files.
+Any other pull request leaves both files alone, so two of those never conflict
+there.
+
+1. In an ordinary pull request, commit the edit, with a
    [declaration](#declaring-a-change-of-files) when it is more than new bytes in
-   existing files. Then rebuild the records and lists from that commit and
+   existing files. With a declaration, then rebuild the lists from that commit and
    commit them too:
+
+   ```sh
+   python3 -B scripts/release-source.py refresh --lists-only --previous TAG
+   git add -A -- ':(glob).*-manifest' ':(glob).*-executables'
+   ```
+
+   `--lists-only` writes neither record file. The `ownership` job runs
+   `check-lanes-core.py --records-since HEAD^1`, which lets the package differ from
+   records that the pull request did not touch, and then
+   `refresh --trial --previous TAG`, which writes nothing and names everything
+   that would make `refresh` refuse, and each list that is not the rebuilt one as
+   `list-stale NAME`.
+
+   When the pull request changes, adds or lists a review-runner member, run
+   `refresh` without `--lists-only` after committing the edit, with or without a
+   declaration. It writes the lists and both record files: commit them with the
+   `git add` command of step 2. The `ownership` job then compares every package file
+   with the records. So each time main is brought in, run `refresh` again and commit
+   what it writes, even when nothing conflicted.
+
+   Review and merge.
+2. For a release, make a branch from current main and run `refresh` before any other
+   commit, so that S is a commit of main. Commit what it writes:
 
    ```sh
    python3 -B scripts/release-source.py refresh --previous TAG
    git add -A -- lanes.manifest delegation-source.pin ':(glob).*-manifest' ':(glob).*-executables'
    ```
 
-   `check-lanes-core.py` fails on an edit without this step and passes after it.
-   Review and merge.
-2. If the merge was a squash, S is no longer on main. Open a release pull request
-   that runs `refresh` again at the merged main commit and commits what it
-   writes: the lists come out the same, and only the two records change. After a
-   merge commit, S is still on main and this step is not needed.
+   The lists come out the same, and only the two records change. The `ownership`
+   job compares every package file with them, because this pull request touches
+   them. If main moves before it lands, make the branch again from the new main and
+   run `refresh` again. Review and merge.
 3. Fetch `origin` with its tags, then check the exact main commit to be released:
 
    ```sh
@@ -113,8 +155,12 @@ The first previous release is v0.2.0.
    withdrawn. The `Release source` workflow repeats the check on the tag.
 4. claude-toolkit moves its pin to the new tag and copies the files from it.
 
-Between releases, the `sha` line on main may name a commit that a squash merge
-dropped. Only a commit that passed `check` is certified.
+Between releases, main carries the records of the last pull request that wrote
+them, and its package files may differ from them, except the review-runner members:
+those always match, and the merge gate refuses a commit where one does not. Only
+`.review-runner-executables` has no record to match. `install.sh DEST` refuses from
+a commit where any package file differs; `install.sh --loop` does not read the
+records. Only a commit that passed `check` is certified.
 
 Both commands refuse, naming each path:
 
@@ -173,8 +219,11 @@ The other two pins cannot move yet.
    Give none of these files a line in `package-changes.txt`: the pin declares them.
    Commit the pin and the files.
 3. Go on with the steps of [Changing a package file](#changing-a-package-file),
-   with `--gate-source "$GATE_SOURCE"` added to `refresh`. A new file enters
-   `lanes.manifest` and the ownership list, and no member list.
+   with `--gate-source "$GATE_SOURCE"` added to each `refresh`. A move of this pin
+   changes a review-runner member, so it takes `refresh` without `--lists-only`, as
+   step 1 there says, although no declaration names a file that the new tag adds or
+   removes. A new file enters the ownership list and `lanes.manifest`, and no member
+   list.
 4. For the `check` before the tag, make another new clone with the first step's
    commands, into another new empty folder, and pass that one:
 
@@ -226,10 +275,10 @@ shell package-changes.txt
   commit.
 - A declaration that names another tag declares nothing. Replace its whole text
   for the next release.
-- If you declare a new file, run `refresh`, commit, and later drop both the file
-  and its line, `refresh` refuses and cannot recover by itself. Restore the
-  member lists, the executables lists, `.lanes-owned-manifest` and
-  `lanes.manifest` from TAG by hand and commit them, then run `refresh` again.
+- If you declare a new file, run `refresh --lists-only`, commit, and later drop
+  both the file and its line, `refresh` refuses and cannot recover by itself.
+  Restore the member lists, the executables lists and `.lanes-owned-manifest` from
+  TAG by hand and commit them, then run `refresh --lists-only` again.
 
 | Part | Member list | Its list of executables |
 |---|---|---|

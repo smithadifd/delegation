@@ -3405,9 +3405,14 @@ TAG_NOTE = re.compile(r"(.*?)\s*\([^()]*\)", re.DOTALL)
 # In the wrapped form the body does not end in a backtick and the inside is
 # the terminal byte for byte (NOTE_WEIGHT_WRAPPED); the note then reads as its
 # twin with the two backticks deleted, which the bare form already accepts.
-# Any other wrapper (a near miss inside it, two or three backticks, a byte
-# after the closing backtick) is not the terminal, and its `[weight:` is an
-# opener like any other.
+# Any other wrapper (a near miss inside it, two or three backticks) is not the
+# terminal, and its `[weight:` is an opener like any other.
+# The same exact group may also stand in the body, bare with no backtick
+# touching it or in exactly one backtick pair (NOTE_WEIGHT_EXCUSED). Each such
+# group is replaced by one space before the opener search, so it is no opener;
+# it gives the note no weight. The space keeps the text on either side apart:
+# `[brea[weight: h/h/h]ks:` does not become a key, and
+# `[breaks[weight: h/h/h]:` is still an opener.
 # An opener is `[`, optional whitespace, a key of TAG_KEYS other than if-minor,
 # optional whitespace and `:`; or `[`, optional whitespace, `if-minor`,
 # optional whitespace and `]` or `;`. Whitespace is any Unicode whitespace,
@@ -3419,7 +3424,8 @@ TAG_NOTE = re.compile(r"(.*?)\s*\([^()]*\)", re.DOTALL)
 # searched in the raw description as the adapter delivers it: nothing is
 # decoded, unescaped or read as markup, so no quoting form (a code span, a
 # backslash, HTML) exempts one; the wrapped terminal is split off before the
-# search, as the bare one is, and exempts nothing in the body.
+# search, as the bare one is, and exempts nothing in the body. The one exempt
+# text is the exact weight group above.
 def ascii_key_pattern(key: str) -> str:
     """A key as a regex that folds case in ASCII only: `[rR][eE]...`."""
     return "".join(
@@ -3443,6 +3449,11 @@ NOTE_WEIGHT_TERMINAL = re.compile(r"\[weight: [hml]/[hml]/[hml]\]")
 # The terminal wrapped in one backtick pair, ending the rstripped note, with no
 # backtick before the opening one. Group 1 is the bare terminal.
 NOTE_WEIGHT_WRAPPED = re.compile(r"(?<!`)`(\[weight: [hml]/[hml]/[hml]\])`\Z")
+# A weight group in the body that is no opener: the exact form, bare or in one
+# backtick pair, with no further backtick on either side.
+NOTE_WEIGHT_EXCUSED = re.compile(
+    r"(?<!`)(?:\[weight: [hml]/[hml]/[hml]\]|`\[weight: [hml]/[hml]/[hml]\]`)(?!`)"
+)
 NOTE_OPENER_REASON = "minor_note_tag_opener"
 NOTE_NOT_TEXT_REASON = "minor_note_not_text"
 
@@ -3573,8 +3584,9 @@ def read_minor_note(
 
     In order: (1) split off the terminal weight candidate, or the exact
     terminal wrapped in one backtick pair (NOTE_WEIGHT_WRAPPED), which leaves
-    the body before the opening backtick; (2) an opener
-    anywhere in the rest is `tag_invalid` with problem `minor_note_tag_opener`;
+    the body before the opening backtick; (2) with each exact weight group in
+    the rest replaced by one space (NOTE_WEIGHT_EXCUSED), an opener anywhere
+    in it is `tag_invalid` with problem `minor_note_tag_opener`;
     (3) else a candidate the weight parser refuses, or one that is not the
     weight clause byte for byte, is `tag_invalid` with the parser's reason;
     (4) else the note is a nit (`minor-note`), its weight parsed or None.
@@ -3595,7 +3607,7 @@ def read_minor_note(
             start = rstripped.rfind("[")
             if start >= 0 and NOTE_WEIGHT_CANDIDATE.fullmatch(rstripped, start):
                 body, candidate = rstripped[:start], rstripped[start:]
-        if NOTE_OPENER.search(body) is not None:
+        if NOTE_OPENER.search(NOTE_WEIGHT_EXCUSED.sub(" ", body)) is not None:
             return "block", "tag_invalid", None, NOTE_OPENER_REASON
         if candidate is None:
             return "nit", reader.MINOR_NOTE_REASON, None, None
@@ -3663,7 +3675,7 @@ def tag_findings(reader: Any, findings: list[dict[str, Any]]) -> list[dict[str, 
     (is_minor_note); every other finding is a BUG, whatever its severity.
     A Minor note is read under the note grammar (read_minor_note): a nit entry
     with `cell_reason` `minor-note`, or a block `tag_invalid` entry when it
-    carries a tag opener outside its one terminal weight group; its tag words
+    carries a tag opener other than an exact weight group; its tag words
     are always null. A finished review is never
     discarded over its tags: an untagged or mis-tagged BUG is recorded as a
     block finding with `cell_reason` `untagged` or `tag_invalid` and no tag
@@ -9107,9 +9119,25 @@ SETTLE_OUTPUT_RULE = (
     f"Keep the answer short: give just the required line. The turn output limit is "
     f"{SETTLE_OUTPUT_LIMIT} bytes, including any tool output; avoid long logs."
 )
+# Each progress event of a Sol turn's bash call repeats the call's whole shell
+# trace so far, so a short answer can come with a stream many times the limit.
+# settle_drop_trace replaces that one field's value with this marker.
+SETTLE_TRACE_EVENT = "tool_execution_update"
+SETTLE_TRACE_PATH = ("partialResult", "details", "trace")
+SETTLE_TRACE_MARKER = "[review settle dropped {count} bytes of repeated trace]"
+JSON_SPACE = re.compile(r"[ \t\n\r]*")
 # `--fixed <id>[=<selector>]`: the id is `<path>:<line>@<16 hex>`, the selector
 # everything after the first `=` that follows it.
 SETTLE_CLAIM = re.compile(r"(\S+?:[1-9][0-9]*@[0-9a-f]{16})(?:=(.*))?", re.DOTALL)
+
+
+class SettleTurnRefused(ReviewRunError):
+    """The provider refused one Sol settle turn (review_settle_lane_policy).
+
+    The one turn failure settle keeps to its own claim: settle_lane_turn
+    raises it only for the provider's own refusal code, after the run's events
+    scanned clean. Every other failure refuses the whole call.
+    """
 
 
 def settle(argv: list[str]) -> int:
@@ -9159,8 +9187,14 @@ def settle(argv: list[str]) -> int:
     (settle_turn_names). Every turn must answer one well-formed `Settle:
     fixed` or `Settle: open` line, or, from the other family's lane only, an
     unproven `Settle: fixed` line (red 0 or green non-zero); any other
-    outcome, a policy refusal or a blind hit refuses the whole call and
-    nothing is written. Each claim's outcome is then settle_claim_outcome's:
+    outcome or a blind hit refuses the whole call and nothing is written,
+    with one exception. A Sol turn the provider refused (SettleTurnRefused)
+    ends its own claim alone: the claim's other answers are dropped, its
+    entries stay carried with no `settle_open` entry, and the other claims go
+    on. A quoted claim's refused turn still refuses the whole call. Before the
+    first turn one stderr line, `review-settle: turns=<n>`, gives the most
+    turns the claims can need. Each other claim's outcome is then
+    settle_claim_outcome's:
     fixed when every turn answered fixed, open when the raising lane
     answered open, disagree when the other family's lane answered open or
     unproven. The siblings are built by build_settled_sibling (pure) and
@@ -9174,11 +9208,20 @@ def settle(argv: list[str]) -> int:
     index line and the file leaves an index line naming no file, which no
     reader counts; the same claim can then be settled again. A receipt no
     claim named gets no sibling, and a receipt has one sibling, so an open
-    or disagree answer holds until the next round. Each open claim prints
-    one review_settle_lane_open line and each disagree claim one
-    review_settle_lane_disagree line; a call where no claim moved publishes,
-    then refuses by its first unmoved claim's line.
+    or disagree answer holds until the next round. So does a refused claim
+    whose receipt got a sibling for its other claims; a receipt whose every
+    named claim was refused gets no sibling and can be settled again. Each
+    open claim prints one review_settle_lane_open line, each disagree claim
+    one review_settle_lane_disagree line and each refused claim one
+    review_settle_lane_policy line, which says which of the two holds; a call
+    where no claim moved publishes what it has, then refuses by its first
+    unmoved claim's line.
 
+    A Sol turn's events are archived without the shell trace its bash progress
+    events repeat (settle_drop_trace, before any size check, digest or scan):
+    a marker in each event gives the bytes dropped there, and one
+    review-settle line per archive gives their total. The launcher's own
+    events file keeps them.
     An oversized sibling probe log is archived as the terminal message's
     validated Settle: line alone. Quotes are already one line and never cut.
     For a pull request, nothing is published when the writer's own byte rules
@@ -9234,7 +9277,11 @@ def settle(argv: list[str]) -> int:
             "answer so; 'Settle: open — <why>', or the other lane's answer short of a proven "
             "fix, is recorded in the sibling's settle_open, the entry left carried. A block's "
             "selector names the lane of the family that raised "
-            "it. Run it from a checkout of the reviewed head. Bare test: and probe: "
+            "it. The most turns the claims can need is printed before the first one "
+            "(review-settle: turns=<n>, on stderr). A Sol turn the provider refuses "
+            "(review_settle_lane_policy) leaves its own claim carried, named on stderr, and "
+            "the other claims are still published; a quoted claim's refused turn refuses the "
+            "whole call. Run it from a checkout of the reviewed head. Bare test: and probe: "
             "selector runs are not built: such a claim refuses review_settle_probe_unavailable. "
             "For a pull request, the turn outputs the siblings name and the siblings themselves "
             "are checked by the ledger plugin's byte limits and credential scan before anything "
@@ -9399,55 +9446,72 @@ def settle(argv: list[str]) -> int:
         if groups:
             settle_turn_checkout(repository, head, scratch)
             termination.arm()
+            print(f"review-settle: turns={sum(len(group['order']) for group in groups)}", file=sys.stderr)
         # The turns, claim by claim in claim order, each claim's in its turn
         # order; a turn that answers anything but fixed ends its claim's turns.
-        # Any refusal refuses the whole call before anything is written, so
-        # nothing is published until every turn has answered.
+        # A turn the provider refused ends its own claim, which stays carried;
+        # any other refusal, and any refusal of a quoted claim's turn, refuses
+        # the whole call before anything is written, so nothing is published
+        # until every claim's turns have ended.
         for group in groups:
             first = group["items"][0]
             for lane in group["order"]:
-                outcome = run_settle_probe(
-                    first["entry"],
-                    f"{SETTLE_LANE_SELECTOR}{lane}",
-                    first["raised_head"],
-                    head,
-                    scratch,
-                    {
-                        "reader": reader,
-                        "repository": repository,
-                        "store_dir": store_dir,
-                        "target_slug": target_slug,
-                        "round_number": round_number,
-                        "pr": args.pr,
-                        "pr_repo": pr_repo,
-                        "design_files_sha256": design_files_sha256,
-                        "design_diff": design_diff,
-                        "source": first["source"],
-                        "claim": group["claim"],
-                        "nonce": nonce,
-                        "termination": termination,
-                        "raising": lane == group["lane"],
-                        "fix_at": first["fix_at"],
-                        "fix_present": first["fix_present"],
-                        "quote": first.get("quote"),
-                        "verdict": quote_verdicts.get(lane),
-                    },
-                )
+                try:
+                    outcome = run_settle_probe(
+                        first["entry"],
+                        f"{SETTLE_LANE_SELECTOR}{lane}",
+                        first["raised_head"],
+                        head,
+                        scratch,
+                        {
+                            "reader": reader,
+                            "repository": repository,
+                            "store_dir": store_dir,
+                            "target_slug": target_slug,
+                            "round_number": round_number,
+                            "pr": args.pr,
+                            "pr_repo": pr_repo,
+                            "design_files_sha256": design_files_sha256,
+                            "design_diff": design_diff,
+                            "source": first["source"],
+                            "claim": group["claim"],
+                            "nonce": nonce,
+                            "termination": termination,
+                            "raising": lane == group["lane"],
+                            "fix_at": first["fix_at"],
+                            "fix_present": first["fix_present"],
+                            "quote": first.get("quote"),
+                            "verdict": quote_verdicts.get(lane),
+                        },
+                    )
+                except SettleTurnRefused as refusal:
+                    if first.get("kind") == "quote":
+                        raise
+                    group["refused"] = str(refusal)
+                settle_turn_checkout(repository, head, scratch)
+                if "refused" in group:
+                    break
                 group["outcomes"][lane] = outcome
                 if outcome["answer"] != "fixed":
                     break
+            if "refused" in group:
+                continue
             settle_claim_outcome(group)
             if first.get("kind") == "quote" and group["result"] != "fixed":
                 lane = group["answering"]
                 why = visible_controls(group["outcomes"][lane]["why"][:200])
                 refuse(f"review_settle_lane_{group['result']}: {group['claim']} lane {lane} "
                        f"answered Settle: open — {why}")
-        if groups:
-            refuse_dirty_worktree(repository, "after the settle turn")
+        # From here on a refused claim is as if it had not been named: its
+        # entries stay as the source carries them, and a receipt with no other
+        # claim gets no sibling.
+        chosen = [item for item in chosen if item["lane"] is None or "refused" not in item["turn"]]
+        moving = [source for source in moving if any(item["source"] is source for item in chosen)]
         # Finalize archive bytes before any alias copies a turn's digest.
         staged = {
             (id(group), lane): settle_staged_output(scratch, target_slug, round_number, group, lane, nonce)
             for group in groups
+            if "refused" not in group
             for lane in group["outcomes"]
         }
         at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -9539,13 +9603,15 @@ def settle(argv: list[str]) -> int:
             settle_recheck(reader, store_dir, source)
         if settle_live_head(args.pr, repository) != head:
             refuse(f"review_settle_head_moved: the target's head moved from {head}")
-        if args.pr is not None:
+        if args.pr is not None and built:
             settle_prepublish(built, chosen, staged)
         if quote_verdicts:
             for lane, verdict in quote_verdicts.items():
                 if settle_lane_verdict(reader, store_dir, target_slug, lane, pr_repo, head, lane, quoted=True) != verdict:
                     refuse(f"review_settle_lane_verdict_missing: {lane} verdict changed during settlement")
+        if built:
             settle_turn_checkout(repository, head, scratch)
+        if quote_verdicts:
             for item in chosen:
                 if item.get("kind") != "quote":
                     continue
@@ -9595,6 +9661,13 @@ def settle(argv: list[str]) -> int:
                     archive_path = store_dir / output_path
                     refuse_symlink(archive_path)
                     atomic_write(archive_path, staged[(id(item["turn"]), lane)][1])
+                    outcome = item["turn"]["outcomes"][lane]
+                    if outcome["trace_events"]:
+                        print(
+                            f"review-settle: claim={item['claim']} lane={lane} "
+                            f"trace_events_dropped={outcome['trace_events']} "
+                            f"trace_bytes_dropped={outcome['trace_bytes']} output={output_path}"
+                        )
             atomic_write(sibling, text)
             ledger_shadow(store_dir, sibling, text)
             claimed = [item for item in chosen if item["source"] is source]
@@ -9615,6 +9688,14 @@ def settle(argv: list[str]) -> int:
         termination.disarm()
     lines = []
     for group in groups:
+        if "refused" in group:
+            held = any(item["source"] is source for item in group["items"] for source, _ in built)
+            lines.append(
+                f"{group['refused']}; claim {group['claim']} stays carried, "
+                + ("held until its lane's next round: its receipt has a settled sibling now"
+                   if held else "and can be settled again: its receipt got no sibling")
+            )
+            continue
         outcome = group["outcomes"][group["answering"]]
         if group["result"] == "open":
             lines.append(
@@ -9628,8 +9709,8 @@ def settle(argv: list[str]) -> int:
                 f"{visible_controls(outcome['why'][:200])}"
             )
     if lines and all(item["lane"] is not None and item["turn"]["result"] != "fixed" for item in chosen):
-        # No claim moved: the siblings are published, and the call refuses by
-        # its first unmoved claim's line, after the others.
+        # No claim moved: the siblings, if any, are published, and the call
+        # refuses by its first unmoved claim's line, after the others.
         for line in lines[1:]:
             print(line, file=sys.stderr)
         refuse(lines[0])
@@ -10590,8 +10671,8 @@ def settle_selector_lane(selector: str | None) -> str | None:
 
 
 def settle_turn_checkout(repository: Path, head: str, scratch: Path) -> None:
-    """Before any settle turn: the checkout settle runs from is the pull request's
-    head, clean, and the scratch (every turn's write root) is outside it."""
+    """Require a clean checkout of the reviewed head and scratch outside it
+    before and after turns and before publication."""
     checked_out = worktree_head(repository)
     if checked_out != head:
         refuse(
@@ -10935,6 +11016,74 @@ def parse_claude_settle_result(raw_path: Path) -> tuple[str, str]:
     return served.pop(), answer
 
 
+def json_members(text: str, start: int) -> dict[str, tuple[int, int]] | None:
+    """Each member's value span in the JSON object at text[start], or None when
+    a key repeats. `text` has already parsed as JSON."""
+    decoder = json.JSONDecoder()
+    spans: dict[str, tuple[int, int]] = {}
+    at = JSON_SPACE.match(text, start + 1).end()
+    while text[at] != "}":
+        key, at = json.decoder.scanstring(text, at + 1)
+        if key in spans:
+            return None
+        colon = JSON_SPACE.match(text, at).end()
+        first = JSON_SPACE.match(text, colon + 1).end()
+        _, last = decoder.raw_decode(text, first)
+        spans[key] = (first, last)
+        at = JSON_SPACE.match(text, last).end()
+        if text[at] == ",":
+            at = JSON_SPACE.match(text, at + 1).end()
+    return spans
+
+
+def settle_trace_span(line: bytes) -> tuple[int, int] | None:
+    """The byte span of a progress event's partialResult.details.trace value.
+
+    None, so the line stays as it is, unless the line parses as one JSON
+    object of type SETTLE_TRACE_EVENT that holds SETTLE_TRACE_PATH, with no
+    repeated key in any object on that path.
+    """
+    try:
+        text = line.decode("utf-8")
+        event = json.loads(text)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(event, dict) or event.get("type") != SETTLE_TRACE_EVENT:
+        return None
+    first, last = JSON_SPACE.match(text).end(), len(text)
+    for name in SETTLE_TRACE_PATH:
+        members = json_members(text, first) if text[first] == "{" else None
+        if members is None or name not in members:
+            return None
+        first, last = members[name]
+    start = len(text[:first].encode("utf-8"))
+    return start, start + len(text[first:last].encode("utf-8"))
+
+
+def settle_drop_trace(raw: bytes) -> tuple[bytes, int, int]:
+    """A turn's event stream without its repeated shell traces: (stream, events, bytes).
+
+    Each value settle_trace_span finds becomes SETTLE_TRACE_MARKER, a JSON
+    string naming the bytes dropped there; every byte outside those values is
+    kept. A value no longer than its marker stays, so a stream never grows.
+    The counts are the events changed and the sum the markers name.
+    """
+    lines = raw.split(b"\n")
+    events = dropped = 0
+    for index, line in enumerate(lines):
+        span = settle_trace_span(line)
+        if span is None:
+            continue
+        first, last = span
+        marker = json.dumps(SETTLE_TRACE_MARKER.format(count=last - first)).encode("utf-8")
+        if last - first <= len(marker):
+            continue
+        lines[index] = line[:first] + marker + line[last:]
+        events += 1
+        dropped += last - first
+    return b"\n".join(lines), events, dropped
+
+
 def settle_lane_turn(
     entry: dict[str, Any], lane: str, raised_head: str, head: str, scratch: Path, turn: dict[str, Any]
 ) -> dict[str, Any]:
@@ -10955,8 +11104,9 @@ def settle_lane_turn(
     and its log must show the lane started in a fresh directory of the turn's
     hand-back directory. Nothing of the branch runs on this thread. The brief is
     settle_turn_brief's. A Sol launch that fails on the provider's cyber_policy
-    refusal (sol_refused_cyber_policy over the launcher's events file) refuses
-    review_settle_lane_policy: a settle turn has no Codex fallback. Before the
+    refusal (sol_refused_cyber_policy over the launcher's events file) raises
+    SettleTurnRefused, review_settle_lane_policy, once those events have been
+    scanned as an answered turn's are: a settle turn has no Codex fallback. Before the
     answer is read, the turn's tool-call log (the Claude stream transcript,
     the Sol launcher's events file) is scanned (settle_blind_scan). The answer
     is the lane's terminal assistant message alone (the Claude transcript's
@@ -10970,8 +11120,9 @@ def settle_lane_turn(
     A served model that is not the requested one, of the lane's family, refuses
     review_settle_lane_model_mismatch; a failed launch or an unreadable answer
     review_settle_lane_failed. The turn's directories are settle_turn_setup's
-    (fresh per call). The lane's raw output is staged beside the turn's files
-    for settle to archive in the store; its sha256 is in the outcome.
+    (fresh per call). The lane's raw output, a Sol turn's less its repeated
+    traces (settle_drop_trace), is staged beside the turn's files for settle to
+    archive in the store; the staged bytes' sha256 is in the outcome.
     """
     reader = turn["reader"]
     round_number = turn["round_number"]
@@ -11030,6 +11181,7 @@ def settle_lane_turn(
     lane_run = LaneRun({}, {})
     # The Sol launcher's events file, once the Sol turn's paths are named.
     events: Path | None = None
+    trace_events = trace_bytes = 0
     try:
         make_mutation_copy(mutation_copy, head, repository)
         if lane == "claude-empirical":
@@ -11108,14 +11260,20 @@ def settle_lane_turn(
             settle_blind_scan(lane, Path(raw_output), repository, {output}, lane_id, handback_dir)
             text = read_no_follow(output).decode("utf-8", errors="strict" if quote else "replace")
             if not quote:
-                raw = read_no_follow(raw_output)
+                # Before the size check, the digest and the credential scan, so
+                # all three read the bytes the store keeps.
+                raw, trace_events, trace_bytes = settle_drop_trace(read_no_follow(raw_output))
     except ParentTerminated:
         raise
     except LaneFailed as failure:
         # The provider's cyber_policy refusal, read as `review run` reads it:
         # the turn writes nothing and no Codex turn stands in for it.
         if events is not None and captured_failure(failure, events) and sol_refused_cyber_policy(events):
-            raise ReviewRunError(
+            # The tripwire, before the refusal is kept to this claim: a blind
+            # hit or unreadable events refuse the whole call. The run answered
+            # nothing, so it has no output of its own to exempt.
+            settle_blind_scan(lane, events, repository, set(), lane_id, handback_dir)
+            raise SettleTurnRefused(
                 f"review_settle_lane_policy: {where}: the provider refused the settle turn "
                 f"(code={SOL_FALLBACK_CODE}); a settle turn has no Codex fallback"
             ) from failure
@@ -11156,6 +11314,8 @@ def settle_lane_turn(
         "launch_kind": reader.SETTLE_LAUNCH_KINDS[lane],
         "served_model": served,
         "output_sha256": hashlib.sha256(raw).hexdigest(),
+        "trace_events": trace_events,
+        "trace_bytes": trace_bytes,
     }
     if turn["pr"] is not None and not turn["raising"] and not quote and len(raw) > SETTLE_OUTPUT_LIMIT:
         # Only after read_settle_answer validated exactly one unfenced line.
@@ -11328,9 +11488,10 @@ def settle_staged_output(
         refuse(f"review_settle_lane_failed: {staged} changed since its settle turn")
     if "verdict_line" in outcome and group["result"] != "open":
         where = f"{group['claim']} lane {lane}"
-        # check-outputs stops at limit + 1. Scan the entire original with the
-        # shipped scanner before dropping anything; the writer separately
-        # scans the exact bytes that will be archived with its loaded plugin.
+        # check-outputs stops at limit + 1. Scan the entire staged log with the
+        # shipped scanner before cutting it to its verdict line; the writer
+        # separately scans the exact bytes that will be archived with its
+        # loaded plugin.
         scanner = Path(__file__).resolve().parents[1] / "skills/_lib/ledger/credscan.py"
         try:
             hits = runpy.run_path(str(scanner))["scan"](data)

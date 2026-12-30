@@ -34,14 +34,20 @@ This repository ships these parts:
   names are on no member list either. `adapters.json` and `jobs.json` in
   `guard-paths.d/` belong to parts that have no member list.
   `.lanes-owned-manifest` lists every file this repository owns.
-- **The review runner, as it stands**: `scripts/review`, which runs one
-  named review lane and records which model ran it, with the review policy and
-  records modules beside it in `scripts/`. The receipt modules it uses, such as
-  `scripts/review_receipts.py`, belong to the loop. It ships whole, not yet
-  split into a part of its own. The merge entry and the review records load a
-  copy of review-gate, `skills/_lib/review_gate`, through
-  `skills/_lib/review_gate_loader.py`; `review-gate-vendor.pin` pins that
-  copy.
+- **The review runner**: `scripts/review`, which runs one named review lane
+  and records which model ran it, with the review policy and records modules
+  beside it in `scripts/`. `.review-runner-manifest` lists this part's files
+  with their tests and fixtures, and `.review-runner-executables` the ones
+  with mode 100755. Its suites, in `scripts/tests/`, are `test_review_run.py`,
+  `test_review_settle_bound.py`, `test_review_records.py` and
+  `test_ledger_admission.py`. The last one tests `scripts/ledger-admission.py`,
+  a tool to run by hand: it says whether review-gate accepts the ledger that
+  `LEDGER_DB` and `PYTHONPATH` name, and writes nothing. No program here calls
+  it. The receipt modules the runner uses, such as
+  `scripts/review_receipts.py`, belong to the loop. The merge entry and the
+  review records load a copy of review-gate, `skills/_lib/review_gate`,
+  through `skills/_lib/review_gate_loader.py`; `review-gate-vendor.pin` pins
+  that copy.
 - **Support files**: checks of the pinned copies in `scripts/`, CI helpers in
   `scripts/ci/`, a telemetry adapter in `scripts/adapters/`, and helpers for
   unattended runs in `scripts/unattended/`.

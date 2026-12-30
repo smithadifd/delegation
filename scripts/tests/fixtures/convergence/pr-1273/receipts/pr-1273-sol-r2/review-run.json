@@ -11,7 +11,7 @@
   "severity_rubric": "v2",
   "findings": [
     {
-      "file": "skills/orchestrate/builder_return_check.py",
+      "file": "fixture_guard/gate/sample_check.py",
       "line": 2234,
       "description": "The round-two \u201cevery color\u201d path still reads the last column only once a card, so a made-up card holding `red` and `pink` there printed one label with a tray count of 1; read each color in the column and pair it with its nearest heading. [reach: lane (a card can hold more than one color in its last column); breaks: gate; evidence: probed]",
       "reach": "lane",
@@ -23,7 +23,7 @@
       "if_minor": false
     },
     {
-      "file": "skills/orchestrate/builder_return_check.py",
+      "file": "fixture_guard/gate/sample_check.py",
       "line": 2340,
       "description": "Color changes on an old two-line card still print nothing when the new line looks like a card of its own; the made-up card `green (was blue)` gave a tray count of 0, so read the old card and the new line apart. [reach: lane (a two-line card can hold text shaped like a card); breaks: gate; evidence: probed]",
       "reach": "lane",
@@ -35,7 +35,7 @@
       "if_minor": false
     },
     {
-      "file": "skills/orchestrate/builder_return_check.py",
+      "file": "fixture_guard/gate/sample_check.py",
       "line": 1829,
       "description": "The color-list fix still leaves out `pink` and `red`; made-up cards for both gave a tray count of 0, so read the list from the sample card rather than naming selected colors. [reach: lane (a card can carry another color from the sample card); breaks: gate; evidence: probed]",
       "reach": "lane",
@@ -47,7 +47,7 @@
       "if_minor": false
     },
     {
-      "file": "skills/orchestrate/builder_return_check.py",
+      "file": "fixture_guard/gate/sample_check.py",
       "line": 2214,
       "description": "The new color matcher skips quoted text but not margin notes, so a made-up margin note naming `teal` was sent back as a card; leave margin notes out before matching a color. [reach: lane (a card can carry an ordinary margin note); breaks: avail; evidence: probed]",
       "reach": "lane",
@@ -66,7 +66,7 @@
   },
   "hardened_carried": [
     {
-      "file": "skills/orchestrate/builder_return_check.py",
+      "file": "fixture_guard/gate/sample_check.py",
       "line": 2148,
       "description": "the label reader does not tell a card from a note, so a made-up note that mentions `blue` was counted as a card and sent back. Read the card's own heading before counting it. [reach: lane (an ordinary note can mention a color); breaks: avail; evidence: probed]",
       "reach": "lane",
@@ -81,7 +81,7 @@
   "resolved_carried": [],
   "standing_carried": [
     {
-      "file": "skills/orchestrate/builder_return_check.py",
+      "file": "fixture_guard/gate/sample_check.py",
       "line": 2148,
       "description": "the label reader does not tell a card from a note, so a made-up note that mentions `blue` was counted as a card and sent back. Read the card's own heading before counting it. [reach: lane (an ordinary note can mention a color); breaks: avail; evidence: probed]",
       "reach": "lane",
@@ -100,11 +100,11 @@
   "class_claimed": "guard",
   "class_from_diff": "guard",
   "class_culprits": [
-    "scripts/roll-verify.sh",
-    "skills/orchestrate/builder_return_check.py",
-    "skills/orchestrate/tests/test_builder_return_check_guard_inventory.py"
+    "fixture_guard/verify-sample.sh",
+    "fixture_guard/gate/sample_check.py",
+    "fixture_guard/gate/tests/test_sample_check_inventory.py"
   ],
-  "changed_files_sha256": "e4956522bad54906ea2829afbc7d70f8415555c76d570b73b82916cba8a37abd",
+  "changed_files_sha256": "f7a1d4456a390d1ad71e3ee7bf340d7fa300680914a6926bbf6e69b2a32e018b",
   "requested_model": "openai-codex/gpt-5.6-sol",
   "requested_effort": null,
   "requested_thinking": "xhigh",

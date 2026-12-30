@@ -471,11 +471,13 @@ def toolkit_copy(base: Path, version: str | None = None, drop_writer: str | None
     shutil.copytree(LIB / "ledger", root / "skills" / "_lib" / "ledger",
                     ignore=shutil.ignore_patterns("tests", "__pycache__"))
     package = root / "skills" / "_lib" / "ledger"
-    if version is not None:
-        init = package / "__init__.py"
-        text = init.read_text(encoding="utf-8")
-        assert text.count('__version__ = "0.7.0"') == 1
-        init.write_text(text.replace('__version__ = "0.7.0"', f'__version__ = "{version}"'), encoding="utf-8")
+    import re
+    init = package / "__init__.py"
+    text = init.read_text(encoding="utf-8")
+    form = re.compile(r'^__version__ = "[^"\n]*"$', re.MULTILINE)
+    assert len(form.findall(text)) == 1
+    pinned = "0.7.0" if version is None else version
+    init.write_text(form.sub(lambda _: f'__version__ = "{pinned}"', text), encoding="utf-8")
     if drop_writer is not None:
         module = package / "loop.py"
         text = module.read_text(encoding="utf-8")

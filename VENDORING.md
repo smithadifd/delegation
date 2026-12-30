@@ -127,11 +127,10 @@ there.
 
    When the pull request changes, adds or lists a review-runner member, run
    `refresh` without `--lists-only` after committing the edit, with or without a
-   declaration, also where [Moving the review-gate pin](#moving-the-review-gate-pin)
-   says `--lists-only`. It writes the lists and both record files: commit them with
-   the `git add` command of step 2. The `ownership` job then compares every package
-   file with the records. So each time main is brought in, run `refresh` again and
-   commit what it writes, even when nothing conflicted.
+   declaration. It writes the lists and both record files: commit them with the
+   `git add` command of step 2. The `ownership` job then compares every package file
+   with the records. So each time main is brought in, run `refresh` again and commit
+   what it writes, even when nothing conflicted.
 
    Review and merge.
 2. For a release, make a branch from current main and run `refresh` before any other
@@ -220,9 +219,11 @@ The other two pins cannot move yet.
    Give none of these files a line in `package-changes.txt`: the pin declares them.
    Commit the pin and the files.
 3. Go on with the steps of [Changing a package file](#changing-a-package-file),
-   with `--gate-source "$GATE_SOURCE"` added to each `refresh`. When the new tag adds
-   or removes a file, run `refresh --lists-only` although no declaration names it.
-   A new file enters the ownership list and `lanes.manifest`, and no member list.
+   with `--gate-source "$GATE_SOURCE"` added to each `refresh`. A move of this pin
+   changes a review-runner member, so it takes `refresh` without `--lists-only`, as
+   step 1 there says, although no declaration names a file that the new tag adds or
+   removes. A new file enters the ownership list and `lanes.manifest`, and no member
+   list.
 4. For the `check` before the tag, make another new clone with the first step's
    commands, into another new empty folder, and pass that one:
 

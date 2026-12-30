@@ -1710,7 +1710,7 @@ def test_the_tag_workflow_passes_its_gate_clone_to_the_check(gated, upstream):
     verified((done.returncode, done.stdout, done.stderr))
 
 
-# The records are written once per release: an ordinary change leaves both record files alone.
+# The release pull request and one that changes a review-runner member write the records; any other leaves both alone.
 SINCE = ('--records-since', 'HEAD^1')
 OWNED = (0, 'lanes ownership: ok\n', '')
 

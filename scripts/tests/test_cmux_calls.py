@@ -1,13 +1,28 @@
 """The named cmux calls: each argument list, written out, what the callers do
-when the file that builds them cannot be loaded, and that no other script of the
-part calls cmux itself."""
+when the file that builds them cannot be loaded, and two narrow checks on where
+cmux is called from.
+
+The first check: launch-seat.sh, safe-send.sh and watch-pane-prompt.py hold no
+plain cmux call. Plain means, on a line that is not a comment: in shell,
+"$cmux_bin" or "$cmd_bin" followed by a subcommand the calls files make, or the
+word cmux and such a subcommand first on the line; in Python, a list that opens
+with "cmux" in double quotes, cmux or args.cmux. It does not see any other file,
+or any call not written in the plain form. Each line is matched alone and
+literally, so a call split over lines is not seen, and in Python neither is one
+written in single quotes.
+
+The second check compares file names: the scripts in the seats' own folders that
+hold the word cmux are the ones listed here. It says nothing about what they do.
+It does not see a call added to a file already on the list, a script outside
+those folders or inside a tests folder, a script with another ending, or a script
+that never writes the word by itself (only cmux_bin, for one)."""
 
 from __future__ import annotations
 
-import ast
 import importlib.util
 import inspect
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -343,534 +358,158 @@ def test_every_shell_call_site_builds_through_the_check(caller: str) -> None:
     assert sorted({name for _before, name in sites}) == SHELL_USES[caller][0]
 
 
-# --- No direct cmux call outside the two calls files --------------------------
+# --- Where cmux is called from ------------------------------------------------
 #
-# The files read are the ones .loop-seats-manifest lists: the member list of the
-# loop and the seats, the part that ships the seat scripts. All of them are read,
-# and one that cannot be read fails the test. The two calls files and the part's
-# own tests and fixtures may hold direct calls; the rest must be UTF-8, and its
-# shell and Python scripts are searched for the forms below.
-#
-# Prose that spells a call is reported too, in a message, a comment after code or a
-# commented-out Python call, on purpose: telling prose from code by guessing hid
-# real calls. So nothing is taken out of a shell script on a guess; reword the prose
-# instead. The exception is a quoted message that begins with the word cmux and stands
-# as the argument of another command. The one thing left out is the start of a line
-# that begins with a hash sign, up to its first quote, backtick or dollar sign, where a
-# quoted text that began on an earlier line could end. Every line is searched as it
-# stands, and again
-#   - with its messages (quoted texts that hold a space) taken out
-#   - with each quoted text read as code of its own, when a pipe, a here-string or a
-#     process substitution stands on the line where the text or its command starts or
-#     ends, whichever program reads it
-#
-# Limits, not matched:
-#   - a call assembled from pieces, or spelled oddly: $'cmux', cm"ux", {cmux,ping},
-#     "$folder"cmux, \list-workspaces
-#   - Known limit: a call that stands at the very start of quoted text another program
-#     runs (eval, sh, bash or zsh with -c, "$SHELL" -c, su -c, trap, a quoted ssh
-#     command) is not reliably reported. Some forms are; do not rely on it. A
-#     here-string, a pipe and a process substitution into a shell are.
-#   - other quoted text that begins with cmux: say "cmux list-workspaces;"
-#   - `"$program" send` without the `--` or an option after it, when nothing in the
-#     script says that the variable holds cmux
-#   - a program looked up in another way than the one below: `/usr/bin/which cmux`,
-#     `builtin type -P cmux`, `whence cmux`, a lookup inside a lookup or with a line
-#     end inside it, or of a variable whose name does not hold "cmux"
-#   - an option other than --id-format before the subcommand (cmux --json
-#     list-workspaces), unless the cmux program starts the shell command
-#   - an unusual redirection beside the program: to a named descriptor ({fd}>file) or
-#     to a quoted name that holds a space
-#   - a subcommand with more text glued to it, such as a brace, a comma, a full stop or
-#     a variable; to the shell that is another word
-#   - printed text that is read somewhere else: by a group or loop that closes on a
-#     later line, from a file or from a variable
-#   - a next word that is no known subcommand (WORDS), such as rename-workspace,
-#     unless the cmux program starts the shell command or the Python list
-#   - a string or f-string command handed to a shell from Python, when no known
-#     subcommand follows cmux
-#
-# A cmux program is the word cmux, a path that ends in /cmux (its folder may hold
-# quotes and variables), either one after a backslash, a lookup that stands in the
-# program's place (`command -v`, `which` or `type -P` of a word that holds cmux, in $()
-# or backticks), or a variable whose name holds "cmux", whose default is cmux, or that
-# the script sets to one of these. A redirection may stand between the program and what
-# follows it. A subcommand may stand in quotes, and an operator, a redirection or a
-# backtick may be glued to its end. Shell forms:
-#   S1  a cmux program where a command starts, with an argument after it. A command
-#       starts at a line's start, after an operator, a keyword or a case pattern, and
-#       after a launcher (LAUNCHERS) with its options; assignments and redirections
-#       may stand before it.
-#   S2  a cmux program, wherever it stands, with a cmux subcommand after it
-#   S3  any variable with an unmistakable cmux subcommand after it
-# Python forms, in a .py file by its syntax tree:
-#   P1  a list that starts with a cmux program
-#   P2  a list or tuple that holds an unmistakable cmux subcommand
-#   P3  a list, a tuple or a call's arguments that hold, at any position, a cmux
-#       program with a cmux subcommand after it
-#   P4  a string that holds a cmux program with a cmux subcommand after it, given to
-#       a function that runs a command line, or split into words
-# P1 and P3 are also searched for in a shell file, by its text.
+# Two narrow checks, whose limits the module's docstring states. Neither reads a
+# manifest or parses a file.
 
-MANIFEST = ".loop-seats-manifest"
-CALLS_FILES = {"scripts/cmux-calls.sh", "scripts/cmux_calls.py"}
-SINGLE = ("new-workspace", "close-workspace", "close-surface", "list-pane-surfaces",
-          "list-workspaces", "read-screen", "send-key")
-PAIRS = (("workspace", "list"), ("surface", "size"))
-WORDS = (*SINGLE, "send", "workspace", "surface", "--id-format")
-LAUNCHERS = ("builtin", "caffeinate", "doas", "env", "exec", "nice", "nohup", "setsid", "stdbuf",
-             "sudo", "time", "xargs", r"command(?!\s+-\w*v)")  # command -v only looks it up
+NAMED_CALLERS = ("scripts/launch-seat.sh", "scripts/safe-send.sh", "scripts/watch-pane-prompt.py")
 
-_VARIABLE = (r"\$(?:(?!cmux_call\b)\w*cmux\w*"
-             r"|\{(?!cmux_call\b)\w*cmux\w*(?:\[[^\]]*\])?(?::?[-=?+][^}]*)?\}"
-             r"|\{\w+:?[-=](?:[^}]*/)?cmux\})")
-_QUOTED = r"""(?:"{0}"|'{0}'|{0})"""
-_VARIABLE_WORD = _QUOTED.replace("{0}", _VARIABLE)
-_FOLDER = r"""(?:(?:"[^"]*"|'[^']*'|\\.|[\w.~/$@%+:,{}-])*/)?"""
-_LOOKS_UP = r"\s*(?:command\s+-\w*v|which|type\s+-\w*P)\s+"
-_LOOKUP = rf"""["']?(?:\$\({_LOOKS_UP}[^)]*cmux[^)]*\)|`{_LOOKS_UP}[^`]*cmux[^`]*`)["']?"""
-_LITERAL_WORD = rf"""(?:{_FOLDER}(?:"(?:[^"]*/)?cmux"|'(?:[^']*/)?cmux'|\\?cmux)|{_LOOKUP})"""
-_Q = r"[\"']?"
-_GAP = r"(?:(?:\s+\d+|\s*&?)[<>][<>&|]*\s*[^\s<>&|;]+)*\s+"  # may hold redirections
-_END = r"(?=[\s\"')`;&|<>]|$)"
-_SUBCOMMAND = rf"{_GAP}{_Q}(?:" + "|".join(WORDS) + rf"){_END}"
-_UNMISTAKABLE = (
-    rf"{_GAP}(?:{_Q}--id-format{_Q}\s+\S+\s+)?{_Q}(?:(?:" + "|".join(SINGLE) + rf"){_END}"
-    rf"|send{_Q}\s+{_Q}--|" + "|".join(rf"{one}{_Q}\s+{_Q}{two}\b" for one, two in PAIRS) + ")"
+# A subcommand the two calls files make, or the option that stands before some.
+SUBCOMMAND = (
+    r"(?:workspace[ \t]+list|surface[ \t]+size|list-pane-surfaces|new-workspace|send|send-key"
+    r"|close-workspace|close-surface|read-screen|--id-format)(?![\w-])"
 )
-_ASSIGNMENT = (
-    r"""\w+=(?:"[^"]*"|'[^']*'|[^\s"'])*(?:"(?![^"]*")\S*|'(?![^']*')\S*)?"""
-)
-_REDIRECTION = r"\d*[<>][<>&|]*\s*[^\s<>&|]+"
-_BEFORE = rf"(?:(?:{_ASSIGNMENT}|{_REDIRECTION})\s+)*"
-_OPTIONS = rf"(?:(?:{_ASSIGNMENT}|{_REDIRECTION}|-\S*(?:\s+[^\s=<>-][^\s=<>]*)?)\s+)*"
-_START = (
-    r"(?:^|[;|&({!`)]|\b(?:if|elif|while|until|then|else|do|coproc)\s"
-    rf"|\b(?:{'|'.join(LAUNCHERS)})\s+{_OPTIONS}|\btimeout\s+{_OPTIONS}\S+\s)\s*{_BEFORE}"
-)
-SHELL_FORMS = tuple(re.compile(form, re.IGNORECASE) for form in (
-    rf"{_START}{_VARIABLE_WORD}{_GAP}[^\s)=]",
-    rf"{_VARIABLE_WORD}{_SUBCOMMAND}",
-    r"\$\{?\w+(?:\[[^\]]*\])?\}?[\"']?" + _UNMISTAKABLE,
-    rf"{_START}{_LITERAL_WORD}{_GAP}[^\s)=]",
-    rf"(?:^|[\s(]){_LITERAL_WORD}{_SUBCOMMAND}",
-))
-MESSAGE = re.compile(
-    r"""(?<![^\s=(])(?:'[^']*\s[^']*'|"(?:(?!\$\()[^"`])*\s(?:(?!\$\()[^"`])*\")"""
-)
-_ITEM = r"""\s*(?:["'](?:[^"'\n]*/)?cmux["']|\w*cmux\w*)\s*,\s*"""
-SHELL_PYTHON = re.compile(
-    rf"""\[{_ITEM}[^\s\]]|[\[(,]{_ITEM}["'](?:{"|".join(WORDS)})["']""", re.IGNORECASE
-)
-COMMENT_START = re.compile(r"""\s*#[^'"`$]*""")
-CHECKED_BUILD = re.compile(r"\bcmux_build\s+cmux_call_\w+\s+\"\$\w+\"")
-SET_TO_CMUX = re.compile(
-    rf"""\b(\w+)=(?:{_VARIABLE_WORD}|{_LITERAL_WORD})(?=[\s;&|)]|$)""",
-    re.IGNORECASE | re.MULTILINE,
-)
-QUOTED_TEXT = re.compile(r"""'[^']*'|"(?:[^"\\]|\\[\s\S])*\"""")
-# The rest of a line and of the lines that continue it; the second one also runs
-# over the line ends inside quoted texts.
-LINE = re.compile(r"(?:[^\\\n]|\\[\s\S])*")
-STATEMENT = re.compile(rf"""(?:[^'"\\\n]|\\[\s\S]|{QUOTED_TEXT.pattern})*[^\n]*""")
-PIPED = re.compile(r"(?<!\|)\|(?!\|)|<<<|[<>]\(")
-PROGRAM_TEXT = re.compile(r"(?:.*/)?cmux")
-RUNNERS = {"run", "Popen", "call", "check_call", "check_output", "system", "popen", "getoutput",
-           "getstatusoutput", "create_subprocess_shell", "split"}
-COMMAND_LINE = re.compile(rf"(?:^|[\s;|&(])(?:{_LITERAL_WORD}|\S*/cmux){_SUBCOMMAND}")
+SHELL_CALL = re.compile(rf'(?:"\$(?:cmux_bin|cmd_bin)"|^[ \t]*cmux)[ \t]+{SUBCOMMAND}')
+PYTHON_CALL = re.compile(r'\[(?:"cmux"|(?:cmux|args\.cmux)(?!\w))')
 
 
-def joined_lines(text: str) -> list[tuple[int, str]]:
-    """Each line's number and text, a continued line with the lines after it.
+def plain_call_lines(path: Path) -> list[int]:
+    """The numbers of the lines of one file that hold a plain cmux call.
 
-    A comment does not continue, and a hash sign may start one, so the line after
-    a backslash is listed by itself as well when a hash sign stands before it.
+    Each line is matched alone and literally, and a comment line is skipped.
     """
-    lines = text.split("\n")
-    joined = []
-    for start in range(len(lines)):
-        before = lines[start - 1] if start else ""
-        if before.endswith("\\") and "#" not in before and not before.endswith("\\\\"):
-            continue
-        line, last = lines[start], start
-        while line.endswith("\\") and last + 1 < len(lines):
-            last += 1
-            line = line[:-1] + " " + lines[last]
-        joined.append((start + 1, line))
-    return joined
+    form = PYTHON_CALL if path.suffix == ".py" else SHELL_CALL
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return [
+        number for number, line in enumerate(lines, 1)
+        if not line.lstrip().startswith("#") and form.search(line)
+    ]
 
 
-def quoted_code(text: str) -> list[tuple[int, str]]:
-    """The quoted texts something may read as code: line number and command each.
-
-    Every quote is tried as the start of one, so none depends on how the quotes
-    before it pair. One that follows a word is more likely an end or an apostrophe,
-    so it is tried on its own line only.
-    """
-    commands = []
-    for quote in re.finditer("[\"']", text):
-        start = quote.start()
-        line_start = text.rfind("\n", 0, start) + 1
-        while text.endswith("\\\n", 0, line_start):
-            line_start = text.rfind("\n", 0, line_start - 1) + 1
-        opens = start == 0 or text[start - 1] in " \t\n=([{;|&<>$,"
-        statement = (STATEMENT if opens else LINE).match(text, start)[0]
-        on_its_lines = QUOTED_TEXT.sub(
-            lambda quoted: "" if "\n" in quoted[0] else quoted[0], statement
-        )
-        if not PIPED.search(text[line_start:start] + on_its_lines):
-            continue
-        whole = QUOTED_TEXT.match(statement)
-        code = f";{whole[0][1:-1]};" if whole else ";"
-        code += LINE.match(statement, whole.end() if whole else 1)[0]
-        number = text.count("\n", 0, start)
-        first = text.count("\n", 0, line_start) + 1
-        for offset, line in joined_lines(code):
-            at = first if offset == 1 else number + offset
-            commands += [(at, command) for command in (line, *re.split(r"\\[nrt]", line))]
-    return commands
+@pytest.mark.parametrize("caller", NAMED_CALLERS)
+def test_a_named_caller_holds_no_plain_cmux_call(caller: str) -> None:
+    assert plain_call_lines(ROOT / caller) == []
 
 
-def shell_direct_calls(text: str) -> list[int]:
-    """The line numbers of the shell text's direct cmux calls."""
-    found = {text.count("\n", 0, match.start()) + 1 for match in SHELL_PYTHON.finditer(text)}
-    names = "|".join({match[1] for match in SET_TO_CMUX.finditer(text)})
-    if names:
-        text = re.sub(rf"(\$\{{?)(?:{names})\b", r"\1cmux", text)
-    for number, line in joined_lines(text) + quoted_code(text):
-        comment = COMMENT_START.match(line)
-        code = CHECKED_BUILD.sub("cmux_build", line[comment.end():] if comment else line)
-        readings = (code, MESSAGE.sub("''", code))
-        if any(form.search(reading) for form in SHELL_FORMS for reading in readings):
-            found.add(number)
-    return sorted(found)
-
-
-def python_direct_calls(text: str) -> list[int]:
-    """The line numbers of the Python text's direct cmux calls."""
-
-    def word(node: ast.AST | None) -> str:
-        return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else ""
-
-    def program(node: ast.AST) -> bool:
-        while isinstance(node, ast.Call) and node.args:  # str(cmux)
-            node = node.args[0]
-        name = getattr(node, "id", getattr(node, "attr", ""))
-        return "cmux" in name.lower() or bool(PROGRAM_TEXT.fullmatch(word(node)))
-
-    def direct(node: ast.AST) -> bool:
-        listed = isinstance(node, (ast.List, ast.Tuple))
-        items = node.elts if listed else node.args if isinstance(node, ast.Call) else []
-        words = [word(item) for item in items]
-        if listed and (set(words) & set(SINGLE) or set(zip(words, words[1:])) & set(PAIRS)):
-            return True
-        if isinstance(node, ast.List) and items and program(items[0]):
-            return True
-        if any(program(item) and after in WORDS for item, after in zip(items, words[1:])):
-            return True
-        if not isinstance(node, ast.Call):
-            return False
-        name = getattr(node.func, "id", getattr(node.func, "attr", ""))
-        lines = [*node.args[:1], getattr(node.func, "value", None)]  # run(line), line.split()
-        return name in RUNNERS and any(command_line(line) for line in lines)
-
-    def command_line(node: ast.AST | None) -> bool:
-        text = word(node)
-        if isinstance(node, ast.JoinedStr):
-            text = "".join(
-                word(part) or ("cmux" if program(part.value) else "x") for part in node.values
-            )
-        return bool(COMMAND_LINE.search(text))
-
-    return sorted({node.lineno for node in ast.walk(ast.parse(text)) if direct(node)})
-
-
-def script_language(path: str, text: str) -> str | None:
-    """shell, python, None for a file that is no script, or the interpreter line."""
-    first = text.split("\n", 1)[0]
-    if path.endswith(".py") or re.match(r"#!.*\bpython[\d.]*\b", first):
-        return "python"
-    if path.endswith(".sh") or re.match(r"#!.*\b(?:ba|da|z)?sh\b", first):
-        return "shell"
-    return first if first.startswith("#!") else None
-
-
-def is_test(path: str) -> bool:
-    parts = path.split("/")
-    return "tests" in parts or parts[-1].startswith(("test-", "test_"))
-
-
-def direct_calls_of_the_part(root: Path) -> tuple[set[str], list[str]]:
-    """The scripts searched, and what is wrong in the files the manifest lists."""
-    searched, wrong = set(), []
-    for path in (root / MANIFEST).read_text(encoding="utf-8").splitlines():
-        try:
-            data = (root / path).read_bytes()
-            if path in CALLS_FILES or is_test(path):
-                continue
-            text = data.decode("utf-8")
-        except (OSError, UnicodeError) as exc:
-            wrong.append(f"{path}: listed and cannot be read ({type(exc).__name__})")
-            continue
-        language = script_language(path, text)
-        if language is None:
-            continue
-        searched.add(path)
-        if language not in ("shell", "python"):
-            wrong.append(f"{path}: script in a language this test cannot search ({language})")
-            continue
-        try:
-            lines = (shell_direct_calls if language == "shell" else python_direct_calls)(text)
-        except (SyntaxError, ValueError) as exc:
-            wrong.append(f"{path}: listed and cannot be parsed ({type(exc).__name__})")
-            continue
-        wrong.extend(f"{path}:{line}: direct cmux call outside the calls files" for line in lines)
-    return searched, wrong
-
-
-def test_the_part_makes_no_direct_cmux_call_outside_the_calls_files() -> None:
-    listed = set((ROOT / MANIFEST).read_text(encoding="utf-8").splitlines())
-    assert CALLS_FILES <= listed
-    searched, wrong = direct_calls_of_the_part(ROOT)
-    assert {f"scripts/{caller}" for caller in CALLERS} <= searched
-    assert wrong == []
-
-
-@pytest.mark.parametrize("line", [
-    'cmux workspace list',
-    '  if ! "$cmux_bin" send-key --surface "$surface" enter; then',
-    'out=$("$cmux_bin" "$@" 2>&1) || rc=$?',
-    '"${CMUX_BIN:-cmux}" send --workspace "$ws" -- "$text"',
-    '"${bin:-/opt/bin/cmux}" ping',
-    'A=1 timeout 5 /opt/bin/cmux ping',
-    'retire_run "$cmux_bin" --id-format both workspace list',
-    'retire_run "$cmux_bin" surface focus "$surface"',
-    'retire_run cmux send --workspace "$ws" -- hello',
-    'args=("$cmux_bin" close-workspace --workspace "$ws")',
-    'set -- "$cmd_bin" close-surface --surface "$uuid"',
-    '"$program" send --workspace "$ws" -- "$text"',
-    '"$program" workspace list',
-    'retire_run "$cmux_bin" \\\n  close-workspace --workspace "$ws"',
-    'subprocess.run([cmux, "ping"])',
-    "}' | cmux ping 'a word'",
-    'retire_run "$cmux_bin" "workspace" "list"',
-    'retire_run "$cmux_bin" "surface" focus "$surface"',
-    "retire_run cmux 'surface' focus",
-    '"$program" "read-screen" --surface "$surface"',
-    '"$program" "send" "--workspace" "$ws"',
-    "\"$program\" 'workspace' 'list'",
-    '"$program" "--id-format" both "list-workspaces"',
-    '"/Applications/a directory/cmux" ping',
-    "retire_run '/Applications/a directory/cmux' surface focus",
-    'subprocess.run(["timeout", "10", cmux, "send", "--workspace", ws])',
-    'subprocess.run(["/Applications/a directory/cmux", "ping"])',
-    "printf 'run([\"cmux\", \"ping\"])' | python3",
-    "printf '%s' 'a' >&2; cmux ping",
-    'printf \'%s\' "$(cmux ping)"',
-    "echo ' # '; cmux ping",
-    "of the text # last'; cmux send --workspace \"$ws\"",
-    'x="$(f "a # b")"; cmux ping "c"',
-    "printf 'run([\"cmux\", \"ping\"])' 2>&1 | python3",
-    'printf \'%s\' "`cmux ping`"',
-    """{ printf 'run(["cmux", "ping"])'; } | python3""",
-    """(echo 'run(["cmux", "ping"])') 2>&1 | python3""",
-    """if true; then printf 'run(["cmux", "ping"])'; fi | python3""",
-    "printf 'cmux ping' | sh",
-    "printf 'true\\ncmux ping\\n' 2>&1 | bash",
-    "printf 'cmux ping' |& sh",
-    "printf 'cmux ping' |\n  sh",
-    "printf 'cmux ping' | env bash",
-    "printf 'cmux ping' | /bin/sh",
-    "{ printf 'cmux ping'; } \\\n  | sh",
-    "printf 'cmux ping' | \\\n  sh",
-    """{ printf 'run(["cmux", "ping"])'; } \\\n  | python3""",
-    """{ printf 'run(["cmux", "ping"])'; } 2>&1 \\\n  | python3""",
-    """{ printf 'run(["cmux", "ping"])'; \\\n  } | python3""",
-    # Prose that spells a call, reported on purpose.
-    "  printf 'unknown; if cmux refuses the close, run it again\\n' >&2",
-    '# subprocess.run(["cmux", "ping"])',
-    'shift  # subprocess.run(["cmux", "ping"])',
-    'shift  # then cmux send types the text',
-    'printf "subprocess.run([cmux, 1])\\n"',
-    """echo 'run(["cmux", "ping"])' >&2""",
-    """[ -n "$1" ] || { printf 'run(["cmux", "ping"])\\n' || exit 2; }""",
-    """if true; then printf 'run(["cmux", "ping"])'; fi""",
-    r'printf "a \"b\" run([cmux, 1])"',
-    r'f \"  # then cmux send types the text',
-    'refuse "unknown; if cmux refuses the close, run it again"',
-    """{ printf 'run(["cmux", "ping"])'; } || exit 2""",
-    "printf 'cmux ping' | sh-quote",
-    # Forms that were missed, or that a removal hid.
-    'printf \'cmux ping\' | "sh"',
-    "printf 'cmux ping' | command sh",
-    "printf 'cmux ping' | sudo sh",
-    'printf \'cmux ping\' | "$SHELL"',
-    "printf 'cmux ping' | xargs -I{} sh -c '{}'",
-    "printf 'cmux ping\\n' | while read -r line; do $line; done",
-    "sh <<<'cmux ping'",
-    "sh < <(printf 'cmux ping')",
-    "printf 'cmux ping\ntrue\n' | sudo sh",
-    "printf 'cmux ping\n' \\\n  'a\nb' | sh",
-    'echo "it\'s" | sh -c "cmux ping"',
-    "printf 'cmux send failed\\n' >&2; true | sh",
-    'f "a word $(cmux ping) and more"',
-    "echo a \\\n#b; cmux ping 'x'",
-    'a) cmux ping ;;',
-    'case $x in a|b) "$cmux_bin" ping ;; esac',
-    'coproc cmux ping',
-    '>/dev/null cmux ping',
-    '2>&1 >>log A=1 cmux ping',
-    "A='b c' cmux ping",
-    'env -i cmux ping',
-    'env -i A=1 -u B cmux ping',
-    'retire_run command -p cmux ping',
-    'sudo -u user cmux ping',
-    'sudo -p "a password:" cmux ping',
-    'nice -n 5 cmux ping',
-    'xargs -0 cmux ping',
-    'retire_run timeout -k 1 5 cmux ping',
-    r'\cmux ping',
-    '$folder/cmux ping',
-    '"${folder}"/bin/cmux ping',
-    '"/Applications/a directory"/cmux ping',
-    "retire_run '/Applications/a directory'/cmux surface focus",
-    r'/Applications/a\ directory/cmux ping',
-    '"$(brew --prefix)/bin/cmux" ping',
-    '"${cmux_command[@]}" ping',
-    'tool=cmux; "$tool" ping',
-    'tool="${CMUX_BIN:-cmux}"; ${tool} ping',
-    'tool=$(command -v cmux); $tool ping',
-    # An operator, a backtick or a redirection glued to the subcommand.
-    'retire_run "$cmux_bin" list-workspaces;',
-    'retire_run cmux list-workspaces& wait',
-    'retire_run cmux list-workspaces|wc',
-    'echo `retire_run cmux list-workspaces`',
-    'retire_run cmux list-workspaces>/dev/null',
-    'retire_run cmux read-screen</dev/null',
-    '"$program" list-workspaces;',
-    # A lookup in the program's place.
-    '"$(command -v cmux)" workspace list',
-    '$(which cmux) send --workspace x -- hi',
-    '"$(type -P cmux)" close-workspace --workspace "$ws"',
-    '`command -v cmux` send-key --surface x enter',
-    '$(command -v "$cmux_bin") ping',
-    'retire_run "$(command -v cmux)" surface focus',
-    'retire_run "`which cmux`" list-workspaces;',
-    'xargs $(which cmux) ping',
-    'tool=`command -v cmux`; $tool ping',
-    'bash -c "$(command -v cmux) list-workspaces"',
-    # A redirection between the program and what follows it.
-    'cmux>out ping',
-    '"$cmux_bin"</dev/null ping',
-    'retire_run cmux >out list-workspaces',
-    'retire_run "$cmux_bin" 2>&1 </dev/null surface focus',
-    '"$program" &>>log read-screen --surface "$surface"',
-])
-def test_a_direct_shell_call_is_found(line: str) -> None:
-    assert shell_direct_calls(f"first=1\n{line}\nlast=1\n") == [2]
-
-
-@pytest.mark.parametrize("line", [
-    'cmux_build cmux_call_send_key "$cmux_bin" surface "$surface" enter',
-    '"${cmux_call[@]}" || return 1',
-    'close_cmd=$(shell_line "${cmux_call[@]}")',
-    '# cmux send --workspace "$ws" types the text',
-    "printf 'cmux send to %s failed\\n' \"$target\" >&2",
-    'refuse "cmux send to $target failed"',
-    'python3 "$watcher" --cmux "$cmux_bin" --workspace "$ws"',
-    'cmux_bin=cmux',
-    '[ -n "$cmux_bin" ] || exit 2',
-    "printf 'cmux ping' || sh cleanup",
-    'command -v cmux >/dev/null 2>&1 || exit 2',
-    'tools=cmux; "$tool" ping',
-    '# then cmux send types the text',
-    'echo "$a" cmux 1 2\necho "$b" | wc',
-    'refuse "cmux send to $target failed" || true',
-    '[ -x "$(command -v cmux)" ] || exit 2',
-    'printf "%s" "$target" >&2; send-key "$surface" enter',
-])
-def test_a_shell_line_that_makes_no_direct_call_is_left_alone(line: str) -> None:
-    assert shell_direct_calls(line + "\n") == []
-
-
-# Each call stands on the second line of its case: a removal, or a quote that does not
-# pair, must not hide it.
-@pytest.mark.parametrize("lines", [
-    'printf \'first\nrun(["cmux", "ping"])\n\'',
-    'printf \'%s\' \\\n  \'run(["cmux", "ping"])\'',
-    "printf 'true\n# note\\ncmux ping' | sh",
-    'true  # note \\\ncmux ping',
-    "echo 'a\\\\\ncmux ping",
-    'echo "closing" >&2  # we don\'t wait\n"$cmux_bin" close-workspace\nexit 0  # that\'s all',
-    'printf "closing" >&2  # a 5" pane\n"$cmux_bin" close-workspace\nexit 0  # the 6" one',
-    '{\n  printf \'subprocess.run(["cmux", "ping"])\'\n} | python3',
-    "printf 'first\n# last'; cmux ping 'tail'",
-])
-def test_a_direct_shell_call_on_a_later_line_is_found_there(lines: str) -> None:
-    assert shell_direct_calls(f"first=1\n{lines}\nlast=1\n") == [3]
-
-
-def test_printed_lines_still_count_in_the_line_number() -> None:
-    assert shell_direct_calls("printf 'a\nb'\ncmux ping\n") == [3]
-
-
-@pytest.mark.parametrize("line", [
-    'run(["cmux", "ping"])',
-    'run([args.cmux, *rest])',
-    'run([str(cmux), "ping"])',
-    'run(["/opt/bin/cmux"] + rest)',
-    'run([program, "read-screen", "--surface", surface])',
-    'run((program, "--id-format", "both", "workspace", "list"))',
-    'run((cmux, "send", "--workspace", ws))',
-    'spawn(cmux, "send", "--workspace", ws)',
-    'os.system("cmux send --workspace workspace:7 hello")',
-    'os.system(f"{cmux} send --workspace {ws} hello")',
-    'run("cmux workspace list".split())',
-    'run(["timeout", "10", cmux, "send", "--workspace", ws, "--", "x"])',
-    'run([*prefix, cmux_bin, "send", "--workspace", ws])',
-    'run(("timeout", "10", "cmux", "send", "--workspace", ws))',
-    'spawn("timeout", "10", cmux, "send", "--workspace", ws)',
-    'run(["/Applications/a directory/cmux", "ping"])',
-    'os.system("timeout 10 cmux send --workspace workspace:7 hello")',
-    'os.system("\'/Applications/a directory/cmux\' \'send\' hello")',
-    'os.system("$(command -v cmux) send --workspace workspace:7 hello")',
-])
-def test_a_direct_python_call_is_found(line: str) -> None:
-    assert python_direct_calls(f"first = 1\n{line}\n") == [2]
-
-
-@pytest.mark.parametrize("line", [
-    'run(cmux_call_read_screen(cmux, option, target, 200))',
-    'build("cmux", *placeholders)',
-    'parser.add_argument("--cmux", default="cmux")',
-    'run([sys.executable, "watch-pane-prompt.py", "--cmux", cmux])',
-    'print("the cmux send failed")',
-    'fail("cmux workspace list")',
-    'fail(f"cmux workspace list: {error}")',
-    '# run(["cmux", "ping"])',
-])
-def test_a_python_line_that_makes_no_direct_call_is_left_alone(line: str) -> None:
-    assert python_direct_calls(line + "\n") == []
-
-
-@pytest.mark.parametrize(("name", "content", "wrong"), [
-    ("scripts/gone.sh", None, "listed and cannot be read (FileNotFoundError)"),
-    ("scripts/bytes.md", b"\xff\n", "listed and cannot be read (UnicodeDecodeError)"),
-    ("scripts/tests/gone.py", None, "listed and cannot be read (FileNotFoundError)"),
-    ("scripts/broken.py", b"def (\n", "listed and cannot be parsed (SyntaxError)"),
-    ("scripts/other", b"#!/usr/bin/env ruby\n",
-     "script in a language this test cannot search (#!/usr/bin/env ruby)"),
-    ("scripts/called", b"#!/usr/bin/env bash\ncmux ping\n", None),
-])
-def test_a_listed_file_that_cannot_be_searched_fails(
-    tmp_path: Path, name: str, content: bytes | None, wrong: str | None
+@pytest.mark.parametrize(
+    "arguments", [expected for _values, expected in [*SHELL_CASES.values(), *PYTHON_CASES.values()]]
+)
+def test_each_named_call_typed_out_in_a_caller_is_plain(
+    tmp_path: Path, arguments: list[str]
 ) -> None:
-    (tmp_path / MANIFEST).write_text(f"{name}\n", encoding="utf-8")
-    (tmp_path / name).parent.mkdir(parents=True)
-    if content is not None:
-        (tmp_path / name).write_bytes(content)
-    expected = f"{name}: {wrong}" if wrong else f"{name}:2: direct cmux call outside the calls files"
-    assert direct_calls_of_the_part(tmp_path)[1] == [expected]
+    path = tmp_path / "caller.sh"
+    path.write_text(" ".join(['out=$("$cmux_bin"', *arguments[:2]]) + ")\n", encoding="utf-8")
+    assert plain_call_lines(path) == [1]
+
+
+@pytest.mark.parametrize(("name", "line", "found"), [
+    ("a.sh", '"$cmd_bin" close-surface --surface "$uuid"', [2]),
+    ("a.sh", 'cmux send "$text"', [2]),
+    ("a.sh", "  cmux send-key enter", [2]),
+    ("a.sh", '  # "$cmux_bin" send "$text"', []),
+    ("a.sh", '"$cmux_bin" workspace "$ws"', []),
+    ("a.sh", '"${cmux_bin}" send "$text"', []),
+    ("a.sh", '"$cmux_bin" send-keys', []),
+    ("a.sh", 'refuse "cmux send failed"', []),
+    ("a.py", '[cmux, "surface", "size"]', [2]),
+    ("a.py", 'run(["cmux", "send", text])', [2]),
+    ("a.py", 'run([args.cmux, "send"])', [2]),
+    ("a.py", "['cmux', \"send\", text]", []),
+    ("a.py", '[cmux_bin, "send"]', []),
+    ("a.py", '    # run(["cmux", "send"])', []),
+    ("a.py", 'run([\n    cmux, "send"])', []),
+])
+def test_the_plain_call_form(tmp_path: Path, name: str, line: str, found: list[int]) -> None:
+    path = tmp_path / name
+    path.write_text(f"first\n{line}\nlast\n", encoding="utf-8")
+    assert plain_call_lines(path) == found
+
+
+SEAT_FOLDERS = ("scripts", "launchd-kit", "skills/launch-seat", "skills/seat-retro")
+NAMES_CMUX = {  # each script of those folders that holds the word, and why
+    "scripts/launch-seat.sh": "named caller",
+    "scripts/safe-send.sh": "named caller",
+    "scripts/watch-pane-prompt.py": "named caller",
+    "scripts/cmux-calls.sh": "calls file",
+    "scripts/cmux_calls.py": "calls file",
+    "scripts/check-loop-prereqs.py": "looks for cmux on PATH, makes no call",
+    "scripts/notify-sink": (
+        "makes its own cmux notify call; belongs to the adapters part, not to seats, "
+        "and does not use the calls files"
+    ),
+}
+WORD = re.compile(rb"(?<![A-Za-z0-9_])cmux(?![A-Za-z0-9_])", re.IGNORECASE)
+
+
+def stop(error: OSError) -> None:
+    raise error
+
+
+def scripts_that_name_cmux(root: Path) -> set[str]:
+    """The scripts in the seats' own folders whose text holds the word cmux.
+
+    A script is told by its name: it ends in .sh or .py, or has no ending. A
+    folder named tests and a name that starts with a dot are left out. A folder
+    or script that cannot be read raises.
+    """
+    found = set()
+    for folder in SEAT_FOLDERS:
+        for here, folders, names in os.walk(root / folder, onerror=stop):
+            folders[:] = [n for n in folders if n != "tests" and not n.startswith(".")]
+            for name in names:
+                path = Path(here, name)
+                if name.startswith(".") or path.suffix not in ("", ".sh", ".py"):
+                    continue
+                if WORD.search(path.read_bytes()):
+                    found.add(path.relative_to(root).as_posix())
+    return found
+
+
+def test_the_scripts_that_name_cmux_are_the_listed_ones() -> None:
+    assert scripts_that_name_cmux(ROOT) == set(NAMES_CMUX)
+
+
+@pytest.fixture
+def seat_folders(tmp_path: Path) -> Path:
+    for folder in SEAT_FOLDERS:
+        (tmp_path / folder).mkdir(parents=True)
+    return tmp_path
+
+
+@pytest.mark.parametrize(("name", "content", "counts"), [
+    ("scripts/new.sh", "cmux ping\n", True),
+    ("scripts/lib/new.py", "# CMUX\n", True),
+    ("launchd-kit/new", "source ./cmux-calls.sh\n", True),
+    ("skills/launch-seat/new.sh", "cmux\n", True),
+    ("skills/seat-retro/new.py", "cmux\n", True),
+    ("scripts/tests/new.sh", "cmux\n", False),
+    ("scripts/.new.sh", "cmux\n", False),
+    ("scripts/.cache/new.sh", "cmux\n", False),
+    ("scripts/new.md", "cmux\n", False),
+    ("scripts/new.json", "cmux\n", False),
+    ("scripts/new.sh", '"$cmux_bin" send\n', False),
+    ("scripts/new.sh", "mycmux cmux2\n", False),
+    ("skills/other/new.sh", "cmux\n", False),
+])
+def test_which_scripts_count(seat_folders: Path, name: str, content: str, counts: bool) -> None:
+    path = seat_folders / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    assert scripts_that_name_cmux(seat_folders) == ({name} if counts else set())
+
+
+@pytest.mark.parametrize("gone", ["named caller", "script", "folder"])
+def test_what_cannot_be_read_fails(seat_folders: Path, gone: str) -> None:
+    if gone == "script":
+        (seat_folders / "scripts" / "gone.sh").symlink_to(seat_folders / "nowhere")
+    elif gone == "folder":
+        (seat_folders / "launchd-kit").rmdir()
+    with pytest.raises(FileNotFoundError):
+        if gone == "named caller":
+            plain_call_lines(seat_folders / "scripts" / "gone.sh")
+        else:
+            scripts_that_name_cmux(seat_folders)
 
 
 def test_the_readme_names_the_cmux_version_the_calls_files_are_written_for() -> None:

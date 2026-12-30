@@ -19,7 +19,8 @@ env:
   PIN_XDIST: pytest-xdist==3.9.0
 # Each job but full-tier runs one plain command on both systems, in parallel, or on
 # Ubuntu alone while the pull request is a draft; launch-kind runs one more suite
-# before its own. Marking the pull request ready starts the round on both systems.
+# before its own, and scripts-tests one more after its own. Marking the pull request
+# ready starts the round on both systems.
 # Test jobs run through scripts/ci/min-tests.sh, so a run that passed fewer tests
 # than its pinned floor (none at all included) fails.
 # The copied ledger's own tests run in the seats-shared job of
@@ -28,8 +29,9 @@ env:
 # Every job is gated off while this repository is private, so nothing is
 # billed; GitHub then shows the jobs as skipped, which is not a pass.
 # scripts-tests also saves a per-test report: it is the only job that runs the
-# loop and seats suites .github/workflows/loop-seats.yml does not name. No test
-# file runs in both workflows: a job that runs a folder leaves out, by name, each
+# loop and seats suites .github/workflows/loop-seats.yml does not name. One test
+# file runs in both workflows, scripts/tests/test_cmux_calls.py, as a step of its
+# own in each. No other does: a job that runs a folder leaves out, by name, each
 # file of it a step of that workflow names.
 jobs:
   ownership:
@@ -194,6 +196,12 @@ jobs:
           --ignore=scripts/tests/test_cmux_calls.py
           $([ "$RUNNER_OS" = Linux ] && echo --ignore=scripts/tests/test_receipt_store_aliases_macos.py)
           -n 2 --junitxml="$RUNNER_TEMP/evidence/scripts-tests-01.xml"
+      - name: Named cmux calls
+        if: ${{ !cancelled() }}
+        run: >-
+          bash scripts/ci/min-tests.sh --pytest 168 --
+          python3 -m pytest -q -p no:cacheprovider scripts/tests/test_cmux_calls.py
+          --junitxml="$RUNNER_TEMP/evidence/scripts-tests-02.xml"
       - name: Evidence identity and disclosure check
         id: evidence
         if: ${{ !cancelled() }}

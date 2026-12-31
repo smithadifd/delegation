@@ -42,6 +42,23 @@ for cmux_function in \
   cmux_build "$cmux_function" cmux 1 2 3 4
 done
 
+# The checkout this launcher file is in, as a real path. SCRIPT_DIR is the folder
+# the launcher was called by, which may hold only a link to the file.
+launcher_checkout() {
+  local file="${BASH_SOURCE[0]}" folder target
+  while [ -L "$file" ]; do
+    folder=$(CDPATH='' cd -P -- "$(dirname -- "$file")" && pwd -P) || return 1
+    target=$(command -p readlink "$file") || return 1
+    case "$target" in
+      /*) file=$target ;;
+      *) file="$folder/$target" ;;
+    esac
+  done
+  CDPATH='' cd -P -- "$(dirname -- "$file")/.." && pwd -P
+}
+# A seat works in another repository, so the cards are named by absolute path.
+CHECKOUT=$(launcher_checkout)
+
 SELF_CONTAINED_KINDS="CHART RETRO CLOSE DIRECTOR"
 CMUX_UUID_PATTERN='^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$'
 readonly KICKOFF_SUBMISSION_WAIT_SECONDS=5
@@ -4647,7 +4664,7 @@ watch_command() {
         # SWEEP seats keep merge-sweep.md's own Stop rules.
         wrap_card=()
         if is_orchestration_kind "$watch_kind"; then
-          wrap_card=('read skills/orchestrate/references/seat-cards/roll-wrap.md § Stop rules')
+          wrap_card=("read $CHECKOUT/skills/orchestrate/references/seat-cards/roll-wrap.md § Stop rules")
         fi
         printf '%s\n' \
           WRAP \
@@ -5681,10 +5698,10 @@ if [ "$dry_run" -eq 0 ] && [ "$watch_required" -eq 1 ] &&
   launch_binding=$(python3 -c 'import uuid; print(uuid.uuid4())') ||
     refuse "launch_seat_watch_unarmed"
 fi
-pointer="Read $brief in full before any other tool call — you are the $kind seat it describes. Seat card: $seat_card"
+pointer="Read $brief in full before any other tool call — you are the $kind seat it describes. Seat card: $CHECKOUT/$seat_card"
 if [ "$seat_kind" = DIRECTOR ] && [ "$mode" = unattended ]; then
   director_loop_minutes=$(director_loop_minutes_from_brief "$brief")
-  pointer="/loop ${director_loop_minutes}m Read $brief in full before any other tool call — you are the DIRECTOR seat it describes. Seat card: $seat_card Read $mandate in full before acting, then run the Tick protocol within that mandate."
+  pointer="/loop ${director_loop_minutes}m Read $brief in full before any other tool call — you are the DIRECTOR seat it describes. Seat card: $CHECKOUT/$seat_card Read $mandate in full before acting, then run the Tick protocol within that mandate."
 fi
 if [ "$kind" = continuation ] && [ "$seat_kind" = ROLL ] &&
   [[ "${brief##*/}" == handoff-*.txt ]] && [[ "${brief##*/}" != handoff-close-*.txt ]]; then
@@ -5701,7 +5718,7 @@ if [ "$kind" = continuation ] && [ "$seat_kind" = ROLL ] &&
     ' "$brief" | tr '\n\t' '  ' | tr -s ' '
   }
   if brief_s0=$(brief_section 0) && brief_elections=$(brief_section 'Open elections'); then
-    pointer="You are the $kind seat; your brief is $brief. Its § 0 and Open elections follow inline: [$brief_s0] [$brief_elections] Page every other section by heading (grep -n '^## ' then a bounded sed -n), never read the packet whole. Seat card: $seat_card After packet final: skills/orchestrate/references/seat-cards/roll-retire.md."
+    pointer="You are the $kind seat; your brief is $brief. Its § 0 and Open elections follow inline: [$brief_s0] [$brief_elections] Page every other section by heading (grep -n '^## ' then a bounded sed -n), never read the packet whole. Seat card: $CHECKOUT/$seat_card After packet final: $CHECKOUT/skills/orchestrate/references/seat-cards/roll-retire.md."
   fi
 fi
 if [ -n "$launch_binding" ]; then

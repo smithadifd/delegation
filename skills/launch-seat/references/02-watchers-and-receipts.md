@@ -33,6 +33,25 @@ before typing any message that contains an ASCII digit, contains a newline or
 control character, ends in whitespace, or starts with `y`, `Y`, `n`, or `N`.
 Dry-run creates no watcher scratch.
 
+The watcher also delivers the early alarm for a context that fills fast.
+`spawn_ledger.py` adds a `GROWTH-WARN` row to `context.tsv`, once per session
+and trigger: `rise` is a peak 100,000 or more above an earlier reading from the
+last 3 minutes, `young` is a peak of 232,000 or more within 15 minutes of the
+first reading. Seats with no STOP threshold get these rows too. Each poll the
+watcher copies this session's rows, the seat's own checks' included, to
+`<watch-scratch>/GROWTH-WARN`; a `--design` watch records and copies none. The
+watch pointer sent to a Claude seat carries the command that waits for them,
+`python3 <watch-scratch>/wait-reply.py <watch-scratch> --growth-warn
+<scratch>/handoff-<label>.txt`. The seat runs it in the background and again
+after each warning; its end wakes the seat. It has no time limit and ends when
+the watcher is gone, when the watch scratch holds `STOP` or `done.txt`, or when
+the seat's handoff packet is a non-empty file. So a seat that drafts its packet
+early and works on gets no growth warning after that; its WRAP and STOP rails
+go on unchanged. The pointer also tells the seat to stop the wait before its
+packet final, which covers a seat closed without a packet. `watcher.out` prints
+`growth-warning wait running` or `not running` for a Claude seat each time that
+changes, so a seat without one shows there.
+
 If discovery, detachment, or watcher initialization fails after cmux creates a
 workspace, the command records a launch lifecycle identity. When a live process
 and growth in its identified session transcript are verified, it records

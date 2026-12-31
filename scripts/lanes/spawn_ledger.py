@@ -42,6 +42,16 @@ seat's own transcript at the moment it happens. A crossing exits 3 — distinct
 from 0 — so a seat that chains `spawn_ledger.py … && <launch>` stops instead of
 launching another row on a context it should be handing off.
 
+A third kind of row is the early alarm for a context that fills fast:
+
+    <iso ts>\tGROWTH-WARN\t<label>\ttrigger=<rise|young>\tpeak=<n>\tsession=<name>\t<warning>
+
+`rise` is a peak 100,000 or more above the lowest peak of an earlier row of the
+same session from the last 3 minutes. `young` is a peak of 232,000 or more
+within 15 minutes of the session's first row. Each trigger is written once per
+session, for every work kind (a kind with no STOP threshold included) unless
+`--no-directives` is given, and never changes the exit code.
+
 `context.tsv` is deliberately NOT `spawns.tsv`. The shipped spawn-ledger rail
 (`close_records_rail.check_spawn_ledger`) counts every non-empty line of
 `spawns.tsv` as one launch and compares that count to the stamp's total, and
@@ -252,6 +262,15 @@ ROLL_WRAP_POINTER = (
 
 HANDOFF_TOKEN = "STOP-AND-HAND-OFF"
 DIET_WARN_TOKEN = "DIET-WARN"
+GROWTH_WARN_TOKEN = "GROWTH-WARN"
+GROWTH_RISE_TOKENS = 100_000
+GROWTH_RISE_WINDOW = _datetime.timedelta(minutes=3)
+GROWTH_YOUNG_TOKENS = 232_000
+GROWTH_YOUNG_WINDOW = _datetime.timedelta(minutes=15)
+GROWTH_ADVICE = (
+    "stop reading in your own thread; send the next look to a reader subagent; "
+    "tell the director what filled you"
+)
 LEDGER_NAME = "context.tsv"
 SPAWNS_LEDGER_NAME = "spawns.tsv"
 PARENT_UNKNOWN = "unknown"
@@ -557,6 +576,8 @@ class ContextReading(NamedTuple):
     turns: int
     context_tokens: int
     peak_tokens: int
+    # (timestamp, tool name, character count) per tool result; never content.
+    tool_outputs: tuple = ()
 
 
 @dataclass
@@ -614,6 +635,26 @@ def _same_claude_file(
     )
 
 
+def _note_tool_output(event: dict, names: dict, outputs: list) -> None:
+    """Keep each tool call's name and each tool result's size, never its content."""
+    message = event.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    if event.get("isSidechain") or not isinstance(content, list):
+        return
+    for block in content:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "tool_use":
+            names[str(block.get("id"))] = _one_line(str(block.get("name") or ""))[:64]
+        elif block.get("type") == "tool_result":
+            body = block.get("content")
+            parts = body if isinstance(body, list) else [{"text": body}]
+            texts = [part.get("text") for part in parts if isinstance(part, dict)]
+            size = sum(len(text) for text in texts if isinstance(text, str))
+            name = names.get(str(block.get("tool_use_id")), "unknown tool")
+            outputs.append((event.get("timestamp"), name, size))
+
+
 def read_claude_context(transcript: ClaudeTranscript) -> ContextReading | None:
     """The last assistant usage total in a Claude transcript, fail-closed.
 
@@ -627,6 +668,8 @@ def read_claude_context(transcript: ClaudeTranscript) -> ContextReading | None:
     try:
         turns = 0
         last_tokens: int | None = None
+        names: dict = {}
+        outputs: list = []
         with os.fdopen(descriptor, encoding="utf-8") as handle:
             descriptor = None
             for raw in handle:
@@ -641,6 +684,7 @@ def read_claude_context(transcript: ClaudeTranscript) -> ContextReading | None:
                     return None
                 if not isinstance(event, dict):
                     return None
+                _note_tool_output(event, names, outputs)
                 if event.get("type") != "assistant":
                     continue
                 message = event.get("message")
@@ -675,7 +719,8 @@ def read_claude_context(transcript: ClaudeTranscript) -> ContextReading | None:
     if last_tokens is None:
         return None
     return ContextReading(
-        turns=turns, context_tokens=last_tokens, peak_tokens=last_tokens
+        turns=turns, context_tokens=last_tokens, peak_tokens=last_tokens,
+        tool_outputs=tuple(outputs),
     )
 
 
@@ -913,6 +958,7 @@ def _run_claude(
     limit: int,
     diet_limit: int,
     directives: bool,
+    growth: bool,
     kind: str = "continuation",
 ) -> int:
     try:
@@ -953,6 +999,7 @@ def _run_claude(
             limit=limit,
             diet_limit=diet_limit,
             directives=directives,
+            growth=growth,
             kind=kind,
         )
     except LedgerRefusal as refusal:
@@ -1269,6 +1316,71 @@ def format_ledger_lines(
     return lines
 
 
+def growth_warning_lines(
+    text: str,
+    reading: ContextReading,
+    *,
+    label: str,
+    session_name: str,
+    timestamp: str,
+) -> list[str]:
+    """The GROWTH-WARN rows this launch adds, given the ledger before it.
+
+    Rows are matched by session alone: the watcher and the seat's own calls
+    label their rows differently. A GROWTH-WARN row is the mark that stops its
+    trigger repeating for its session.
+    """
+    now = _parse_iso(timestamp)
+    if now is None:
+        return []
+    session = f"session={_one_line(session_name)}"
+    earlier: list[tuple[_datetime.datetime, int]] = []
+    warned: set[str] = set()
+    for raw in _complete_rows(text):
+        fields = raw.split("\t")
+        if len(fields) == 8 and fields[1] == "launch" and fields[7] == session:
+            at = _parse_iso(fields[0])
+            peak = fields[5].removeprefix("peak=")
+            if at is not None and peak.isdigit():
+                earlier.append((at, int(peak)))
+        elif len(fields) == 7 and fields[1] == GROWTH_WARN_TOKEN and fields[5] == session:
+            warned.add(fields[3])
+
+    due = []
+    recent = [(peak, at) for at, peak in earlier if now - at <= GROWTH_RISE_WINDOW]
+    if recent:
+        lowest, since = min(recent)
+        rise = reading.peak_tokens - lowest
+        if rise >= GROWTH_RISE_TOKENS:
+            due.append(("rise", since, f"context rose {rise:,} tokens within 3 minutes"))
+    first = earlier[0][0] if earlier else now
+    if reading.peak_tokens >= GROWTH_YOUNG_TOKENS and now - first <= GROWTH_YOUNG_WINDOW:
+        due.append((
+            "young", first,
+            f"context reached {reading.peak_tokens:,} tokens within 15 minutes "
+            "of this session's first reading",
+        ))
+
+    lines = []
+    for trigger, since, what in due:
+        if f"trigger={trigger}" in warned:
+            continue
+        message = f"{what}: {GROWTH_ADVICE}"
+        outputs = [
+            (size, name)
+            for stamp, name, size in reading.tool_outputs
+            if (at := _parse_iso(stamp)) is not None and at >= since
+        ]
+        if outputs:
+            size, name = max(outputs)
+            message += f"; largest tool output since then: {name}, {size:,} characters"
+        lines.append("\t".join([
+            timestamp, GROWTH_WARN_TOKEN, _one_line(label), f"trigger={trigger}",
+            f"peak={reading.peak_tokens}", session, message,
+        ]))
+    return lines
+
+
 class LedgerRefusal(Exception):
     """The ledger path is not something this helper will append to."""
 
@@ -1568,6 +1680,7 @@ def record_context(
     limit: int = CONTEXT_LIMIT,
     diet_limit: int = DIET_WARN_LIMIT,
     directives: bool = True,
+    growth: bool = True,
     kind: str = "continuation",
 ) -> list[str]:
     """Format and append one launch under a single exclusive lock.
@@ -1629,18 +1742,30 @@ def record_context(
             except OSError:
                 needs_separator = True
         last_token = last_directive_token(text, label, session_name)
+        stamp = timestamp or _now_iso()
         lines = format_ledger_lines(
             reading,
             label=label,
             session_name=session_name,
             bound=bound,
-            timestamp=timestamp,
+            timestamp=stamp,
             limit=limit,
             diet_limit=diet_limit,
             directives=directives,
             last_token=last_token,
             kind=kind,
         )
+        # Growth rows have their own switch: a work kind with no hard rails still
+        # gets them. With no prior rows to read, neither trigger can be judged.
+        # They are added here so no directive's early return can drop them.
+        if growth and readable:
+            lines += growth_warning_lines(
+                raw.decode("utf-8", errors="replace"),
+                reading,
+                label=label,
+                session_name=session_name,
+                timestamp=stamp,
+            )
         payload = "".join(line + "\n" for line in lines).encode("utf-8")
         if needs_separator:
             payload = b"\n" + payload
@@ -2337,8 +2462,8 @@ def main(argv: list[str] | None = None) -> int:
         "--no-directives",
         action="store_true",
         help=(
-            "Record context without directives, as a self-contained kind "
-            "does, while the work kind stays as given (a design seat's watch)"
+            "Record context without directives or growth warnings, while the "
+            "work kind stays as given (a design seat's watch)"
         ),
     )
     parser.add_argument(
@@ -2487,6 +2612,7 @@ def main(argv: list[str] | None = None) -> int:
             limit=limit,
             diet_limit=diet_limit,
             directives=rails.stop_tokens is not None,
+            growth=not args.no_directives,
             kind=args.kind,
         )
 
@@ -2583,6 +2709,7 @@ def main(argv: list[str] | None = None) -> int:
             limit=limit,
             diet_limit=diet_limit,
             directives=rails.stop_tokens is not None,
+            growth=not args.no_directives,
             kind=args.kind,
         )
     except LedgerRefusal as refusal:

@@ -2,7 +2,8 @@
 
 Every case builds its own tagged repository, account (HOME and XDG_CONFIG_HOME)
 and stand-in for the pinned skills repository, which git's insteadOf setting puts
-in place of the public address. No case uses the network.
+in place of the public address. No case uses the network: in an account git may
+use the file protocol only, whatever the account's configuration says.
 
 The builders below (make_account, make_skills, make_release, run_install, listing,
 load_installer) are module-level so that another part's install tests can import
@@ -70,7 +71,10 @@ class Account:
             if not name.startswith("GIT_") and name not in ("CLAUDE_CONFIG_DIR", "SKILLS_UPSTREAM_DIR")
         }
         self.env = {**kept, **IDENTITY, "HOME": str(self.folder), "XDG_CONFIG_HOME": str(self.config),
-                    "GIT_CONFIG_NOSYSTEM": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+                    "GIT_CONFIG_NOSYSTEM": "1", "PYTHONDONTWRITEBYTECODE": "1",
+                    # Git refuses any other protocol before it looks up a host, also when a case or a
+                    # broken installer drops the redirect that make_skills writes.
+                    "GIT_ALLOW_PROTOCOL": "file"}
 
     def listing(self) -> dict[str, str]:
         entries = listing(self.folder)
@@ -278,7 +282,8 @@ def test_install_leaves_the_close_launcher_alone_and_says_whether_one_is_there(
     assert (f"Close launcher: {launcher} is there" in done.stdout) is registered
     assert ("Close launcher: none registered" in done.stdout) is not registered
     line = next(line for line in done.stdout.splitlines() if line.startswith("Close launcher: "))
-    assert line.endswith("; session-launch.json only records the launcher, and nothing reads it yet")
+    assert line.endswith("; a fresh close refuses, because the file is no usable registration" if registered
+                         else "; a fresh close prints the manual command")
     assert launcher.exists() is registered
 
 

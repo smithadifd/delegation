@@ -79,6 +79,7 @@ Every code is printed as `launch_seat_<name>`:
 
 ## Read next
 
+After `install.sh --seats` the whole skill folder is linked, so relative paths work; the rest of this paragraph is about the toolkit's own `install.sh`, which links this file alone.
 `install.sh` links this file alone as `~/.claude/commands/launch-seat.md`, so relative
 paths from the link fail: run
 `readlink ~/.claude/commands/launch-seat.md`, take that target's directory, and

@@ -7,8 +7,10 @@ What these tests check:
   case in both tables.
 - With its calls file, each of launch-seat.sh, safe-send.sh and
   watch-pane-prompt.py makes the calls listed here on a fake cmux. When a calls
-  file a caller needs is missing, cannot be read or is cut short, the caller
-  stops with a named refusal before any cmux call.
+  file a caller needs is missing, is a directory, has no read permission, is
+  cut short or fails at its last line, the caller stops with a named refusal
+  before any cmux call. launch-seat.sh also refuses a calls file that is not
+  a regular file.
 - The same holds for one missing or broken function in an otherwise whole file:
   for launch-seat.sh each function of the shell file, for safe-send.sh the two
   it uses, for the watcher each function of the Python file. A send or send-key
@@ -27,6 +29,7 @@ from __future__ import annotations
 import importlib.util
 import inspect
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -189,12 +192,14 @@ CALLERS = {
 }
 
 
-def run_caller(root: Path, caller: str) -> subprocess.CompletedProcess[str]:
+def run_caller(
+    root: Path, caller: str, stdin: str | None = None
+) -> subprocess.CompletedProcess[str]:
     program, script, *rest = CALLERS[caller]
     tail = ["workspace:7", "hello"] if caller == "safe-send.sh" else []
     return subprocess.run(
         [program, str(root / "scripts" / script), *rest, str(root / "cmux"), *tail],
-        capture_output=True, text=True, check=False, cwd=root,
+        capture_output=True, text=True, check=False, cwd=root, input=stdin,
     )
 
 
@@ -218,7 +223,10 @@ def test_a_caller_with_its_calls_file_reaches_cmux(
     assert calls(seats) == expected
 
 
-@pytest.mark.parametrize("damage", ["missing", "unreadable", "cut-short"])
+@pytest.mark.parametrize(
+    "damage",
+    ["missing", "unreadable", "no-read-permission", "cut-short", "fails-at-its-end"],
+)
 @pytest.mark.parametrize(
     ("caller", "calls_file", "status", "token"),
     [
@@ -237,15 +245,52 @@ def test_a_caller_without_its_whole_calls_file_refuses_before_any_cmux_call(
     path.unlink()
     if damage == "unreadable":
         path.mkdir()  # no read succeeds on it, whichever user runs the test
+    elif damage == "no-read-permission":
+        # A regular file, so of the checks before the load only the read check
+        # can stop it.
+        path.write_text(text, encoding="utf-8")
+        path.chmod(0)
     elif damage == "cut-short":
         last = "# Keep this last" if calls_file.endswith(".sh") else "def cmux_call_surface_size"
         assert text.count(last) == 1
         path.write_text(text[: text.index(last)], encoding="utf-8")
+    elif damage == "fails-at-its-end":
+        # The whole file and then a last line that ends the load with a failure:
+        # every function is loaded, so only the status of the load can stop it.
+        end = "return 1\n" if calls_file.endswith(".sh") else "raise OSError('the last line fails')\n"
+        path.write_text(text + end, encoding="utf-8")
 
-    result = run_caller(seats, caller)
+    try:
+        # Root reads a file that has no read permission; the case would then
+        # prove nothing, so it fails rather than pass.
+        assert damage != "no-read-permission" or not os.access(path, os.R_OK), (
+            "a file without read permission can be read by this user (root?); "
+            "run this case as a user that read permission binds"
+        )
+        result = run_caller(seats, caller)
+    finally:
+        if damage == "no-read-permission":
+            path.chmod(0o644)  # so that the clean-up of the test folder works
 
     assert result.stderr.startswith(f"{token}: "), result.stderr
     assert result.returncode == status
+    assert result.stdout == ""
+    assert calls(seats) == []
+
+
+# The launcher's calls file is a link to its standard input, which holds the
+# whole file: it can be read and would load whole, so only the launcher's check
+# that the calls file is a regular file stops it.
+def test_the_launcher_refuses_a_calls_file_that_is_not_a_regular_file(seats: Path) -> None:
+    path = seats / "scripts" / "cmux-calls.sh"
+    text = path.read_text(encoding="utf-8")
+    path.unlink()
+    path.symlink_to("/dev/stdin")
+
+    result = run_caller(seats, "launch-seat.sh", stdin=text)
+
+    assert result.stderr.startswith("launch_seat_cmux_calls_unreadable: "), result.stderr
+    assert result.returncode == 2
     assert result.stdout == ""
     assert calls(seats) == []
 

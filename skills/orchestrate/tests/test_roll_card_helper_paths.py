@@ -95,9 +95,29 @@ DIRECTOR_CARD_ROOT = "~/code/claude-toolkit/"
 CHECKOUT_ROOTS = ("~/claude-toolkit/", DIRECTOR_CARD_ROOT)
 
 
+def _is_under(path: Path, root: Path) -> bool:
+    """True when an existing ancestor of the path is the checkout folder itself.
+
+    The folders are compared by identity: a symlinked alias, a doubled slash, a
+    ".." part or another letter case spells the same checkout differently.
+    """
+    for folder in path.parents:
+        try:
+            if folder.samefile(root):
+                return True
+        except OSError:  # This ancestor does not exist.
+            continue
+    return False
+
+
 def _is_file_inside(candidate: Path, root: Path) -> bool:
-    """True for a file whose resolved target lies inside the resolved checkout."""
-    return candidate.is_file() and candidate.resolve().is_relative_to(root.resolve())
+    """True for a file whose resolved target lies inside the checkout."""
+    return candidate.is_file() and _is_under(candidate.resolve(), root)
+
+
+def _names_file_or_link(candidate: Path) -> bool:
+    """True for a file or any symlink, a dangling one included."""
+    return candidate.is_symlink() or candidate.is_file()
 
 
 def resolve_helper(abs_path: str, root: Path = ROOT) -> Path | None:
@@ -106,8 +126,11 @@ def resolve_helper(abs_path: str, root: Path = ROOT) -> Path | None:
     # holds a ".." part: that rest is joined to `root` and must be a file
     # inside the checkout. There is no suffix search for it, and every other
     # "~/" path resolves to None.
-    # Any other path is taken as written first; one written under `root` must
-    # also be a file inside the checkout, as must every suffix joined to `root`.
+    # Any other path is tried as written, then as each suffix joined to `root`,
+    # longest first. The first one that names a file or a symlink decides: under
+    # `root` it must be a file inside the checkout, else the path resolves to
+    # None. A shorter namesake never stands in for a link that leads outside.
+    # A file written outside the checkout is returned as it is.
     if abs_path.startswith("~/"):
         for checkout in CHECKOUT_ROOTS:
             if abs_path.startswith(checkout):
@@ -118,16 +141,15 @@ def resolve_helper(abs_path: str, root: Path = ROOT) -> Path | None:
                 return candidate if _is_file_inside(candidate, root) else None
         return None
     candidate = Path(abs_path)
-    if candidate.is_relative_to(root):
-        if _is_file_inside(candidate, root):
-            return candidate
-    elif candidate.is_file():
-        return candidate
+    if _names_file_or_link(candidate):
+        if _is_under(candidate, root):
+            return candidate if _is_file_inside(candidate, root) else None
+        return candidate if candidate.is_file() else None
     parts = Path(abs_path).parts
     for i in range(1, len(parts)):
         cand = root.joinpath(*parts[i:])
-        if _is_file_inside(cand, root):
-            return cand
+        if _names_file_or_link(cand):
+            return cand if _is_file_inside(cand, root) else None
     return None
 
 
@@ -217,6 +239,98 @@ def test_helper_symlinked_inside_the_checkout_resolves(tmp_path: Path) -> None:
         assert resolve_helper(str(link), checkout) == link
         missing = tmp_path / "missing" / "scripts" / "linked.sh"
         assert resolve_helper(str(missing), checkout) == link
+
+
+FILE_LINK = "skills/x/scripts/run.sh"
+FOLDER_LINK = "skills/y/scripts/run.sh"
+
+
+def _checkout_with_out_links(tmp_path: Path) -> Path:
+    """A checkout with two links that lead outside and a real scripts/run.sh.
+
+    The real file is the shorter namesake that must not stand in for a link.
+    """
+    root, outside = tmp_path / "checkout", tmp_path / "outside"
+    for folder in (root / "scripts", root / "skills/x/scripts", root / "skills/y", outside):
+        folder.mkdir(parents=True)
+    for helper in (root / "scripts" / "run.sh", outside / "run.sh"):
+        helper.write_text("", encoding="utf-8")
+    (root / FILE_LINK).symlink_to(outside / "run.sh")
+    (root / "skills/y/scripts").symlink_to(outside, target_is_directory=True)
+    for rest in (FILE_LINK, FOLDER_LINK):
+        assert (root / rest).samefile(outside / "run.sh"), rest
+    return root
+
+
+def test_file_link_out_does_not_yield_to_a_shorter_namesake(tmp_path: Path) -> None:
+    root = _checkout_with_out_links(tmp_path)
+    assert resolve_helper(str(root / FILE_LINK), root) is None
+
+
+def test_folder_link_out_does_not_yield_to_a_shorter_namesake(tmp_path: Path) -> None:
+    root = _checkout_with_out_links(tmp_path)
+    assert resolve_helper(str(root / FOLDER_LINK), root) is None
+
+
+def test_link_out_under_a_missing_prefix_does_not_yield(tmp_path: Path) -> None:
+    root = _checkout_with_out_links(tmp_path)
+    missing = tmp_path / "missing"
+    for rest in (FILE_LINK, FOLDER_LINK):
+        assert resolve_helper(str(missing / rest), root) is None, rest
+    # The suffix search itself still finds a real file.
+    assert resolve_helper(str(missing / "scripts/run.sh"), root) == root / "scripts/run.sh"
+
+
+def test_dangling_link_does_not_yield_to_a_shorter_namesake(tmp_path: Path) -> None:
+    root = _checkout_with_out_links(tmp_path)
+    rest = "skills/z/scripts/run.sh"
+    # The first link stands outside, while the checkout has no such link yet.
+    for base in (tmp_path / "elsewhere", root):
+        link = base / rest
+        link.parent.mkdir(parents=True)
+        link.symlink_to(tmp_path / "gone.sh")
+        assert resolve_helper(str(link), root) is None, link
+    assert resolve_helper(str(tmp_path / "missing" / rest), root) is None
+
+
+def test_link_out_as_written_does_not_yield_to_a_nested_namesake(tmp_path: Path) -> None:
+    root = _checkout_with_out_links(tmp_path)
+    for rest in (FILE_LINK, FOLDER_LINK):
+        # The suffix search would meet this real file before the link itself.
+        nested = root / root.name / rest
+        nested.parent.mkdir(parents=True)
+        nested.write_text("", encoding="utf-8")
+        assert resolve_helper(str(root / rest), root) is None, rest
+
+
+def _assert_same_rule_when_spelled(checkout: str, root: Path) -> None:
+    for rest in (FILE_LINK, FOLDER_LINK):
+        assert resolve_helper(f"{checkout}/{rest}", root) is None, rest
+    helper = resolve_helper(f"{checkout}/scripts/run.sh", root)
+    assert helper is not None and helper.samefile(root / "scripts/run.sh")
+
+
+def test_link_out_is_refused_through_an_alias_of_the_checkout(tmp_path: Path) -> None:
+    root, alias = _checkout_with_out_links(tmp_path), tmp_path / "alias"
+    alias.symlink_to(root, target_is_directory=True)
+    _assert_same_rule_when_spelled(str(alias), root)
+
+
+def test_link_out_is_refused_after_a_double_slash(tmp_path: Path) -> None:
+    root = _checkout_with_out_links(tmp_path)
+    _assert_same_rule_when_spelled(f"/{root}", root)
+
+
+def test_link_out_is_refused_through_a_parent_step(tmp_path: Path) -> None:
+    root = _checkout_with_out_links(tmp_path)
+    _assert_same_rule_when_spelled(f"{tmp_path}/outside/../checkout", root)
+
+
+def test_link_out_is_refused_in_another_letter_case(tmp_path: Path) -> None:
+    # Where letter case matters, this spelling names nothing and the suffix
+    # search gives the same answers.
+    root = _checkout_with_out_links(tmp_path)
+    _assert_same_rule_when_spelled(f"{tmp_path}/CHECKOUT", root)
 
 
 def test_home_relative_helper_is_read_after_any_character() -> None:

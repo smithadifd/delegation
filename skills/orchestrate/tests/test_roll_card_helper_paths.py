@@ -1,4 +1,4 @@
-"""Lint the ROLL card's helper paths and continuation-brief basename contract.
+"""Lint the ROLL and director cards' helper paths and the continuation-brief basename contract.
 
 Both tests read the card with its JIT files (`_seat_card.corpus_from`).
 Override inputs with ROLL_CARD_LINT_CARD / ROLL_CARD_LINT_LAUNCH_SEAT.
@@ -16,9 +16,10 @@ from _seat_card import corpus_from  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 ROLL_CARD = ROOT / "skills" / "orchestrate" / "references" / "seat-cards" / "roll.md"
+DIRECTOR_CARD = ROLL_CARD.with_name("director.md")
 LAUNCH_SEAT = ROOT / "scripts" / "launch-seat.sh"
 
-ABS_HELPER_RE = re.compile(r"(?:^|[\s`])(/[^\s`]+\.(?:py|sh))\b")
+ABS_HELPER_RE = re.compile(r"(?:^|[\s`])((?:/|~/)[^\s`]+\.(?:py|sh))\b")
 PLACEHOLDER_PREFIX = "/abs/"
 LAUNCHER_CASE_RE = re.compile(
     r'case "\$\{brief##\*/\}" in ([^)]+)\)\s*;;\s*\*\)\s*refuse '
@@ -61,6 +62,8 @@ def test_placeholder_abs_paths_are_not_helper_paths() -> None:
         "Nested traversal: /abs/./../Users/nobody/x.sh\n"
         "Current directory segment: /abs/./x.sh\n"
         "Lookalike: /absolute/missing-helper.sh\n"
+        "Home form: `~/claude-toolkit/scripts/checkin.sh`\n"
+        "`python3 ~/claude-toolkit/skills/_lib/sot_rows.py`\n"
     )
     paths = absolute_helper_paths(text)
     for example in ("/abs/x.sh", "/abs/out.txt"):
@@ -71,11 +74,18 @@ def test_placeholder_abs_paths_are_not_helper_paths() -> None:
         "/abs/./../Users/nobody/x.sh",
         "/abs/./x.sh",
         "/absolute/missing-helper.sh",
+        "~/claude-toolkit/scripts/checkin.sh",
+        "~/claude-toolkit/skills/_lib/sot_rows.py",
     ):
         assert helper in paths, f"{helper} must remain subject to the helper-path lint"
 
 
 def resolve_helper(abs_path: str, root: Path = ROOT) -> Path | None:
+    # A home-relative checkout path names a file of the checkout under test,
+    # never of the runner's home, and no other suffix match may stand in.
+    if abs_path.startswith("~/claude-toolkit/"):
+        candidate = root / abs_path.removeprefix("~/claude-toolkit/")
+        return candidate if candidate.is_file() else None
     candidate = Path(abs_path)
     if candidate.is_file():
         return candidate
@@ -85,6 +95,17 @@ def resolve_helper(abs_path: str, root: Path = ROOT) -> Path | None:
         if cand.is_file():
             return cand
     return None
+
+
+def test_home_relative_helper_requires_its_full_checkout_path(tmp_path: Path) -> None:
+    helper = tmp_path / "scripts" / "checkin.sh"
+    helper.parent.mkdir()
+    helper.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    assert resolve_helper("~/claude-toolkit/scripts/checkin.sh", tmp_path) == helper
+    assert resolve_helper("~/claude-toolkit/nowhere/scripts/checkin.sh", tmp_path) is None, (
+        "a shorter existing suffix must not resolve a missing home-relative helper"
+    )
 
 
 def card_basename_set(text: str) -> set[str]:
@@ -108,7 +129,7 @@ def launcher_basename_set(text: str) -> set[str]:
 def test_roll_card_absolute_helper_paths_exist() -> None:
     text = corpus_from(_card_path())
     paths = absolute_helper_paths(text)
-    assert paths, "ROLL card cites no absolute .py/.sh helper paths"
+    assert paths, "ROLL card cites no cwd-independent .py/.sh helper paths"
     missing: list[str] = []
     for path in paths:
         resolved = resolve_helper(path)
@@ -117,7 +138,18 @@ def test_roll_card_absolute_helper_paths_exist() -> None:
             missing.append(path)
         else:
             print(f"OK {path} -> {resolved}")
-    assert missing == [], f"absolute helper paths missing: {missing}"
+    assert missing == [], f"cwd-independent helper paths missing: {missing}"
+
+
+def test_director_card_home_relative_helper_paths_exist():
+    paths = [
+        path
+        for path in absolute_helper_paths(corpus_from(DIRECTOR_CARD))
+        if path.startswith("~/")
+    ]
+    assert paths, "director card cites no home-relative .py/.sh helper paths"
+    missing = [path for path in paths if resolve_helper(path) is None]
+    assert missing == [], f"director card helper paths missing: {missing}"
 
 
 def test_roll_card_continuation_basenames_match_launch_seat() -> None:

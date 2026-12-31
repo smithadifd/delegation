@@ -19,8 +19,14 @@ ROLL_CARD = ROOT / "skills" / "orchestrate" / "references" / "seat-cards" / "rol
 DIRECTOR_CARD = ROLL_CARD.with_name("director.md")
 LAUNCH_SEAT = ROOT / "scripts" / "launch-seat.sh"
 
+# An absolute path is read at the start or after one of these characters.
 ABS_HELPER_RE = re.compile(
-    r"""(?:^|[\s`"(*=])((?:/|~/)[^\s`]+\.(?:py|sh))(?!\.?[\w-])"""
+    r"""(?:^|[\s`"(*=])(/[^\s`]+\.(?:py|sh))(?!\.?[\w-])"""
+)
+# A "~/" path is read wherever it starts, whatever stands before it. The match
+# is a lookahead so that every "~/" is tried, and a path stops before the next.
+HOME_HELPER_RE = re.compile(
+    r"""(?=(~/(?:(?!~/)[^\s`])+\.(?:py|sh))(?!\.?[\w-]))"""
 )
 PLACEHOLDER_PREFIX = "/abs/"
 LAUNCHER_CASE_RE = re.compile(
@@ -44,7 +50,7 @@ def _launch_seat_path() -> Path:
 
 def absolute_helper_paths(text: str) -> list[str]:
     seen: list[str] = []
-    for path in ABS_HELPER_RE.findall(text):
+    for path in ABS_HELPER_RE.findall(text) + HOME_HELPER_RE.findall(text):
         # Card prose may show a generic, normalised example path.
         if path.startswith(PLACEHOLDER_PREFIX) and not any(
             segment in {".", ".."} for segment in path.split("/")
@@ -167,18 +173,43 @@ def test_home_relative_helper_stays_inside_the_checkout(tmp_path: Path) -> None:
     assert resolve_helper(f"~/claude-toolkit/{outside}", root) is None
 
 
-def test_helper_path_is_read_after_punctuation() -> None:
+def test_home_relative_helper_is_read_after_any_character() -> None:
     for text in (
+        "~/other/a.sh",
         '"~/other/a.sh"',
         "(~/other/a.sh)",
         "**~/other/a.sh**",
         "X=~/other/a.sh",
+        "'~/other/a.sh'",
+        "[~/other/a.sh]",
+        "<~/other/a.sh>",
+        "x~/other/a.sh",
+        "/abs/x.sh:~/other/a.sh",
     ):
         assert absolute_helper_paths(text) == ["~/other/a.sh"], text
+    assert absolute_helper_paths("~/other/a.sh,~/other/b.py") == [
+        "~/other/a.sh",
+        "~/other/b.py",
+    ]
+
+
+def test_absolute_helper_is_read_after_punctuation() -> None:
+    for text in (
+        '"/other/a.sh"',
+        "(/other/a.sh)",
+        "**/other/a.sh**",
+        "X=/other/a.sh",
+    ):
+        assert absolute_helper_paths(text) == ["/other/a.sh"], text
 
 
 def test_longer_file_name_is_not_read_as_a_helper() -> None:
-    for text in ("~/other/checkin.sh.bak", "~/other/checkin.sh-old"):
+    for text in (
+        "~/other/checkin.sh.bak",
+        "~/other/checkin.sh-old",
+        "/other/checkin.sh.bak",
+        "/other/checkin.sh-old",
+    ):
         assert absolute_helper_paths(text) == [], text
     assert absolute_helper_paths("Run ~/other/checkin.sh.") == ["~/other/checkin.sh"]
 

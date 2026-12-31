@@ -19,7 +19,9 @@ ROLL_CARD = ROOT / "skills" / "orchestrate" / "references" / "seat-cards" / "rol
 DIRECTOR_CARD = ROLL_CARD.with_name("director.md")
 LAUNCH_SEAT = ROOT / "scripts" / "launch-seat.sh"
 
-ABS_HELPER_RE = re.compile(r"(?:^|[\s`])((?:/|~/)[^\s`]+\.(?:py|sh))\b")
+ABS_HELPER_RE = re.compile(
+    r"""(?:^|[\s`"(*=])((?:/|~/)[^\s`]+\.(?:py|sh))(?!\.?[\w-])"""
+)
 PLACEHOLDER_PREFIX = "/abs/"
 LAUNCHER_CASE_RE = re.compile(
     r'case "\$\{brief##\*/\}" in ([^)]+)\)\s*;;\s*\*\)\s*refuse '
@@ -80,12 +82,28 @@ def test_placeholder_abs_paths_are_not_helper_paths() -> None:
         assert helper in paths, f"{helper} must remain subject to the helper-path lint"
 
 
+# The director card writes this checkout root, for the two helpers in its
+# reply-watch command.
+DIRECTOR_CARD_ROOT = "~/code/claude-toolkit/"
+# The home-relative checkout roots a card may write.
+CHECKOUT_ROOTS = ("~/claude-toolkit/", DIRECTOR_CARD_ROOT)
+
+
 def resolve_helper(abs_path: str, root: Path = ROOT) -> Path | None:
-    # A home-relative checkout path names a file of the checkout under test,
-    # never of the runner's home, and no other suffix match may stand in.
-    if abs_path.startswith("~/claude-toolkit/"):
-        candidate = root / abs_path.removeprefix("~/claude-toolkit/")
-        return candidate if candidate.is_file() else None
+    # A path starting "~/" resolves only when it starts with a root in
+    # CHECKOUT_ROOTS and what follows that root neither starts with "/" nor
+    # holds a ".." part: that rest is joined to `root` and must be a file.
+    # There is no suffix search for it, and every other "~/" path resolves to
+    # None.
+    if abs_path.startswith("~/"):
+        for checkout in CHECKOUT_ROOTS:
+            if abs_path.startswith(checkout):
+                rest = abs_path.removeprefix(checkout)
+                if rest.startswith("/") or ".." in rest.split("/"):
+                    return None
+                candidate = root / rest
+                return candidate if candidate.is_file() else None
+        return None
     candidate = Path(abs_path)
     if candidate.is_file():
         return candidate
@@ -106,6 +124,63 @@ def test_home_relative_helper_requires_its_full_checkout_path(tmp_path: Path) ->
     assert resolve_helper("~/claude-toolkit/nowhere/scripts/checkin.sh", tmp_path) is None, (
         "a shorter existing suffix must not resolve a missing home-relative helper"
     )
+
+
+def _checkout_with_helpers(root: Path) -> Path:
+    scripts = root / "scripts"
+    scripts.mkdir()
+    for name in ("checkin.sh", "wait-reply.py"):
+        (scripts / name).write_text("", encoding="utf-8")
+    return scripts
+
+
+def test_home_relative_helper_refuses_another_checkout_name(tmp_path: Path) -> None:
+    scripts = _checkout_with_helpers(tmp_path)
+
+    assert resolve_helper("~/claude-toolkit/scripts/checkin.sh", tmp_path) == (
+        scripts / "checkin.sh"
+    )
+    assert resolve_helper("~/claude-toolkit-old/scripts/checkin.sh", tmp_path) is None
+    assert resolve_helper("~/code/missing/scripts/wait-reply.py", tmp_path) is None
+
+
+def test_home_relative_helper_resolves_the_listed_root(tmp_path: Path) -> None:
+    scripts = _checkout_with_helpers(tmp_path)
+
+    assert resolve_helper(DIRECTOR_CARD_ROOT + "scripts/wait-reply.py", tmp_path) == (
+        scripts / "wait-reply.py"
+    )
+    assert (
+        resolve_helper(DIRECTOR_CARD_ROOT + "missing/scripts/wait-reply.py", tmp_path)
+        is None
+    ), "a listed root must not fall back to a shorter existing suffix"
+
+
+def test_home_relative_helper_stays_inside_the_checkout(tmp_path: Path) -> None:
+    root, other = tmp_path / "checkout", tmp_path / "other"
+    for folder in (root, other):
+        folder.mkdir()
+        _checkout_with_helpers(folder)
+    outside = other / "scripts" / "checkin.sh"
+
+    assert resolve_helper("~/claude-toolkit/../other/scripts/checkin.sh", root) is None
+    assert resolve_helper(f"~/claude-toolkit/{outside}", root) is None
+
+
+def test_helper_path_is_read_after_punctuation() -> None:
+    for text in (
+        '"~/other/a.sh"',
+        "(~/other/a.sh)",
+        "**~/other/a.sh**",
+        "X=~/other/a.sh",
+    ):
+        assert absolute_helper_paths(text) == ["~/other/a.sh"], text
+
+
+def test_longer_file_name_is_not_read_as_a_helper() -> None:
+    for text in ("~/other/checkin.sh.bak", "~/other/checkin.sh-old"):
+        assert absolute_helper_paths(text) == [], text
+    assert absolute_helper_paths("Run ~/other/checkin.sh.") == ["~/other/checkin.sh"]
 
 
 def card_basename_set(text: str) -> set[str]:

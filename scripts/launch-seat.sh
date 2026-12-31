@@ -7,8 +7,11 @@ SWEEP_HELPER="$SCRIPT_DIR/worktree-sweep.py"
 source "$SCRIPT_DIR/model-selection.sh"
 source "$SCRIPT_DIR/lib/sandbox-envelope.sh"
 # Every cmux call below is built by a named function in this file. Without the
-# whole file the launcher stops here, before any cmux call.
-if ! source "$SCRIPT_DIR/cmux-calls.sh" 2>/dev/null ||
+# whole file the launcher stops here, before any cmux call. The file is tested
+# before it is sourced: under set -e, bash 3.2 leaves the script with no message
+# when source cannot open a file, even inside a condition.
+if [ ! -f "$SCRIPT_DIR/cmux-calls.sh" ] || [ ! -r "$SCRIPT_DIR/cmux-calls.sh" ] ||
+  ! source "$SCRIPT_DIR/cmux-calls.sh" 2>/dev/null ||
   ! declare -F cmux_calls_complete >/dev/null; then
   printf 'launch_seat_cmux_calls_unreadable: %s could not be loaded; no cmux call made\n' \
     "$SCRIPT_DIR/cmux-calls.sh" >&2

@@ -8,9 +8,9 @@ What these tests check:
 - With its calls file, each of launch-seat.sh, safe-send.sh and
   watch-pane-prompt.py makes the calls listed here on a fake cmux. When a calls
   file a caller needs is missing, is a directory, has no read permission, is
-  cut short or fails at its last line, the caller stops with a named refusal
-  before any cmux call. launch-seat.sh also refuses a calls file that is not
-  a regular file.
+  cut short between two functions or returns an error at its last line, the
+  caller stops with a named refusal before any cmux call. launch-seat.sh also
+  refuses a calls file that is not a regular file.
 - The same holds for one missing or broken function in an otherwise whole file:
   for launch-seat.sh each function of the shell file, for safe-send.sh the two
   it uses, for the watcher each function of the Python file. A send or send-key

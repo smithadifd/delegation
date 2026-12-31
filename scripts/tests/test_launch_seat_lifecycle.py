@@ -2963,7 +2963,7 @@ class RetireSessionLifecycleTests(unittest.TestCase):
                     copied = fixture.root / "scripts"
                     (copied / "lib").mkdir(parents=True)
                     shutil.copy2(original, copied / "launch-seat.sh")
-                    for name in ("safe-send.sh", "model-selection.sh", "model-identity.sh"):
+                    for name in ("safe-send.sh", "model-selection.sh", "model-identity.sh", "cmux-calls.sh"):
                         shutil.copy2(ROOT / "scripts" / name, copied / name)
                     shutil.copy2(
                         ROOT / "scripts" / "lib" / "sandbox-envelope.sh",
@@ -4082,6 +4082,7 @@ class RetireSessionLifecycleTests(unittest.TestCase):
                 copied.mkdir()
                 shutil.copy2(original, copied / "launch-seat.sh")
                 shutil.copy2(ROOT / "scripts" / "safe-send.sh", copied / "safe-send.sh")
+                shutil.copy2(ROOT / "scripts" / "cmux-calls.sh", copied / "cmux-calls.sh")
                 shutil.copy2(ROOT / "scripts" / "model-selection.sh", copied / "model-selection.sh")
                 shutil.copy2(ROOT / "scripts" / "model-identity.sh", copied / "model-identity.sh")
                 (copied / "lib").mkdir()

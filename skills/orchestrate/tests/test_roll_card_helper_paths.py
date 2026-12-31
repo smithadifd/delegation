@@ -95,12 +95,19 @@ DIRECTOR_CARD_ROOT = "~/code/claude-toolkit/"
 CHECKOUT_ROOTS = ("~/claude-toolkit/", DIRECTOR_CARD_ROOT)
 
 
+def _is_file_inside(candidate: Path, root: Path) -> bool:
+    """True for a file whose resolved target lies inside the resolved checkout."""
+    return candidate.is_file() and candidate.resolve().is_relative_to(root.resolve())
+
+
 def resolve_helper(abs_path: str, root: Path = ROOT) -> Path | None:
     # A path starting "~/" resolves only when it starts with a root in
     # CHECKOUT_ROOTS and what follows that root neither starts with "/" nor
-    # holds a ".." part: that rest is joined to `root` and must be a file.
-    # There is no suffix search for it, and every other "~/" path resolves to
-    # None.
+    # holds a ".." part: that rest is joined to `root` and must be a file
+    # inside the checkout. There is no suffix search for it, and every other
+    # "~/" path resolves to None.
+    # Any other path is taken as written first; one written under `root` must
+    # also be a file inside the checkout, as must every suffix joined to `root`.
     if abs_path.startswith("~/"):
         for checkout in CHECKOUT_ROOTS:
             if abs_path.startswith(checkout):
@@ -108,15 +115,18 @@ def resolve_helper(abs_path: str, root: Path = ROOT) -> Path | None:
                 if rest.startswith("/") or ".." in rest.split("/"):
                     return None
                 candidate = root / rest
-                return candidate if candidate.is_file() else None
+                return candidate if _is_file_inside(candidate, root) else None
         return None
     candidate = Path(abs_path)
-    if candidate.is_file():
+    if candidate.is_relative_to(root):
+        if _is_file_inside(candidate, root):
+            return candidate
+    elif candidate.is_file():
         return candidate
     parts = Path(abs_path).parts
     for i in range(1, len(parts)):
         cand = root.joinpath(*parts[i:])
-        if cand.is_file():
+        if _is_file_inside(cand, root):
             return cand
     return None
 
@@ -171,6 +181,42 @@ def test_home_relative_helper_stays_inside_the_checkout(tmp_path: Path) -> None:
 
     assert resolve_helper("~/claude-toolkit/../other/scripts/checkin.sh", root) is None
     assert resolve_helper(f"~/claude-toolkit/{outside}", root) is None
+
+
+def test_helper_symlinked_out_of_the_checkout_does_not_resolve(tmp_path: Path) -> None:
+    root, outside = tmp_path / "checkout", tmp_path / "outside"
+    root.mkdir()
+    outside.mkdir()
+    scripts = _checkout_with_helpers(root)
+    (outside / "tool.sh").write_text("", encoding="utf-8")
+    (scripts / "tool.sh").symlink_to(outside / "tool.sh")
+    (root / "linked").symlink_to(outside, target_is_directory=True)
+
+    for rest in ("scripts/tool.sh", "linked/tool.sh"):
+        assert (root / rest).is_file(), rest
+        assert resolve_helper(f"~/claude-toolkit/{rest}", root) is None, rest
+        assert resolve_helper(str(root / rest), root) is None, rest
+        # Written elsewhere and missing there, so only the suffix search applies.
+        assert resolve_helper(str(tmp_path / "missing" / rest), root) is None, rest
+
+    # A path written outside the checkout is not held to the rule.
+    assert resolve_helper(str(outside / "tool.sh"), root) == outside / "tool.sh"
+
+
+def test_helper_symlinked_inside_the_checkout_resolves(tmp_path: Path) -> None:
+    root, alias = tmp_path / "checkout", tmp_path / "alias"
+    root.mkdir()
+    scripts = _checkout_with_helpers(root)
+    (scripts / "linked.sh").symlink_to(scripts / "checkin.sh")
+    alias.symlink_to(root, target_is_directory=True)
+
+    # The second checkout path is itself a symlink to the first.
+    for checkout in (root, alias):
+        link = checkout / "scripts" / "linked.sh"
+        assert resolve_helper("~/claude-toolkit/scripts/linked.sh", checkout) == link
+        assert resolve_helper(str(link), checkout) == link
+        missing = tmp_path / "missing" / "scripts" / "linked.sh"
+        assert resolve_helper(str(missing), checkout) == link
 
 
 def test_home_relative_helper_is_read_after_any_character() -> None:

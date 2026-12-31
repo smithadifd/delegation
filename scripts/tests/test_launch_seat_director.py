@@ -2063,7 +2063,7 @@ def test_launcher_accepts_the_launch_shape_the_director_card_names() -> None:
 
 
 DIRECTOR_SUCCESSOR_FORM = (
-    "/Users/andrew/claude-toolkit/scripts/launch-seat.sh launch --kind "
+    "~/claude-toolkit/scripts/launch-seat.sh launch --kind "
     "continuation --mode unattended --mandate <mandate-abs-path> --harness claude "
     "--model 'claude-opus-5-5' --effort <level> --worktree "
     "<repo-abs-path>:<worktree-abs-path> --brief "

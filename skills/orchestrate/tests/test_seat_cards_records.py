@@ -7,6 +7,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 CHECKIN_ABS = "/Users/andrew/claude-toolkit/scripts/checkin.sh"
 TOOLKIT_ABS = CHECKIN_ABS.removesuffix("/scripts/checkin.sh")
+# The ROLL and director cards name the checkout home-relative; CHART and MERGE do not.
+CHECKIN_HOME = "~/claude-toolkit/scripts/checkin.sh"
 CHART_QUEUE = ROOT / "skills" / "chart-wave" / "references" / "14-step-4-write-queue.md"
 CHART_CEREMONY = (
     ROOT / "skills" / "chart-wave" / "references" / "00-ceremony-and-merge-class.md"
@@ -450,12 +452,12 @@ def test_roll_card_preserves_complete_continuation_and_close_commands():
         "ROLL stop rules must contain the complete paragraph, not an ellipsis"
     )
     assert (
-        "/Users/andrew/claude-toolkit/scripts/launch-seat.sh launch "
+        "~/claude-toolkit/scripts/launch-seat.sh launch "
         "--kind CLOSE --harness claude --model 'claude-opus-5-5' "
         "--effort <level> --worktree <foundry-primary>:<close-worktree> "
         "--brief <handoff-path> --scratch <wave-scratch> --name <close-seat>"
         in _flat(close_receipt)
-    ), "ROLL close receipt must retain the full absolute CLOSE launch command"
+    ), "ROLL close receipt must retain the full CLOSE launch command"
     assert "builder_return_check.py" in core_stop, (
         "the ROLL core's stop rules must retain the builder-return gate"
     )
@@ -685,7 +687,7 @@ def test_roll_card_runs_the_item_bound_line_roll_land_printed():
         "`MERGE-ASK`" in flat
     )
     assert (
-        "/Users/andrew/claude-toolkit/scripts/merge-pr.sh <PR URL> <full sha> "
+        "~/claude-toolkit/scripts/merge-pr.sh <PR URL> <full sha> "
         "--items <row id>" in flat
     )
     assert "after a branch update replace only its SHA" in flat
@@ -1381,7 +1383,9 @@ def test_director_card_tick_reads_lineage_and_watcher_records():
     )
 
 
-def assert_supervised_seat_card_documents_checkin_protocol(card: Path | str) -> None:
+def assert_supervised_seat_card_documents_checkin_protocol(
+    card: Path | str, checkin: str = CHECKIN_ABS
+) -> None:
     if isinstance(card, Path):
         text = card.read_text(encoding="utf-8")
         card_name = card.name
@@ -1409,7 +1413,7 @@ def assert_supervised_seat_card_documents_checkin_protocol(card: Path | str) -> 
     ), (
         f"{card_name} must keep packet final and the part-path notice as SendMessage"
     )
-    assert f"`{CHECKIN_ABS} <director-scratch> <seat> <state> <ask> [" in channel, (
+    assert f"`{checkin} <director-scratch> <seat> <state> <ask> [" in channel, (
         f"{card_name} must specify the check-in line format (time from `date`, seat id, state, one-line ask)"
     )
     assert (
@@ -1438,7 +1442,7 @@ def assert_supervised_seat_card_documents_checkin_protocol(card: Path | str) -> 
 
 
 def test_roll_card_documents_checkin_protocol():
-    assert_supervised_seat_card_documents_checkin_protocol(ROLL_CARD)
+    assert_supervised_seat_card_documents_checkin_protocol(ROLL_CARD, CHECKIN_HOME)
 
 
 def test_chart_card_documents_checkin_protocol():
@@ -1456,8 +1460,8 @@ def test_roll_card_checkin_command_is_accepted_for_a_blocking_ask(tmp_path: Path
     import hashlib
 
     text = _flat(_roll())
-    match = re.search(r"`(" + re.escape(CHECKIN_ABS) + r" [^`]+)`", text)
-    assert match, "roll card must show the absolute checkin.sh command"
+    match = re.search(r"`(" + re.escape(CHECKIN_HOME) + r" [^`]+)`", text)
+    assert match, "roll card must show the home-relative checkin.sh command"
     tokens = match.group(1).replace("[", "").replace("]", "").split()
     director = tmp_path / "director"
     watch = tmp_path / "watch"
@@ -1503,9 +1507,9 @@ def test_director_card_documents_checkin_protocol():
         "director card tick protocol must name <director-scratch>/checkins.md"
     )
     assert (
-        f"`bash {CHECKIN_ABS} --tick <director-scratch>`" in tick
+        f"`bash {CHECKIN_HOME} --tick <director-scratch>`" in tick
         and "relay each `ASK <seat>: <ask>` line it prints by `SendMessage`" in tick
-        and f"`bash {CHECKIN_ABS} --ack <director-scratch> <cursor>`" in tick
+        and f"`bash {CHECKIN_HOME} --ack <director-scratch> <cursor>`" in tick
         and "`CURSOR`" in tick
         and "`UNPARSED:`" in tick
     ), (
@@ -1522,7 +1526,7 @@ def test_director_card_documents_checkin_protocol():
     assert "<director-scratch>/checkins.md" in channel, (
         "director card Channel must name <director-scratch>/checkins.md"
     )
-    assert f"supervised seats write them with `{CHECKIN_ABS}`" in channel, (
+    assert f"supervised seats write them with `{CHECKIN_HOME}`" in channel, (
         "director card Channel must state supervised seats write check-ins with scripts/checkin.sh"
     )
     assert "tick step 0 runs its `--tick` mode, relays, then `--ack`" in channel, (
@@ -1883,14 +1887,18 @@ def test_chart_intent_contracts_park_shape_carries_cause_with_the_four_values():
     )
 
 
-SUPERVISED_CARDS = (ROLL_CARD, CHART_CARD, DIRECTOR_CARD)
+SUPERVISED_CARDS = (
+    (ROLL_CARD, CHECKIN_HOME),
+    (CHART_CARD, CHECKIN_ABS),
+    (DIRECTOR_CARD, CHECKIN_HOME),
+)
 
 
-def test_supervised_cards_invoke_checkin_by_absolute_path():
+def test_supervised_cards_invoke_checkin_by_cwd_independent_path():
     # A seat can start in any --cwd, so a repo-relative scripts/checkin.sh exits 127 there.
-    for card in SUPERVISED_CARDS:
+    for card, checkin in SUPERVISED_CARDS:
         text = card.read_text(encoding="utf-8")
-        assert CHECKIN_ABS in text, f"{card.name} must invoke checkin.sh by its absolute path"
+        assert checkin in text, f"{card.name} must invoke checkin.sh as {checkin}"
         bare = re.findall(r"(?<![/\w])scripts/checkin\.sh", text)
         assert not bare, f"{card.name} must not use the repo-relative scripts/checkin.sh ({len(bare)} found)"
 
@@ -2345,4 +2353,75 @@ def test_merge_instruction_does_not_teach_raw_merge(path):
     text = (ROOT / path).read_text(encoding="utf-8")
     assert re.search(r"gh\s+pr\s+merge\b", text) is None, (
         f"{path} teaches a raw merge instead of scripts/merge-pr.sh"
+    )
+
+
+# Each count is the number of places the document names the checkout command.
+HOME_FORM_COUNTS = {
+    "skills/orchestrate/references/seat-cards/roll.md": {
+        "~/claude-toolkit/scripts/checkin.sh": 1,
+        "~/claude-toolkit/skills/_lib/sot_rows.py": 1,
+        "~/claude-toolkit/launchd-kit/notify-owner.sh": 1,
+        "~/claude-toolkit/scripts/merge-pr.sh": 1,
+        "~/claude-toolkit/scripts/lanes/spawn_ledger.py": 2,
+    },
+    "skills/orchestrate/references/seat-cards/director.md": {
+        "~/claude-toolkit/scripts/checkin.sh": 4,
+        "~/claude-toolkit/scripts/ledger-drift.py": 1,
+        "~/claude-toolkit/scripts/launch-seat.sh": 1,
+        "~/claude-toolkit/scripts/row-item.sh": 1,
+    },
+    "skills/orchestrate/references/seat-cards/roll-wrap.md": {
+        "~/claude-toolkit/scripts/launch-seat.sh": 1,
+        "~/claude-toolkit/skills/orchestrate/packet_writer.py": 1,
+        "~/claude-toolkit/skills/orchestrate/packet_final_target.py": 1,
+    },
+    "skills/orchestrate/references/seat-cards/roll-close.md": {
+        "~/claude-toolkit/scripts/launch-seat.sh": 1,
+    },
+    "skills/orchestrate/references/seat-cards/roll-retire.md": {
+        "~/claude-toolkit/scripts/launch-seat.sh": 1,
+    },
+    "skills/launch-seat/references/07-rails.md": {
+        "`Bash(~/claude-toolkit/scripts/launch-seat.sh:*)`": 1,
+    },
+}
+
+
+@pytest.mark.parametrize("rel", sorted(HOME_FORM_COUNTS))
+def test_walk_seat_documents_name_the_checkout_home_relative(rel: str):
+    text = (ROOT / rel).read_text(encoding="utf-8")
+    assert f"{TOOLKIT_ABS}/" not in text, f"{rel} still names the checkout by a full home path"
+    expected = HOME_FORM_COUNTS[rel]
+    found = {fragment: text.count(fragment) for fragment in expected}
+    assert found == expected, f"{rel} home-relative command counts differ"
+
+
+# No record-only exception, so neither card may allow one.
+RECORD_ONLY_DOCS_LAST_SENTENCE = (
+    "Record-only docs need both families too: no record-only exception, "
+    "whatever the cited section says."
+)
+TRUST_LADDER_CITE = (
+    "`skills/_lib/standards/trust-ladder.md` § 4. Instantiation III — /orchestrate merge classes"
+)
+
+
+def test_roll_card_record_only_docs_need_both_families():
+    line = (
+        f"Ceremony cuts: {TRUST_LADDER_CITE}. Pinned merges replace receipt-only update rounds. "
+        f"{RECORD_ONLY_DOCS_LAST_SENTENCE}"
+    )
+    assert line in ROLL_CARD.read_text(encoding="utf-8").splitlines(), (
+        "the ROLL card must say record-only docs need both families"
+    )
+
+
+def test_director_card_record_only_docs_need_both_families():
+    line = (
+        f"{TRUST_LADDER_CITE}; pinned merges replace receipt-only update rounds. "
+        f"{RECORD_ONLY_DOCS_LAST_SENTENCE}"
+    )
+    assert line in DIRECTOR_CARD.read_text(encoding="utf-8").splitlines(), (
+        "the director card must say record-only docs need both families"
     )

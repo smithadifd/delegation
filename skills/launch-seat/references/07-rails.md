@@ -33,7 +33,7 @@
   `send`. See 08-known-failures.md for the recorded incident; root cause OPEN.
 
 - Andrew may add
-  `Bash(/Users/andrew/claude-toolkit/scripts/launch-seat.sh:*)` to
+  `Bash(~/claude-toolkit/scripts/launch-seat.sh:*)` to
   `permissions.allow` by his own hand. That is his gate. Never write or grant
   this permission from the skill or script.
 - `--lint <cmd>` is the CW14 attachment seam and runs before launch when

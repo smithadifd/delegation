@@ -1804,8 +1804,9 @@ class WatchedChartOneSeatTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(markers(target), [])
                 rows = (target / "context.tsv").read_text(encoding="utf-8").splitlines()
-                self.assertEqual(len(rows), 1)
-                self.assertEqual(rows[0].split("\t")[1], "launch")
+                # No directive row; a first reading this large does warn of growth.
+                self.assertEqual([row.split("\t")[1] for row in rows],
+                                 ["launch", "GROWTH-WARN"])
 
     def test_roll_watcher_uses_new_default_and_per_launch_override(self) -> None:
         result, target = self.seat.watch(
@@ -2100,6 +2101,10 @@ class DesignSeatTests(unittest.TestCase):
         ledger = target.parent / "launch-ledger.tsv"
         fields = ledger.read_text(encoding="utf-8").strip().split("\t")
         self.assertEqual(fields[11], "design")
+        sent = self.seat.cmux_log.read_text(encoding="utf-8")
+        self.assertIn("Watcher scratch: ", sent)
+        self.assertNotIn("--growth-warn", sent,
+                         "a design seat gets no growth warning, so none is waited for")
 
 
 if __name__ == "__main__":

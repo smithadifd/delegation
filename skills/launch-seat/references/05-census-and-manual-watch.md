@@ -12,14 +12,19 @@ in the foreground only for a seat started outside the launcher's automatic
 path. It waits for `done.txt` or the next `ask-<n>.md`; answer an ask by writing
 the corresponding `reply-<n>.md` yourself. With `--session-id <uuid> --label
 <row> [--model <pinned id>]` the same watch also measures the seat's context
-between polls and writes `<scratch>/WRAP` and `<scratch>/STOP`. The defaults
+between polls and writes `<scratch>/WRAP` and `<scratch>/STOP`, and
+`<scratch>/GROWTH-WARN` for a context that fills fast. The `--growth-warn` wait
+(`02-watchers-and-receipts.md`) needs `<scratch>/watcher.pid`, which only the
+launcher's detached watcher writes, so it ends at once beside a foreground
+watch; read `GROWTH-WARN` there instead. The defaults
 come from the shared `skills/_lib/model-windows.tsv` table: standard Claude
 models use STOP 200000 and WRAP 150000; ROLL and `--kind continuation` launches
 on one-million-token models use STOP 360000 and WRAP 300000; the launcher checks
 only the kind and the window, not the predecessor's kind, so every
 one-million-token continuation gets these rails. Other watched work on those
 models uses WRAP 240000.
-Self-contained work records context without either directive. `--wrap N` applies
+Self-contained work records context without either directive (growth warnings
+still apply). `--wrap N` applies
 to ROLL and continuation launches; it overrides WRAP and sets STOP to
 `N + 60000`. The launcher refuses
 an override whose STOP would exceed the model window.

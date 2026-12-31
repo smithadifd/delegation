@@ -1972,7 +1972,10 @@ cleanup_watch_scratch_if_unowned() {
     "$watch_scratch/watcher.ready" \
     "$watch_scratch/watcher.out" \
     "$watch_scratch/WRAP" \
-    "$watch_scratch/STOP"
+    "$watch_scratch/STOP" \
+    "$watch_scratch/GROWTH-WARN" \
+    "$watch_scratch/GROWTH-WARN.seen" \
+    "$watch_scratch/growth-wait.lock"
   rmdir "$watch_scratch" 2>/dev/null || true
 }
 
@@ -4128,7 +4131,9 @@ Context-watch mode:
   short ref or the workspace UUID (a launch whose pointer send failed arms
   its watcher by UUID, which no retire can reassign).
   --design (ROLL only, never with --wrap-tokens): measure and record
-  context.tsv, but never write WRAP or STOP.
+  context.tsv, but never write WRAP, STOP or GROWTH-WARN.
+  GROWTH-WARN holds this session's fast-context-growth rows from context.tsv;
+  `wait-reply.py <dir> --growth-warn <handoff-packet>` waits for them.
 
 Exit codes:
   0   success: an answer or done receipt arrived
@@ -4210,6 +4215,23 @@ wrapped_successor_ready() {
         target_count == 1 && successor_count == 1 && successor_line > target_line)
     }
   ' <(effective_lifecycle_rows "$lifecycle" "$root/launch-ledger.tsv") "$root/launch-ledger.tsv"
+}
+
+# Copy this session's GROWTH-WARN rows from context.tsv to <watch>/GROWTH-WARN,
+# whoever wrote them: one "<time> <warning>" line each. The file holds every
+# warning so far, so a second trigger changes it, and it is replaced whole.
+write_growth_warn() {
+  local watch="$1" session="$2" warnings current=""
+  [ -f "$watch/context.tsv" ] || return 0
+  warnings=$(awk -F '\t' -v session="session=$session" \
+    'NF == 7 && $2 == "GROWTH-WARN" && $6 == session { print $1 " " $7 }' \
+    "$watch/context.tsv") || return 1
+  [ -n "$warnings" ] || return 0
+  [ ! -f "$watch/GROWTH-WARN" ] || current=$(cat "$watch/GROWTH-WARN")
+  [ "$current" != "$warnings" ] || return 0
+  rm -f -- "$watch/.GROWTH-WARN.tmp" &&
+    printf '%s\n' "$warnings" >"$watch/.GROWTH-WARN.tmp" &&
+    mv -f -- "$watch/.GROWTH-WARN.tmp" "$watch/GROWTH-WARN"
 }
 
 # Context watcher. Polls the scratch directory until a reply arrives, the
@@ -4451,6 +4473,7 @@ watch_command() {
   local prompt_notifier=${LAUNCH_SEAT_NEEDS_ANDREW:-"$SCRIPT_DIR/../launchd-kit/notify-owner.sh"}
   local pane_status_file="$scratch/.pane-status" pane_state=unknown pane_reason=no_workspace pane_workspace=-
   local pane_shown=clear:- status_state status_reason status_workspace
+  local growth_wait growth_wait_shown=""
   # The `watcher` hold is the persisted record, which an earlier watcher on
   # this scratch may have left open. Only a watcher that reads its own helper
   # status can close it, so a watch without --workspace never starts one.
@@ -4566,6 +4589,26 @@ watch_command() {
         set -o noclobber
         printf '%s\n' STOP "hard rail reached: context=$context_tokens peak=$peak_tokens stop=$stop_tokens" >"$scratch/STOP"
       ) 2>/dev/null || true
+    fi
+
+    # The early alarm, read back from context.tsv so a row the seat's own check
+    # wrote is delivered too. A design seat gets no warning. Only a Claude seat
+    # is asked to wait, and each change in whether it does is printed.
+    if [ "$design_seat" -eq 0 ]; then
+      write_growth_warn "$scratch" "$measured_session" ||
+        printf 'launch-seat watch: GROWTH-WARN not written for %s\n' "$label" >&2
+      if [ "$harness" = claude ]; then
+        growth_wait="not running"
+        # No lock file means no wait ever started here, so nothing to probe.
+        if [ -e "$scratch/growth-wait.lock" ] &&
+          python3 "$SCRIPT_DIR/wait-reply.py" "$scratch" --growth-wait-status; then
+          growth_wait=running
+        fi
+        if [ "$growth_wait" != "$growth_wait_shown" ]; then
+          growth_wait_shown=$growth_wait
+          printf 'launch-seat watch: growth-warning wait %s for %s\n' "$growth_wait" "$label"
+        fi
+      fi
     fi
 
     # Invariant: every workspace in this launch lineage is scanned; each distinct
@@ -5930,6 +5973,10 @@ if [ "$watch_required" -eq 1 ] && [ "$no_watch" -eq 0 ]; then
     refuse_watch_unarmed "${watcher_pid:--}"
   fi
   watch_pointer="Watcher scratch: $watch_scratch. Poll WRAP, STOP, done.txt, and ask-*.md there. Lane-scratch asks at $scratch or one direct non-watch-* subdirectory are also surfaced; reply beside each ask."
+  # A design seat gets no growth warning, so it is asked to wait for none.
+  if [ "$harness" = claude ] && [ "$design_seat" -eq 0 ]; then
+    watch_pointer="$watch_pointer To be woken by a context-growth warning, wait for one in the background. Stop this wait before your packet final. Run this now, and again after each warning it prints: $(shell_line python3 "$watch_scratch/wait-reply.py" "$watch_scratch" --growth-warn "${scratch%/}/handoff-$name.txt")"
+  fi
   if [ "$pointer_unsent" -eq 1 ]; then
     # Nothing more is typed into the pane: the operator delivers this line.
     printf 'WATCH-POINTER: %s\n' "$watch_pointer" >&2

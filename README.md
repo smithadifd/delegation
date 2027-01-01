@@ -603,13 +603,13 @@ begin with `PASS: ` and one line must be exactly `ALL TESTS PASSED`. To apply
 the same minimum locally, run a job's `Test` line from the workflow as it is;
 the `scripts-tests` line also writes a report and runs two workers, so set
 `RUNNER_TEMP` to a scratch folder and install `pytest-xdist==3.9.0` first. That
-job pins one minimum for each system. On Ubuntu it
+job pins one minimum for each system. On both systems it
+leaves out `scripts/tests/test_merge_pr.py`, among others, which the
+`loop-merge` job of `.github/workflows/loop-seats.yml` runs. On Ubuntu it also
 leaves out `scripts/tests/test_receipt_store_aliases_macos.py`, which needs a
 file system that folds case and Unicode normalization
-([issue 12](https://github.com/smithadifd/delegation/issues/12)),
-and `scripts/tests/test_merge_pr.py`, which the
-`loop-merge` job of `.github/workflows/loop-seats.yml` runs; the macOS job runs
-both. For the same command and minimum in a local run on Linux, set
+([issue 12](https://github.com/smithadifd/delegation/issues/12)); the macOS job
+runs it. For the same command and minimum in a local run on Linux, set
 `RUNNER_OS=Linux` too. `scripts/tests/test_review_records.py` is left out of
 that job too: the `launch-kind` job runs it on both systems, in a step before
 its `Test` step and with a minimum of its own. That step leaves out 32 of the
@@ -693,26 +693,11 @@ This repository has five GitHub Actions workflows.
 The last two run on the `ubuntu-latest` runner, or on the runner the
 repository variable `CORE_CI_RUNNER` names.
 
-Some test files run twice on each system, once in each of the first two
-workflows: a `Tests` job runs a whole folder on both systems, and a
-`Loop and seats` job, also on both, runs chosen files from it again, each step
-with its own minimum. They are exactly the files under the folder in each row
-below that a pytest command of that row's `Loop and seats` job names: 98 on
-Ubuntu and 99 on macOS. The one that differs is
-`scripts/tests/test_merge_pr.py`, which `scripts-tests` leaves out on Ubuntu.
-Ticket `it-f86f3582da25`
-([issue 10](https://github.com/smithadifd/delegation/issues/10)) tracks
-these second runs.
+No test file runs in both of the first two workflows: a `Tests` job that runs
+a whole folder leaves out, by name, each file of it that a step of
+`Loop and seats` names.
 
-| Folder | `Tests` job | `Loop and seats` job | Files on Ubuntu | Files on macOS |
-|---|---|---|---|---|
-| `skills/_lib/tests/` | `lib-tests` | `loop-seats-skills` | 30 | 30 |
-| `skills/orchestrate/tests/` | `orchestrate-tests` | `loop-seats-skills` | 47 | 47 |
-| `scripts/tests/` | `scripts-tests` | `loop-state` | 19 | 19 |
-| `scripts/tests/` | `scripts-tests` | `loop-merge` | 1 | 2 |
-| `scripts/lanes/tests/` | `lanes-tests` | `loop-post-ready` | 1 | 1 |
-
-Three shell suites also run twice, on macOS only, both times in the
+Three shell suites do run twice, on macOS only, both times in the
 `Loop and seats` workflow. `test-watcher-process-matches.sh` and
 `test-quote-word.sh` run as steps of `seats-shared` and again inside the nested
 pass of `seats-nested` (`test-launch-seat.sh --nested-probe-only`).

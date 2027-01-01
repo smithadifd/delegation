@@ -2007,7 +2007,19 @@ def main() -> int:
     except Refusal as error:
         failures = (str(error),)
 
-    elected_failure = _elected_configuration_failure(paths[2], paths[1])
+    if args.harness == "omp":
+        # Election consumes the verified module result, never Claude wiring.
+        record = policy["harnesses"].get(args.harness)
+        if not failures and not (
+            record is not None
+            and record["mode"] == MODULE_MODE
+            and rails_plugin == record["receipt"]
+            and guard_hook is not None
+        ):
+            failures = ("managed_hook_omp_check_unrecorded",)
+        elected_failure = failures[0] if failures else None
+    else:
+        elected_failure = _elected_configuration_failure(paths[2], paths[1])
     unattended_failure = failures[0] if failures else elected_failure
     if unattended_failure is None:
         layer1_path = Path(args.layer1_evidence).expanduser().absolute()

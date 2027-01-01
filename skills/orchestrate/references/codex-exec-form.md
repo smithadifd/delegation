@@ -216,10 +216,19 @@ variants of `managed_hook`), `managed_hook_drift` (policy-engine digest),
 `managed_hook_omp_adapter_file`), `managed_hook_omp_adapter_drift` (module
 digest), and `managed_hook_omp_check_failed` (an error the named checks did not
 catch). None of these except `managed_hook_absent` can be covered by an
-attended override, as before. On that pass the checker prints `managed_hook_guard: omp-hook` between
-the `prereq_state:` line and `managed_hook_ready`. `--unattended` still requires
-the elected private-guard entry in settings.json, so without it an unattended
-omp check refuses `managed_hook_wiring_unelected`.
+attended override, as before. Complete, failure-free module proof elects the
+OMP guard without reading Claude settings: the verified policy must select
+module mode, its exact expected receipt must be present, and the verified
+guard must be present. Incomplete success refuses
+`managed_hook_omp_check_unrecorded`; a real failure retains its first reason.
+On a pass the checker prints `managed_hook_guard: omp-hook` between the
+`prereq_state:` line and `managed_hook_ready`. Attended success without recovery
+evidence remains exit 0 with `elected=y` and
+`unattended=refused:layer1_evidence_absent`. `--unattended` additionally requires
+fresh passing recovery evidence, then fresh passing confinement evidence for
+OMP and the requested principal. Neither installation nor attended success
+substitutes for either evidence file, and no attended override grants
+unattended readiness. Claude's settings election remains unchanged.
 
 Because the digests are pinned, an applied guard update refuses OMP dispatch
 (`managed_hook_drift` or `managed_hook_omp_adapter_drift`) until G is pinned

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -20,6 +21,55 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
+
+def _load_cmux_calls() -> tuple[Callable[..., list[str]], ...]:
+    """The named cmux calls from cmux_calls.py beside this file.
+
+    Exits with a named refusal when the file cannot be loaded, or when one of
+    its functions is missing, fails or returns no argument list, here or at any
+    later call. No cmux argument list is written out in this file to fall back
+    on.
+    """
+    path = Path(__file__).with_name("cmux_calls.py")
+
+    def refuse(exc: Exception) -> None:
+        print(
+            f"watch_pane_prompt_refused_calls_file: {path} gave no usable call ({exc}); "
+            "that cmux call was not made",
+            file=sys.stderr,
+        )
+        raise SystemExit(5) from None
+
+    def checked(name: str, *placeholders: object) -> Callable[..., list[str]]:
+        function = getattr(calls, name)
+
+        def build(cmux: str, *values: object) -> list[str]:
+            try:
+                call = function(cmux, *values)
+                if not isinstance(call, list) or len(call) < 2 or call[0] != cmux:
+                    raise ValueError(f"{name} returned no argument list")
+            except Exception as exc:
+                refuse(exc)
+            return call
+
+        # Tried once now, so a broken function is refused before any cmux call.
+        build("cmux", *placeholders)
+        return build
+
+    try:
+        spec = importlib.util.spec_from_file_location("cmux_calls", path)
+        calls = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(calls)
+        return (
+            checked("cmux_call_read_screen", "--workspace", "workspace:0", 1),
+            checked("cmux_call_surface_size", "--workspace", "workspace:0"),
+            checked("cmux_call_workspace_list"),
+        )
+    except Exception as exc:
+        refuse(exc)
+
+
+cmux_call_read_screen, cmux_call_surface_size, cmux_call_workspace_list = _load_cmux_calls()
 
 ANSI_ESCAPE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))")
 AUTO_DENY_LINE = re.compile(
@@ -579,7 +629,7 @@ def pane_width(cmux: str, target: str, target_option: str = "--workspace") -> in
     """The pane's column count from the terminal, or None when it cannot be read."""
     try:
         result = subprocess.run(
-            [cmux, "surface", "size", target_option, target, "--json"],
+            cmux_call_surface_size(cmux, target_option, target),
             check=False,
             capture_output=True,
             text=True,
@@ -612,7 +662,7 @@ def capture_screen(
 ) -> tuple[str | None, str | None]:
     try:
         result = subprocess.run(
-            [cmux, "read-screen", target_option, target, "--lines", "200"],
+            cmux_call_read_screen(cmux, target_option, target, 200),
             check=False,
             capture_output=True,
             text=True,
@@ -974,7 +1024,7 @@ def _title_listing(
     """
     try:
         result = subprocess.run(
-            [cmux, "workspace", "list"],
+            cmux_call_workspace_list(cmux),
             check=False,
             capture_output=True,
         )

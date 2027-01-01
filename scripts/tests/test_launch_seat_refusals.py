@@ -298,6 +298,7 @@ exit "${FAKE_DF_RC-0}"
         # the scenarios below get a chance to run.
         shutil.copy2(MODEL_SELECTION, scripts / "model-selection.sh")
         shutil.copy2(MODEL_SELECTION.with_name("model-identity.sh"), scripts / "model-identity.sh")
+        shutil.copy2(MODEL_SELECTION.with_name("cmux-calls.sh"), scripts / "cmux-calls.sh")
         for name in ("lane_engine_identity.py", "lane_engine.py"):
             shutil.copy2(MODEL_SELECTION.with_name(name), scripts / name)
         (scripts / "lib").mkdir()

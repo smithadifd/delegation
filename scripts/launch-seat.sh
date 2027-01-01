@@ -6,6 +6,58 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SWEEP_HELPER="$SCRIPT_DIR/worktree-sweep.py"
 source "$SCRIPT_DIR/model-selection.sh"
 source "$SCRIPT_DIR/lib/sandbox-envelope.sh"
+# Every cmux call below is built by a named function in this file. Without the
+# whole file the launcher stops here, before any cmux call. The file is tested
+# before it is sourced: under set -e, bash 3.2 leaves the script with no message
+# when source cannot open a file, even inside a condition.
+if [ ! -f "$SCRIPT_DIR/cmux-calls.sh" ] || [ ! -r "$SCRIPT_DIR/cmux-calls.sh" ] ||
+  ! source "$SCRIPT_DIR/cmux-calls.sh" 2>/dev/null ||
+  ! declare -F cmux_calls_complete >/dev/null; then
+  printf 'launch_seat_cmux_calls_unreadable: %s could not be loaded; no cmux call made\n' \
+    "$SCRIPT_DIR/cmux-calls.sh" >&2
+  exit 2
+fi
+
+# Builds one cmux call in cmux_call. The array is emptied first, so a function
+# that is missing, fails or sets nothing can never leave an earlier call to be
+# run again: the launcher stops here instead.
+cmux_build() { # <function> <cmux> <value>...
+  cmux_call=()
+  if ! declare -F "$1" >/dev/null || ! "$@" ||
+    [ "${#cmux_call[@]}" -lt 2 ] || [ "${cmux_call[0]}" != "$2" ]; then
+    printf 'launch_seat_cmux_calls_unreadable: %s gave no argument list for %s; that cmux call was not made\n' \
+      "$SCRIPT_DIR/cmux-calls.sh" "$1" >&2
+    exit 2
+  fi
+}
+
+# Every function this launcher uses is tried once with placeholder values, so a
+# broken one stops the launcher before its first cmux call, not between two.
+for cmux_function in \
+  cmux_call_workspace_list cmux_call_workspace_list_with_ids \
+  cmux_call_surface_list cmux_call_surface_list_with_ids \
+  cmux_call_new_workspace cmux_call_send_text cmux_call_send_key \
+  cmux_call_close_workspace cmux_call_close_workspace_force \
+  cmux_call_close_surface cmux_call_close_surface_force; do
+  cmux_build "$cmux_function" cmux 1 2 3 4
+done
+
+# The checkout this launcher file is in, as a real path. SCRIPT_DIR is the folder
+# the launcher was called by, which may hold only a link to the file.
+launcher_checkout() {
+  local file="${BASH_SOURCE[0]}" folder target
+  while [ -L "$file" ]; do
+    folder=$(CDPATH='' cd -P -- "$(dirname -- "$file")" && pwd -P) || return 1
+    target=$(command -p readlink "$file") || return 1
+    case "$target" in
+      /*) file=$target ;;
+      *) file="$folder/$target" ;;
+    esac
+  done
+  CDPATH='' cd -P -- "$(dirname -- "$file")/.." && pwd -P
+}
+# A seat works in another repository, so the cards are named by absolute path.
+CHECKOUT=$(launcher_checkout)
 
 SELF_CONTAINED_KINDS="CHART RETRO CLOSE DIRECTOR"
 CMUX_UUID_PATTERN='^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$'
@@ -761,7 +813,8 @@ refuse_missing_launch_row() {
   if [ "$recorded_count" -eq 1 ]; then
     workspace=$recorded_refs
   elif [ "$recorded_count" -eq 0 ]; then
-    if workspace_list=$("$cmux_bin" workspace list 2>/dev/null); then
+    cmux_build cmux_call_workspace_list "$cmux_bin"
+    if workspace_list=$("${cmux_call[@]}" 2>/dev/null); then
       discovered_refs=$(printf '%s\n' "$workspace_list" |
         awk -v label="$label" '{
           matches = 0
@@ -780,7 +833,8 @@ refuse_missing_launch_row() {
 
   printf '%s\n' "launch_seat_lifecycle_launch_missing" >&2
   if [ -n "$workspace" ]; then
-    close_cmd=$(shell_line "$cmux_bin" close-workspace --workspace "$workspace")
+    cmux_build cmux_call_close_workspace "$cmux_bin" "$workspace"
+    close_cmd=$(shell_line "${cmux_call[@]}")
     printf 'MANUAL CLOSE: %s; evidence: %s\n' "$close_cmd" "$reason" >&2
   else
     printf 'MANUAL CLOSE unavailable: no workspace ref recorded or discoverable for %s; evidence: %s\n' \
@@ -1509,7 +1563,8 @@ else:
 
 resolve_workspace_surface() {
   local workspace="$1" listed
-  listed=$("$cmux_bin" list-pane-surfaces --workspace "$workspace" 2>/dev/null) ||
+  cmux_build cmux_call_surface_list "$cmux_bin" "$workspace"
+  listed=$("${cmux_call[@]}" 2>/dev/null) ||
     return 1
   printf '%s\n' "$listed" | awk '
     {
@@ -1620,7 +1675,8 @@ confirm_kickoff_submission() {
   while [ "$attempt" -lt "$KICKOFF_SUBMISSION_RETRIES" ]; do
     attempt=$((attempt + 1))
     surface=$(resolve_workspace_surface "$ws") || return 1
-    "$cmux_bin" send-key --surface "$surface" return || return 1
+    cmux_build cmux_call_send_key "$cmux_bin" surface "$surface" return
+    "${cmux_call[@]}" || return 1
     wait_for_kickoff_submission && return 0
   done
   return 1
@@ -2137,7 +2193,8 @@ launch_exit_guard() {
       return "$rc"
     fi
     ledger "$ws" "${pid:--}" launch_refused
-    if "$cmux_bin" close-workspace --workspace "$ws"; then
+    cmux_build cmux_call_close_workspace "$cmux_bin" "$ws"
+    if "${cmux_call[@]}"; then
       printf 'LAUNCH-REFUSED workspace-closed workspace=%s\n' "$ws" >&2
       [ "${watch_scratch_prelaid:-0}" -eq 0 ] ||
         cleanup_watch_scratch_if_unowned "$watch_scratch" || true
@@ -2163,7 +2220,8 @@ launch_action_target() {
 
 find_named_workspace() {
   local listed
-  listed=$("$cmux_bin" workspace list 2>/dev/null) || return 1
+  cmux_build cmux_call_workspace_list "$cmux_bin"
+  listed=$("${cmux_call[@]}" 2>/dev/null) || return 1
   printf '%s\n' "$listed" | awk -v name="$name" '
     { for (i = 1; i <= NF; i++) if ($i == name)
         for (j = 1; j <= NF; j++) if ($j ~ /^workspace:[0-9]+$/) { candidate = $j; count++ } }
@@ -2255,16 +2313,18 @@ resolve_refused_workspace() {
   # it, so it is closed only when this launch is its one launched row. The
   # recorded workspace UUID names this launch's workspace alone, so earlier
   # uses of the short ref do not stop a close by UUID.
+  cmux_build cmux_call_close_workspace "$cmux_bin" "$close_target"
   if [ "$close_target" != - ] &&
     { [ "$close_target" != "$ws" ] || [ "$launch_records" -eq 1 ]; } &&
-    "$cmux_bin" close-workspace --workspace "$close_target"; then
+    "${cmux_call[@]}"; then
     cleanup_watch_scratch_if_unowned "$watch_scratch" || true
     printf 'WATCH-UNARMED workspace-closed workspace=%s\n' "$close_target" >&2
     return
   fi
 
   [ "$close_target" != - ] || close_target=$ws
-  close_cmd=$(shell_line "$cmux_bin" close-workspace --workspace "$close_target")
+  cmux_build cmux_call_close_workspace "$cmux_bin" "$close_target"
+  close_cmd=$(shell_line "${cmux_call[@]}")
   printf 'WATCH-UNARMED workspace-leftover workspace=%s\n' "$ws" >&2
   printf 'MANUAL CLOSE: %s\n' "$close_cmd" >&2
   refuse "launch_seat_watch_unarmed_workspace_leftover"
@@ -2688,7 +2748,8 @@ refuse_claimed_launch() {
   close_target=$launch_workspace_uuid
   if [ "$close_target" != - ]; then
     close_rc=0
-    close_output=$("$cmux_bin" close-workspace --workspace "$close_target" 2>&1) || close_rc=$?
+    cmux_build cmux_call_close_workspace "$cmux_bin" "$close_target"
+    close_output=$("${cmux_call[@]}" 2>&1) || close_rc=$?
   else
     close_target=$ws
   fi
@@ -2701,7 +2762,8 @@ refuse_claimed_launch() {
   fi
   [ -z "$close_output" ] || printf '%s\n' "$close_output" >&2
   printf 'LAUNCH-REFUSED workspace-leftover workspace=%s\n' "$ws" >&2
-  printf 'MANUAL CLOSE: %s\n' "$(shell_line "$cmux_bin" close-workspace --workspace "$close_target")" >&2
+  cmux_build cmux_call_close_workspace "$cmux_bin" "$close_target"
+  printf 'MANUAL CLOSE: %s\n' "$(shell_line "${cmux_call[@]}")" >&2
   refuse "launch_seat_rows_claim_refused_workspace_leftover $id $verb $token"
 }
 
@@ -2750,8 +2812,8 @@ run_census() {
   check_workspace_presence
 }
 
-# DC15: a launcher-created cmux workspace can vanish from `cmux workspace
-# list` while the seat process it launched stays alive (workspace:7,
+# DC15: a workspace the launcher created can vanish from cmux's workspace
+# list while the seat process it launched stays alive (workspace:7,
 # 2026-09-18 — see skills/launch-seat/references/08-known-failures.md). Read-only:
 # looks, never kills, never relaunches, never writes to the seat.
 check_workspace_presence() {
@@ -2768,7 +2830,8 @@ check_workspace_presence() {
     done <"$scratch/launch-ledger.tsv"
   fi
   [ -n "$pid" ] || return 0
-  if list_output=$("$cmux_bin" workspace list 2>&1); then
+  cmux_build cmux_call_workspace_list "$cmux_bin"
+  if list_output=$("${cmux_call[@]}" 2>&1); then
     printf '%s\n' "$list_output" >"$scratch/gh-state/cmux-workspace-list.txt"
   else
     rc=$?
@@ -2778,8 +2841,8 @@ check_workspace_presence() {
   fi
   # DC15 r2: exact-id comparison, not a substring/boundary regex. A digit-only
   # boundary (any non-digit satisfies it) let `workspace:7a` and
-  # `workspace:7-2` false-match a tracked `workspace:7`. `cmux workspace
-  # list` emits (at least) one id per line, so split each line on
+  # `workspace:7-2` false-match a tracked `workspace:7`. cmux's workspace
+  # list emits (at least) one id per line, so split each line on
   # whitespace and require a whole field to equal the tracked id exactly —
   # a literal string compare, never a pattern, so no id needs escaping and
   # no id can partially match another.
@@ -2808,16 +2871,21 @@ denied() {
 
 send_line_pair() {
   local ws="$1" line="$2" stage="$3" send_cmd enter_cmd
+  local -a send_call enter_call
   shift 3
+  cmux_build cmux_call_send_text "$cmux_bin" workspace "$ws" "$line"
+  send_call=("${cmux_call[@]}")
+  cmux_build cmux_call_send_key "$cmux_bin" workspace "$ws" enter
+  enter_call=("${cmux_call[@]}")
   if [ "$dry_run" -eq 1 ]; then
-    dry_print "$cmux_bin" send --workspace "$ws" -- "$line"
-    dry_print "$cmux_bin" send-key --workspace "$ws" enter
+    dry_print "${send_call[@]}"
+    dry_print "${enter_call[@]}"
     return 0
   fi
-  send_cmd=$(shell_line "$cmux_bin" send --workspace "$ws" -- "$line")
-  enter_cmd=$(shell_line "$cmux_bin" send-key --workspace "$ws" enter)
-  "$cmux_bin" send --workspace "$ws" -- "$line" || denied "send-$stage" "$send_cmd" "$enter_cmd" "$@"
-  "$cmux_bin" send-key --workspace "$ws" enter || denied "enter-$stage" "$enter_cmd" "$@"
+  send_cmd=$(shell_line "${send_call[@]}")
+  enter_cmd=$(shell_line "${enter_call[@]}")
+  "${send_call[@]}" || denied "send-$stage" "$send_cmd" "$enter_cmd" "$@"
+  "${enter_call[@]}" || denied "enter-$stage" "$enter_cmd" "$@"
 }
 
 # --- The launch pointer: one send, never a retry ----------------------------
@@ -2834,14 +2902,14 @@ send_line_pair() {
 # the text and the input line holds it; then the recovery output asks the
 # operator to read the pane first.
 
-# One cmux send step (its arguments). Passes cmux's stderr on to ours and keeps
+# One cmux send step (a whole call). Passes cmux's stderr on to ours and keeps
 # it in pointer_step_err. A scratch file that cannot be made sends nothing and
 # fails with no stderr.
 pointer_step() {
   local err_file step_rc=0
   pointer_step_err=""
   err_file=$(mktemp "$scratch/pointer-send-err.XXXXXX") || return 125
-  "$cmux_bin" "$@" 2>"$err_file" || step_rc=$?
+  "$@" 2>"$err_file" || step_rc=$?
   pointer_step_err=$(cat "$err_file")
   rm -f "$err_file"
   [ -z "$pointer_step_err" ] || printf '%s\n' "$pointer_step_err" >&2
@@ -2849,12 +2917,17 @@ pointer_step() {
 }
 
 deliver_launch_pointer() {
+  local -a send_call enter_call
   pointer_failed_step=send-pointer
   pointer_socket_closed=0
   pointer_inspect_pane=0
-  if pointer_step send --workspace "$ws" -- "$pointer"; then
+  cmux_build cmux_call_send_text "$cmux_bin" workspace "$ws" "$pointer"
+  send_call=("${cmux_call[@]}")
+  cmux_build cmux_call_send_key "$cmux_bin" workspace "$ws" enter
+  enter_call=("${cmux_call[@]}")
+  if pointer_step "${send_call[@]}"; then
     pointer_failed_step=enter-pointer
-    pointer_step send-key --workspace "$ws" enter && return 0
+    pointer_step "${enter_call[@]}" && return 0
   fi
   case "$pointer_step_err" in
     *"Socket closed before reply"*) pointer_socket_closed=1 ;;
@@ -2871,7 +2944,8 @@ deliver_launch_pointer() {
 pointer_uuid_resolves() {
   local listing
   [ "${launch_workspace_uuid:--}" != - ] || return 1
-  listing=$("$cmux_bin" --id-format both workspace list 2>/dev/null) || return 1
+  cmux_build cmux_call_workspace_list_with_ids "$cmux_bin"
+  listing=$("${cmux_call[@]}" 2>/dev/null) || return 1
   cmux_listing_uuid "$listing" "$launch_workspace_uuid" >/dev/null || return 1
   cmux_listing_uuid "$listing" "$launch_workspace_uuid" "$ws" >/dev/null
 }
@@ -2888,7 +2962,7 @@ report_pointer_unsent() {
   [ "$harness" != omp ] || print_rearm_instruction
   printf 'POINTER-TEXT: %s\n' "$pointer" >&2
   if [ "$pointer_inspect_pane" -eq 1 ]; then
-    printf 'INSPECT-PANE: workspace_uuid=%s read the pane first; the full pointer may sit typed but unsubmitted in the input line; if the pane cannot show it was submitted, treat it as unsent and submit or resend the POINTER-TEXT text (never send nothing; this line is not a cmux send)\n' \
+    printf 'INSPECT-PANE: workspace_uuid=%s read the pane first; the full pointer may sit typed but unsubmitted in the input line; if the pane cannot show it was submitted, treat it as unsent and submit or resend the POINTER-TEXT text (never send nothing; this line is not itself a send)\n' \
       "$launch_workspace_uuid" >&2
   fi
   if [ "$harness" = omp ]; then
@@ -3123,7 +3197,7 @@ retire_refusal_pid_state() {
 # running process.
 retire_print_unknown_pid_note() {
   [ "$1" = unknown ] || return 0
-  printf 'note: ps could not say whether pid %s is running; if cmux refuses the close on a running process, run it again with --force\n' \
+  printf 'note: ps could not say whether pid %s is running; if the close is refused on a running process, run it again with --force\n' \
     "${target_pid:-}" >&2
 }
 
@@ -3261,7 +3335,8 @@ print(f"{status.st_dev}:{status.st_ino}:{int(status.st_mtime)}")
 retire_live_identity_holds() {
   local phase="$1" close_cmd="$2" mtime_reference="$3"
   local listing identity current_device current_inode mtime_ns evidence reference
-  listing=$(retire_run "$cmux_bin" --id-format both workspace list 2>/dev/null) || {
+  cmux_build cmux_call_workspace_list_with_ids "$cmux_bin"
+  listing=$(retire_run "${cmux_call[@]}" 2>/dev/null) || {
     retire_bounded_refuse "$phase" "launch_seat_retire_unresolved_workspace" "$close_cmd" no \
       "cmux could not list workspaces"
     return $?
@@ -3272,8 +3347,8 @@ retire_live_identity_holds() {
     return $?
   }
   if [ "$target_mode" = shared ]; then
-    listing=$(retire_run "$cmux_bin" --id-format both list-pane-surfaces \
-      --workspace "$target_ws_uuid" 2>/dev/null) || {
+    cmux_build cmux_call_surface_list_with_ids "$cmux_bin" "$target_ws_uuid"
+    listing=$(retire_run "${cmux_call[@]}" 2>/dev/null) || {
       retire_bounded_refuse "$phase" "launch_seat_retire_unresolved_workspace" "$close_cmd" no \
         "cmux could not list the recorded workspace's surfaces"
       return $?
@@ -3501,7 +3576,8 @@ live_predecessor_count() {
     [ "$row_label" != "$retired_label" ] || continue
     [ "$row_label" != "$head_label" ] || continue
     if [ "$row_mode" = shared ]; then
-      surface_list=$("$cmux_bin" list-pane-surfaces --workspace "$row_workspace" 2>/dev/null) ||
+      cmux_build cmux_call_surface_list "$cmux_bin" "$row_workspace"
+      surface_list=$("${cmux_call[@]}" 2>/dev/null) ||
         {
           printf 'unknown\n'
           return 0
@@ -3536,11 +3612,15 @@ retire_close_target() {
   local -a close_args force_args
   local close_output close_rc=0
   if [ "$target_mode" = shared ]; then
-    close_args=("$cmux_bin" close-surface --surface "$surface_uuid")
-    force_args=("$cmux_bin" close-surface --surface "$surface_uuid" --force)
+    cmux_build cmux_call_close_surface "$cmux_bin" "$surface_uuid"
+    close_args=("${cmux_call[@]}")
+    cmux_build cmux_call_close_surface_force "$cmux_bin" "$surface_uuid"
+    force_args=("${cmux_call[@]}")
   else
-    close_args=("$cmux_bin" close-workspace --workspace "$workspace_uuid")
-    force_args=("$cmux_bin" close-workspace --workspace "$workspace_uuid" --force)
+    cmux_build cmux_call_close_workspace "$cmux_bin" "$workspace_uuid"
+    close_args=("${cmux_call[@]}")
+    cmux_build cmux_call_close_workspace_force "$cmux_bin" "$workspace_uuid"
+    force_args=("${cmux_call[@]}")
   fi
   retire_close_gate "$close_cmd" || return $?
   close_output=$("${close_args[@]}" 2>&1) || close_rc=$?
@@ -3577,20 +3657,21 @@ retire_print_hand_run_close() {
       printf 'no close line can be named: no recorded workspace id\n' >&2
       return
     fi
-    set -- "$cmd_bin" close-surface --surface "$uuid"
   else
     uuid=${target_ws_uuid:-}
     if [ -z "$uuid" ] || [ "$uuid" = - ]; then
       printf 'no close line can be named: no recorded workspace id\n' >&2
       return
     fi
-    set -- "$cmd_bin" close-workspace --workspace "$uuid"
   fi
   pid_state=$(retire_refusal_pid_state)
-  if [ "$pid_state" = present ]; then
-    set -- "$@" --force
-  fi
-  printf '%s\n' "$(shell_line "$@")" >&2
+  case "${target_mode:-}:$pid_state" in
+    shared:present) cmux_build cmux_call_close_surface_force "$cmd_bin" "$uuid" ;;
+    shared:*) cmux_build cmux_call_close_surface "$cmd_bin" "$uuid" ;;
+    *:present) cmux_build cmux_call_close_workspace_force "$cmd_bin" "$uuid" ;;
+    *) cmux_build cmux_call_close_workspace "$cmd_bin" "$uuid" ;;
+  esac
+  printf '%s\n' "$(shell_line "${cmux_call[@]}")" >&2
   retire_print_unknown_pid_note "$pid_state"
 }
 
@@ -3715,7 +3796,8 @@ retire_command() {
     retire_deadline=$(retire_deadline_after "$RETIRE_GATE_SECONDS") || retire_deadline=""
     [ -n "$retire_deadline" ] ||
       retire_refuse "launch_seat_retire_missing_transcript"
-    workspace_list=$(retire_run "$cmux_bin" workspace list 2>/dev/null) || {
+    cmux_build cmux_call_workspace_list "$cmux_bin"
+    workspace_list=$(retire_run "${cmux_call[@]}" 2>/dev/null) || {
       retire_deadline=""
       retire_refuse "launch_seat_retire_missing_transcript"
     }
@@ -3826,20 +3908,24 @@ retire_command() {
 
   local surface_list close_cmd target_ref receipt watcher_state
   local watcher_pid_file watcher_pid_inode
-  workspace_list=$("$cmux_bin" workspace list 2>/dev/null) ||
+  cmux_build cmux_call_workspace_list "$cmux_bin"
+  workspace_list=$("${cmux_call[@]}" 2>/dev/null) ||
     retire_refuse "launch_seat_retire_unresolved_workspace"
   whole_field_present "$workspace_list" "$target_workspace" ||
     retire_refuse "launch_seat_retire_unresolved_workspace"
   if [ "$target_mode" = shared ]; then
-    surface_list=$("$cmux_bin" list-pane-surfaces --workspace "$target_workspace" 2>/dev/null) ||
+    cmux_build cmux_call_surface_list "$cmux_bin" "$target_workspace"
+    surface_list=$("${cmux_call[@]}" 2>/dev/null) ||
       retire_refuse "launch_seat_retire_unresolved_workspace"
     whole_field_present "$surface_list" "$target_surface" ||
       retire_refuse "launch_seat_retire_unresolved_workspace"
     target_ref=$target_surface
-    close_cmd=$(shell_line "$cmux_bin" close-surface --surface "$target_surface")
+    cmux_build cmux_call_close_surface "$cmux_bin" "$target_surface"
+    close_cmd=$(shell_line "${cmux_call[@]}")
   else
     target_ref=$target_workspace
-    close_cmd=$(shell_line "$cmux_bin" close-workspace --workspace "$target_workspace")
+    cmux_build cmux_call_close_workspace "$cmux_bin" "$target_workspace"
+    close_cmd=$(shell_line "${cmux_call[@]}")
   fi
 
   receipt="$watcher_scratch/retired-$target.txt"
@@ -3863,21 +3949,24 @@ retire_command() {
     retire_refuse "launch_seat_retire_target_uuid_unrecorded" \
       "the launch row records no cmux UUID; check that this is the seat before closing it by hand"
   fi
-  uuid_listing=$("$cmux_bin" --id-format both workspace list 2>/dev/null) ||
+  cmux_build cmux_call_workspace_list_with_ids "$cmux_bin"
+  uuid_listing=$("${cmux_call[@]}" 2>/dev/null) ||
     retire_refuse "launch_seat_retire_unresolved_workspace"
   [ "$(cmux_listing_line_count "$uuid_listing" "$target_workspace" "$target_ws_uuid")" -eq 1 ] ||
     retire_refuse "launch_seat_retire_unresolved_workspace"
   if [ "$target_mode" = shared ]; then
-    uuid_listing=$("$cmux_bin" --id-format both list-pane-surfaces \
-      --workspace "$target_ws_uuid" 2>/dev/null) ||
+    cmux_build cmux_call_surface_list_with_ids "$cmux_bin" "$target_ws_uuid"
+    uuid_listing=$("${cmux_call[@]}" 2>/dev/null) ||
       retire_refuse "launch_seat_retire_unresolved_workspace"
     [ "$(cmux_listing_line_count "$uuid_listing" "$target_surface" "$target_surface_uuid")" -eq 1 ] ||
       retire_refuse "launch_seat_retire_unresolved_workspace"
     send_target="surface-id:$target_surface_uuid"
-    close_cmd=$(shell_line "$cmux_bin" close-surface --surface "$target_surface_uuid")
+    cmux_build cmux_call_close_surface "$cmux_bin" "$target_surface_uuid"
+    close_cmd=$(shell_line "${cmux_call[@]}")
   else
     send_target="workspace-id:$target_ws_uuid"
-    close_cmd=$(shell_line "$cmux_bin" close-workspace --workspace "$target_ws_uuid")
+    cmux_build cmux_call_close_workspace "$cmux_bin" "$target_ws_uuid"
+    close_cmd=$(shell_line "${cmux_call[@]}")
   fi
 
   local stop_detail stop_rc elapsed=0 process_exit_proven=0 pid_state polls=0 nap
@@ -4070,8 +4159,11 @@ retire_command() {
     "$target_surface_uuid" "$cmux_bin" "$close_cmd" || return $?
   printf '%s\n' "$retire_successful_close_cmd"
   printf 'workspace closed: %s\n' "$target_ref" >"$receipt"
-  if workspace_list=$("$cmux_bin" workspace list 2>/dev/null); then
-    live_count=$(live_predecessor_count "$lifecycle" "$target" "$cmux_bin" "$workspace_list")
+  cmux_build cmux_call_workspace_list "$cmux_bin"
+  if workspace_list=$("${cmux_call[@]}" 2>/dev/null); then
+    # The count exits only when a cmux call could not be built.
+    live_count=$(live_predecessor_count "$lifecycle" "$target" "$cmux_bin" "$workspace_list") ||
+      exit $?
   else
     live_count=unknown
   fi
@@ -4576,7 +4668,7 @@ watch_command() {
         # SWEEP seats keep merge-sweep.md's own Stop rules.
         wrap_card=()
         if is_orchestration_kind "$watch_kind"; then
-          wrap_card=('read skills/orchestrate/references/seat-cards/roll-wrap.md § Stop rules')
+          wrap_card=("read $CHECKOUT/skills/orchestrate/references/seat-cards/roll-wrap.md § Stop rules")
         fi
         printf '%s\n' \
           WRAP \
@@ -5614,10 +5706,10 @@ if [ "$dry_run" -eq 0 ] && [ "$watch_required" -eq 1 ] &&
   launch_binding=$(python3 -c 'import uuid; print(uuid.uuid4())') ||
     refuse "launch_seat_watch_unarmed"
 fi
-pointer="Read $brief in full before any other tool call — you are the $kind seat it describes. Seat card: $seat_card"
+pointer="Read $brief in full before any other tool call — you are the $kind seat it describes. Seat card: $CHECKOUT/$seat_card"
 if [ "$seat_kind" = DIRECTOR ] && [ "$mode" = unattended ]; then
   director_loop_minutes=$(director_loop_minutes_from_brief "$brief")
-  pointer="/loop ${director_loop_minutes}m Read $brief in full before any other tool call — you are the DIRECTOR seat it describes. Seat card: $seat_card Read $mandate in full before acting, then run the Tick protocol within that mandate."
+  pointer="/loop ${director_loop_minutes}m Read $brief in full before any other tool call — you are the DIRECTOR seat it describes. Seat card: $CHECKOUT/$seat_card Read $mandate in full before acting, then run the Tick protocol within that mandate."
 fi
 if [ "$kind" = continuation ] && [ "$seat_kind" = ROLL ] &&
   [[ "${brief##*/}" == handoff-*.txt ]] && [[ "${brief##*/}" != handoff-close-*.txt ]]; then
@@ -5634,7 +5726,7 @@ if [ "$kind" = continuation ] && [ "$seat_kind" = ROLL ] &&
     ' "$brief" | tr '\n\t' '  ' | tr -s ' '
   }
   if brief_s0=$(brief_section 0) && brief_elections=$(brief_section 'Open elections'); then
-    pointer="You are the $kind seat; your brief is $brief. Its § 0 and Open elections follow inline: [$brief_s0] [$brief_elections] Page every other section by heading (grep -n '^## ' then a bounded sed -n), never read the packet whole. Seat card: $seat_card After packet final: skills/orchestrate/references/seat-cards/roll-retire.md."
+    pointer="You are the $kind seat; your brief is $brief. Its § 0 and Open elections follow inline: [$brief_s0] [$brief_elections] Page every other section by heading (grep -n '^## ' then a bounded sed -n), never read the packet whole. Seat card: $CHECKOUT/$seat_card After packet final: $CHECKOUT/skills/orchestrate/references/seat-cards/roll-retire.md."
   fi
 fi
 if [ -n "$launch_binding" ]; then
@@ -5687,11 +5779,11 @@ if [ "$seat_kind" = DIRECTOR ] && [ "$mode" = unattended ]; then
 fi
 printf '%s\n' "$start_line"
 
-new_cmd=$(shell_line "$cmux_bin" new-workspace --name "$name" --cwd "$cwd" --focus false \
-  --env "${cleanup_workspace_env[0]}" --env "${cleanup_workspace_env[1]}")
+cmux_build cmux_call_new_workspace "$cmux_bin" "$name" "$cwd" \
+  "${cleanup_workspace_env[0]}" "${cleanup_workspace_env[1]}"
+new_cmd=$(shell_line "${cmux_call[@]}")
 if [ "$dry_run" -eq 1 ]; then
-  dry_print "$cmux_bin" new-workspace --name "$name" --cwd "$cwd" --focus false \
-    --env "${cleanup_workspace_env[0]}" --env "${cleanup_workspace_env[1]}"
+  dry_print "${cmux_call[@]}"
   send_line_pair workspace:DRY-RUN "$start_line" start
   dry_print "$pgrep_bin" "${pgrep_ready_args[@]}"
   send_line_pair workspace:DRY-RUN "$pointer" pointer
@@ -5750,9 +5842,9 @@ while :; do
   new_rc=0
   new_err_file=$(mktemp "$scratch/new-workspace-err.XXXXXX") ||
     refuse "launch_seat_scratch_unsafe"
-  new_out=$("$cmux_bin" new-workspace --name "$name" --cwd "$cwd" --focus false \
-    --env "${cleanup_workspace_env[0]}" --env "${cleanup_workspace_env[1]}" \
-    2>"$new_err_file") || new_rc=$?
+  cmux_build cmux_call_new_workspace "$cmux_bin" "$name" "$cwd" \
+    "${cleanup_workspace_env[0]}" "${cleanup_workspace_env[1]}"
+  new_out=$("${cmux_call[@]}" 2>"$new_err_file") || new_rc=$?
   new_err=$(cat "$new_err_file")
   rm -f "$new_err_file"
   [ -z "$new_err" ] || printf '%s\n' "$new_err" >&2
@@ -5761,7 +5853,8 @@ while :; do
   ledger "${failed_ws:--}" - new_workspace_failed
   cleanup_failed=0
   if [ -n "$failed_ws" ]; then
-    "$cmux_bin" close-workspace --workspace "$failed_ws" || {
+    cmux_build cmux_call_close_workspace "$cmux_bin" "$failed_ws"
+    "${cmux_call[@]}" || {
       cleanup_failed=1
       printf 'LAUNCH-REFUSED workspace-leftover workspace=%s\n' "$failed_ws" >&2
     }
@@ -5790,8 +5883,10 @@ prior_pids=""
 if [ "$harness" = claude ]; then
   prior_pids=$("$pgrep_bin" "${pgrep_ready_args[@]}" 2>/dev/null || true)
 fi
-send_pointer=$(shell_line "$cmux_bin" send --workspace "$ws" -- "$pointer")
-enter_pointer=$(shell_line "$cmux_bin" send-key --workspace "$ws" enter)
+cmux_build cmux_call_send_text "$cmux_bin" workspace "$ws" "$pointer"
+send_pointer=$(shell_line "${cmux_call[@]}")
+cmux_build cmux_call_send_key "$cmux_bin" workspace "$ws" enter
+enter_pointer=$(shell_line "${cmux_call[@]}")
 send_line_pair "$ws" "$start_line" start "$send_pointer" "$enter_pointer"
 
 pid=""; elapsed=0
@@ -5839,7 +5934,8 @@ launch_launched_ts=$ledger_last_ts
 # this launch gave the workspace. Anything else records "-" (that seat is then
 # closed by hand) and never stops the launch.
 launch_workspace_uuid=-
-if launch_uuid_listing=$("$cmux_bin" --id-format both workspace list 2>/dev/null) &&
+cmux_build cmux_call_workspace_list_with_ids "$cmux_bin"
+if launch_uuid_listing=$("${cmux_call[@]}" 2>/dev/null) &&
   launch_uuid_found=$(cmux_listing_uuid "$launch_uuid_listing" "$ws" "$name"); then
   launch_workspace_uuid=$launch_uuid_found
 fi

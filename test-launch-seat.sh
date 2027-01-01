@@ -443,7 +443,8 @@ printf 'seat brief\n' >"$BRIEF"
 base_args=(--kind CHART --harness omp --model openai-codex/gpt-test --thinking high --cwd "$CWD_DIR" --brief "$BRIEF" --name CW2-test --cmux "$FAKE_CMUX" --pgrep "$FAKE_PGREP" --no-census --no-watch)
 START_LINE="omp --cwd $CWD_DIR --model openai-codex/gpt-test --thinking high"
 PROCESS_PATTERN=${START_LINE//./\\.}
-POINTER="Read $BRIEF in full before any other tool call — you are the CHART seat it describes. Seat card: skills/orchestrate/references/seat-cards/chart.md"
+CARD_ROOT=$(cd -P "$HERE" && pwd -P)
+POINTER="Read $BRIEF in full before any other tool call — you are the CHART seat it describes. Seat card: $CARD_ROOT/skills/orchestrate/references/seat-cards/chart.md"
 # A continuation is told the card of the seat its packet (handoff-<label>.txt)
 # names, so each continuation fixture records that seat's launch in its scratch
 # the way the launcher writes it: a lifecycle `launch` row and its ledger row.
@@ -823,7 +824,7 @@ out=$("$LAUNCH" "${PKT_ARGS[@]}" --brief "$PKT_BOTH" --kind continuation --scrat
 assert_rc 0 "$rc" "continuation packet launch dry-run"
 PKT_SEND() { printf '%s' "$1"; }
 PKT_PLAIN() { printf '%s' "${1//\\/}"; }
-PKT_CARD="skills/orchestrate/references/seat-cards/roll.md"
+PKT_CARD="$CARD_ROOT/skills/orchestrate/references/seat-cards/roll.md"
 assert_has "$(PKT_PLAIN "$out")" "$(PKT_SEND "You are the continuation seat; your brief is $PKT_BOTH. Its § 0 and Open elections follow inline: [## § 0 Rules START-ROW-ALPHA second line ] [## § 6 Open elections ELECTION-BODY-SIX ] Page every other section by heading (grep -n '^## ' then a bounded sed -n), never read the packet whole. Seat card: $PKT_CARD")" "continuation pointer carries § 0 and open elections inline on one line"
 assert_has "$out" "START-ROW-ALPHA" "continuation carries § 0 content"
 assert_has "$out" "ELECTION-BODY-SIX" "continuation carries Open elections content"
@@ -1050,7 +1051,7 @@ assert_eq 0 "$(awk -F '\t' '$2 == "close-workspace" { n++ } END { print n + 0 }'
 continue_from "$INCOMPLETE"
 assert_rc 0 "$rc" "continuation of an incomplete live launch resolves"
 assert_not_has "$out" launch_seat_continuation_predecessor_missing "continuation of an incomplete live launch finds its predecessor"
-assert_has "$(PKT_PLAIN "$out")" "Seat card: skills/orchestrate/references/seat-cards/chart.md" "continuation of an incomplete live launch takes its CHART card"
+assert_has "$(PKT_PLAIN "$out")" "Seat card: $CARD_ROOT/skills/orchestrate/references/seat-cards/chart.md" "continuation of an incomplete live launch takes its CHART card"
 # (c) Retire of that label: workspace gone and its recorded pid 4242 gone
 # (DEAD_PS), retired as never armed; workspace still listed, the
 # missing-transcript refusal, never a missing launch row or a stale identity.
@@ -1875,7 +1876,7 @@ CMUX_CLAUDE_MODEL=claude-opus-5-5
 CMUX_CLAUDE_SCRATCH="$TMP/claude-cmux-ready"
 CMUX_CLAUDE_START="claude --model $CMUX_CLAUDE_MODEL --name cmux-claude-ready --effort medium"
 CMUX_CLAUDE_PROCESS='claude --session-id 12345678-1234-1234-1234-123456789abc --settings {"permissions":{"allow":["Bash(git:*)"]}} --model '"$CMUX_CLAUDE_MODEL"
-CMUX_CLAUDE_POINTER="Read $BRIEF in full before any other tool call — you are the CHART seat it describes. Seat card: skills/orchestrate/references/seat-cards/chart.md"
+CMUX_CLAUDE_POINTER="Read $BRIEF in full before any other tool call — you are the CHART seat it describes. Seat card: $CARD_ROOT/skills/orchestrate/references/seat-cards/chart.md"
 reset_fakes
 out=$(PGREP_READY_ON=2 PGREP_PROCESS_LINE="$CMUX_CLAUDE_PROCESS" "$LAUNCH" --kind CHART --harness claude --model "$CMUX_CLAUDE_MODEL" --cwd "$CWD_DIR" --brief "$BRIEF" --scratch "$CMUX_CLAUDE_SCRATCH" --name cmux-claude-ready --cmux "$FAKE_CMUX" --pgrep "$FAKE_PGREP" --no-census --no-watch --ready-timeout 0)
 assert_eq "$CMUX_CLAUDE_START"$'\n'"LAUNCHED workspace:42 pid=4242 scratch=$CMUX_CLAUDE_SCRATCH model=$CMUX_CLAUDE_MODEL effort=medium" "$out" "cmux-shaped Claude argv is detected ready"
@@ -3246,7 +3247,7 @@ mkdir -p "$DEFAULT_HARNESS/scripts" "$DEFAULT_HARNESS/skills/launch-seat" \
 cp "$HERE/scripts/launch-seat.sh" "$HERE/scripts/wait-reply.py" \
   "$HERE/scripts/mcp-json-rail.sh" "$HERE/scripts/model-selection.sh" \
   "$HERE/scripts/model-identity.sh" "$HERE/scripts/lane_engine_identity.py" \
-  "$HERE/scripts/lane_engine.py" "$DEFAULT_HARNESS/scripts/"
+  "$HERE/scripts/lane_engine.py" "$HERE/scripts/cmux-calls.sh" "$DEFAULT_HARNESS/scripts/"
 mkdir -p "$DEFAULT_HARNESS/skills/_lib"
 cp "$HERE/skills/_lib/overrides.py" "$DEFAULT_HARNESS/skills/_lib/"
 mkdir -p "$DEFAULT_HARNESS/scripts/lib"

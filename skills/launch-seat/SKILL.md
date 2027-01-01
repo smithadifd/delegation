@@ -46,9 +46,7 @@ Other subcommands (flags only; the behaviour is in the chapters):
 ```
 
 `CHART`, `ROLL`, `RETRO`, `CLOSE`, `DIRECTOR`, and `continuation` launches arm a detached
-context watcher by default; `--no-watch` is the only bypass. `--dangerously-skip-permissions`
-stays refused. Quote a `[1m]` model id. `--effort` is Claude-only. `--wrap` is
-ROLL and continuation only.
+context watcher by default; `--no-watch` is the only bypass.
 
 ## Attach the watcher after birth
 
@@ -79,6 +77,7 @@ Every code is printed as `launch_seat_<name>`:
 
 ## Read next
 
+`install.sh --seats` links the whole skill folder, so relative paths work. The rest is about the toolkit's `install.sh`:
 `install.sh` links this file alone as `~/.claude/commands/launch-seat.md`, so relative
 paths from the link fail: run
 `readlink ~/.claude/commands/launch-seat.md`, take that target's directory, and

@@ -2147,7 +2147,8 @@ def test_lane_rounds_lists_every_receipt_of_the_lane_at_any_round_and_head(tmp_p
 
 def test_lane_rounds_gives_a_sol_run_the_codex_receipts_too(tmp_path):
     fixture = Fixture(tmp_path, items=[ITEM], links=[(ITEM, URL)])
-    assert fixture.publish_and_write("pr-12-sol-r1", receipt("sol", lane="codex"))[0] == "written"
+    fallback = receipt("codex", served_model="gpt-5.5", requested_model="gpt-5.5")
+    assert fixture.publish_and_write("pr-12-sol-r1", fallback)[0] == "written"
     assert [entry["lane"] for entry in json.loads(rounds(fixture)[1])] == ["codex"]
     assert rounds(fixture, "claude-empirical") == ["read", "[]"]
 

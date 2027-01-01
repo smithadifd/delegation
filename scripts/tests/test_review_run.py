@@ -16888,7 +16888,7 @@ def test_a_verdict_codex_gave_stops_a_sol_run_and_their_failed_slots_stay_apart(
     moved = {"round": 1, "head": "H2", "store": "A"}
     rerun.refused(rerun.run("sol", moved), rerun.state(), "review_run_round_one_closed")
     # OMP is down, so the run records lane codex, whose own slot is empty.
-    down = rerun.run("sol", moved, env={"OMP_STATUS": "1"})
+    down = rerun.run("sol", moved, env={"OMP_STATUS": "1", "CODEX_SERVED_MODEL": "gpt-6.1-sol"})
     assert down.returncode == 0, down.stderr
     assert [event["payload"]["lane"] for event in rerun.receipts()] == ["sol", "codex"]
     lines = rerun.refused(rerun.run("sol", moved), rerun.state(), "review_run_round_has_verdict")
@@ -16912,6 +16912,17 @@ def test_the_next_round_names_a_missing_scratch_and_a_head_off_the_reviewed_one(
         rerun.run("sol", {"round": 1, "head": "H1", "store": "B"}), rerun.state(), "review_run_round_has_verdict")
     assert lines["scratch"].endswith("the next round is refused until it is back.")
     assert f"descends from {rerun.heads['H2']}" in lines["base"]
+
+
+def test_the_next_round_after_a_receipt_that_names_no_scratch_says_so(rerun):
+    head = rerun.heads["H1"]
+    document = grant_rig.receipt("sol", 1, head, pr=914, pr_repo=f"{PR_OWNER}/{PR_NAME}")
+    assert rerun.fixture.publish_and_write("pr-914-sol-r1", document, "CP1-EXAMPLE1")[0] == "written"
+    rerun.log.touch()
+    lines = rerun.refused(
+        rerun.run("sol", {"round": 1, "head": "H1", "store": "A"}), rerun.state(), "review_run_round_has_verdict")
+    assert option_after(shlex.split(lines["next"]), "--scratch") == "SCRATCH"
+    assert lines["scratch"].startswith("no receipt names the scratch that holds round 1; ")
 
 
 # A writer whose recorded-slot answers the store's own receipt `SLOT_GOOD` times, then

@@ -7992,8 +7992,9 @@ def lane_round_records(
     only when the bytes at the path are not the index line's, and only when
     its own sha256 is the index line's (else None). No index yet means no
     receipt yet. A problem reading the index, a receipt path or a kept copy
-    is returned as text, and the caller refuses on it only for a full
-    re-read (review_run_full_reread_store_unreadable).
+    is returned as text, and the caller refuses on it (RerunCheck, as
+    review_run_rounds_unread; a full re-read, as
+    review_run_full_reread_store_unreadable).
     """
     index = store_dir / "review-run.index"
     try:
@@ -9681,7 +9682,10 @@ def settle(argv: list[str]) -> int:
             "For a pull request, the turn outputs the siblings name and the siblings themselves "
             "are checked by the ledger plugin's byte limits and credential scan before anything "
             "is published: review_settle_output_credential_shape, review_settle_output_oversize, "
-            "review_settle_receipt_credential_shape or review_settle_receipt_oversize. If the "
+            "review_settle_receipt_credential_shape or review_settle_receipt_oversize. With "
+            "LEDGER_DB set, each source must be the newest document the ledger records in its "
+            "slot, before any turn and again before publishing "
+            "(review_settle_receipt_not_recorded). If the "
             "check cannot run, settle refuses review_settle_output_unjudged when LEDGER_DB is set "
             "(for one, with no ledger plugin on PATH, where it published before), and publishes "
             "with a note when it is not."

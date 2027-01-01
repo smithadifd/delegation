@@ -7,6 +7,8 @@
     python3 -I scripts/review_records.py export-guard-patterns
     python3 -I scripts/review_records.py recorded-slot --db <abs> --repo <owner/name> --pr <n>
         --lane <lane> --round <n> --head <sha> [--runtime-context pythonpath]
+    python3 -I scripts/review_records.py lane-rounds --db <abs> --repo <owner/name> --pr <n>
+        --lane <lane> [--runtime-context pythonpath]
 
 `export-guard-patterns` prints the reader's effective version-1 policy as UTF-8
 JSON. Only `write` honors REVIEW_GUARD_PATTERNS: an absolute path to a frozen
@@ -160,6 +162,22 @@ other exception (its class goes to standard error). A usage error prints no
 line and exits 2. Nothing here writes: the line only reports what is recorded,
 and its caller treats anything but `recorded` as not recorded.
 
+`lane-rounds` is read-only too. It lists every receipt the ledger holds for one
+pull request and lane, at any round and head, so `scripts/review run` can refuse a
+round that already has a verdict before it launches a model. For lane `sol` the
+list holds the `codex` receipts as well: a `--lane sol` run records `codex` when it
+falls back. It loads, admits and verifies as `recorded-slot` does. Standard output
+is exactly one line, and the exit status goes with it:
+
+    rounds: read <JSON list>       exit 0
+    rounds: unknown <name>         exit 3
+
+The list is in event order and may be empty. Each entry has exactly the keys
+`round`, `head`, `lane`, `verdict`, `digest` (the document's sha256, recomputed from
+the verified bytes), `event` (the event's id) and `scratch`: the review scratch the
+document's own result or log path sits in, or null when it names none that reads as
+this round's. `unknown` names are `recorded-slot`'s, less `slot_empty`.
+
 Item: this writer never creates or links one. `review run` resolves admission
 in a child process before launching any lane, including under --dry-run.
 Here exactly one item must already link the PR, and --item must agree. The
@@ -202,6 +220,10 @@ HEAD_RE = re.compile(r"[0-9a-f]{40}")
 ITEM_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@+-]{0,199}")
 ROUND_END_RE = re.compile(r"-r[0-9]+(fix|reviewfix|cifix)\Z", re.IGNORECASE)
 ROUND_FIX_RE = re.compile(r"-fix-r[0-9]+", re.IGNORECASE)
+# lane-rounds: the lane a `--lane sol` run records when it falls back, and the
+# characters scripts/review allows in a scratch path.
+FALLBACK_LANES = {"sol": ("sol", "codex")}
+SCRATCH_PATH_RE = re.compile(r"/[A-Za-z0-9/._+@,=:-]+")
 EXIT_WRITTEN = 0
 EXIT_USAGE = 2
 EXIT_NOT_WRITTEN = 3
@@ -763,7 +785,8 @@ def recorded_slot(
     )
 
 
-def _recorded_slot(rg, database, repo, pr, lane, round_number, head, store_check, plugin_check) -> Outcome:
+def _receipt_events(rg, database, repo, pr, head, store_check, plugin_check):
+    """(events, verified documents) of every receipt on the pull request's item, or a skip."""
     check = rg.store.StoreCheck.shipped() if store_check is None else store_check
     key = rg.grammar.parse_pr_url(f"https://github.com/{repo}/pull/{pr}").key
     url = f"https://github.com/{key}/pull/{pr}"
@@ -783,6 +806,14 @@ def _recorded_slot(rg, database, repo, pr, lane, round_number, head, store_check
             events = records._events(lg, subject, item, current=False, verified_documents=documents)
     except sqlite3.Error:
         return skipped("ledger_unreadable")
+    return events, documents
+
+
+def _recorded_slot(rg, database, repo, pr, lane, round_number, head, store_check, plugin_check) -> Outcome:
+    read = _receipt_events(rg, database, repo, pr, head, store_check, plugin_check)
+    if isinstance(read, Outcome):
+        return read
+    events, documents = read
     slot = [event for event in events
             if (event.payload["lane"], event.payload["round"], event.payload["head"]) == (lane, round_number, head)]
     if not slot:
@@ -800,6 +831,76 @@ def slot_line(outcome: Outcome) -> tuple[str, int]:
         return f"slot: recorded {outcome.value}", EXIT_WRITTEN
     name = outcome.value if NAME.fullmatch(str(outcome.value)) else "lookup_failed"
     return f"slot: unknown {name}", EXIT_NOT_WRITTEN
+
+
+def lane_rounds(
+    database: str,
+    repo: str,
+    pr: int,
+    lane: str,
+    runtime_context: str | None = None,
+    *,
+    store_check: Any = None,
+    plugin_check: Any = None,
+) -> Outcome:
+    """Every receipt the ledger records for one pull request and lane, read only.
+
+    Outcome("read", "<JSON list>"), or another state whose value is the name of
+    why the rounds cannot be read (module docstring).
+    """
+    return with_ledger_runtime(
+        runtime_context, plugin_check,
+        lambda rg: _lane_rounds(rg, database, repo, pr, lane, store_check, plugin_check),
+    )
+
+
+def _lane_rounds(rg, database, repo, pr, lane, store_check, plugin_check) -> Outcome:
+    read = _receipt_events(rg, database, repo, pr, "", store_check, plugin_check)
+    if isinstance(read, Outcome):
+        return read
+    events, documents = read
+    rounds = []
+    for event in sorted(events, key=lambda event: event.id):
+        payload = event.payload
+        if payload["lane"] not in FALLBACK_LANES.get(lane, (lane,)):
+            continue
+        data = documents.get(event.id)
+        if data is None or hashlib.sha256(data).hexdigest() != payload["doc_sha256"]:
+            return skipped("receipt_doc_altered")
+        rounds.append({
+            "round": payload["round"], "head": payload["head"], "lane": payload["lane"],
+            "verdict": payload["verdict"], "digest": payload["doc_sha256"], "event": event.id,
+            "scratch": receipt_scratch(data, pr, payload["round"]),
+        })
+    return Outcome("read", json.dumps(rounds, separators=(",", ":")))
+
+
+def receipt_scratch(data: bytes, pr: int, round_number: int) -> str | None:
+    """The review scratch a receipt's own paths sit in, or None.
+
+    A run's lane files are `<scratch>/pr-<n>-<lane>-r<round>.<...>`; a path of any
+    other shape names no scratch.
+    """
+    document = json.loads(data.decode("utf-8"))
+    failure = document.get("failure")
+    failure = failure if isinstance(failure, dict) else {}
+    for value in (document.get("result_path"), failure.get("raw_output_path"), failure.get("log_path")):
+        if not isinstance(value, str) or SCRATCH_PATH_RE.fullmatch(value) is None:
+            continue
+        folder, name = os.path.split(value)
+        if os.path.normpath(value) == value and re.match(
+            rf"pr-{pr}-(?:sol|claude-empirical)-r{round_number}\.", name
+        ):
+            return folder
+    return None
+
+
+def rounds_line(outcome: Outcome) -> tuple[str, int]:
+    """lane-rounds's one stdout line and its exit status."""
+    if outcome.state == "read":
+        return f"rounds: read {outcome.value}", EXIT_WRITTEN
+    name = outcome.value if NAME.fullmatch(str(outcome.value)) else "lookup_failed"
+    return f"rounds: unknown {name}", EXIT_NOT_WRITTEN
 
 
 def retained_patch(repo, number, digest):
@@ -1104,24 +1205,27 @@ def parse(argv: list[str]) -> argparse.Namespace:
     slot = commands.add_parser("recorded-slot", allow_abbrev=False)
     for name in ("--db", "--repo", "--pr", "--lane", "--round", "--head"):
         slot.add_argument(name, required=True)
-    for verb in (command, prepublish, slot):
+    rounds = commands.add_parser("lane-rounds", allow_abbrev=False)
+    for name in ("--db", "--repo", "--pr", "--lane"):
+        rounds.add_argument(name, required=True)
+    for verb in (command, prepublish, slot, rounds):
         verb.add_argument(
             "--runtime-context", choices=["pythonpath"],
             help="take the ledger-hooks plugin root from this process's PYTHONPATH, not PATH",
         )
     args = parser.parse_args(argv)
-    if args.command == "recorded-slot":
+    if args.command in ("recorded-slot", "lane-rounds"):
         if not os.path.isabs(args.db):
             parser.error("--db must be an absolute path")
         if REPO_RE.fullmatch(args.repo) is None:
             parser.error("--repo must be owner/name")
-        for name in ("pr", "round"):
+        for name in ("pr", "round") if args.command == "recorded-slot" else ("pr",):
             if re.fullmatch(r"[1-9][0-9]{0,8}", getattr(args, name)) is None:
                 parser.error(f"--{name} must be a positive integer")
             setattr(args, name, int(getattr(args, name)))
         if LANE_RE.fullmatch(args.lane) is None:
             parser.error("--lane is not a lane name")
-        if HEAD_RE.fullmatch(args.head) is None:
+        if args.command == "recorded-slot" and HEAD_RE.fullmatch(args.head) is None:
             parser.error("--head must be 40 lowercase hex digits")
         return args
     if args.command != "write":
@@ -1158,6 +1262,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"review_records: lookup_failed: {type(exc).__name__}", file=sys.stderr)
             outcome = skipped("lookup_failed")
         line, code = slot_line(outcome)
+        print(line)
+        return code
+    if args.command == "lane-rounds":
+        try:
+            outcome = lane_rounds(args.db, args.repo, args.pr, args.lane, args.runtime_context)
+        except Exception as exc:  # noqa: BLE001 - every other failure is lookup_failed
+            print(f"review_records: lookup_failed: {type(exc).__name__}", file=sys.stderr)
+            outcome = skipped("lookup_failed")
+        line, code = rounds_line(outcome)
         print(line)
         return code
     relative = relative_name(args.doc)

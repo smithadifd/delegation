@@ -1656,6 +1656,34 @@ def test_rig_guard_paths_directory(tmp_path, monkeypatch, rig, present):
         assert not copied.exists()
 
 
+# The real lane-rounds read on the fixture ledger, before whatever writer the rig put
+# beside the runner: a run past round 3 reads its lane's rounds from that ledger.
+LANE_ROUNDS = r"""import functools, importlib.util, os, sys
+if sys.argv[1:2] == ["lane-rounds"]:
+    sys.dont_write_bytecode = True
+    spec = importlib.util.spec_from_file_location("review_records_rounds", WRITER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    rg = module.review_gate()
+    os.environ.update(PATH=LEDGER_PATH, TMPDIR=LANE_TMP)
+    check = rg.store.StoreCheck(TEMP_ROOTS, str(rg.store.DATA_DIR / rg.store.SANDBOX_ROOTS_FILE),
+                                environ=os.environ, gettempdir=lambda: LANE_TMP)
+    module.lane_rounds = functools.partial(module.lane_rounds, store_check=check, plugin_check=check)
+    raise SystemExit(module.main(sys.argv[1:]))
+"""
+
+
+def answer_lane_rounds(scripts: Path, fixture) -> None:
+    """Put LANE_ROUNDS in front of the writer beside a runner copy."""
+    writer = scripts / "review_records.py"
+    writer.write_text(
+        f"WRITER = {str(ROOT / 'scripts' / 'review_records.py')!r}\nLEDGER_PATH = {fixture.path!r}\n"
+        f"LANE_TMP = {str(fixture.lane_tmp)!r}\nTEMP_ROOTS = {str(fixture.temp_roots)!r}\n"
+        + LANE_ROUNDS + writer.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+
+
 def make_dispatch(tmp_path: Path, *, review: Path | None = None, cwd: Path = ROOT):
     install_fixture_ci_files(cwd)
     if review is not None:
@@ -1695,6 +1723,7 @@ def make_dispatch(tmp_path: Path, *, review: Path | None = None, cwd: Path = ROO
     )
     database = Path(grant_fixture.db)
     grant_rig.install_grant_client(review.parent.parent, grant_fixture)
+    answer_lane_rounds(review.parent, grant_fixture)
     default_grant = False
     env["REVIEW_FIXTURE_LEDGER_DB"] = str(database)
 
@@ -16165,7 +16194,7 @@ def test_prepublish_a_credential_shaped_turn_output_publishes_nothing_and_can_be
     tmp_path, database,
 ):
     fx = sl_setup(tmp_path)
-    env = {"LEDGER_DB": str(tmp_path / "absent.db")} if database else {}
+    env = sl_recorded(tmp_path, fx) if database else {}
     before = pp_digests(fx.store)
     refused = sl_settle(fx, f"{sp_id(SP_H)}=lane:sol", env={**env, "SETTLE_STUB_EXTRA": PP_SHAPE})
     line = pp_refused(refused, "review_settle_output_credential_shape", fx.store, before)
@@ -16287,8 +16316,9 @@ def test_prepublish_an_answer_that_judges_nothing_refuses_with_ledger_db_set(tmp
         out, status, name = PP_BAD_WRITERS[case]
         script = f"import sys\nsys.stdout.write({out!r})\nraise SystemExit({status})\n"
     (fx.toolkit / "review_records.py").write_text(script, encoding="utf-8")
+    env = sl_recorded(tmp_path, fx)
     before = pp_digests(fx.store)
-    result = sl_settle(fx, f"{sp_id(SP_H)}=lane:sol", env={"LEDGER_DB": str(tmp_path / "absent.db")})
+    result = sl_settle(fx, f"{sp_id(SP_H)}=lane:sol", env=env)
     line = pp_refused(result, "review_settle_output_unjudged", fx.store, before)
     assert line.startswith(f"review_settle_output_unjudged: {name}: ")
 
@@ -16298,7 +16328,7 @@ def test_prepublish_with_no_plugin_publishes_with_a_note_only_without_ledger_db(
     fx = sl_setup(tmp_path)
     env = {"PATH": pp_bare_path(tmp_path, fx)}
     if database:
-        env["LEDGER_DB"] = str(tmp_path / "absent.db")
+        env.update(sl_recorded(tmp_path, fx))
     before = pp_digests(fx.store)
     result = sl_settle(fx, f"{sp_id(SP_H)}=lane:sol", env=env)
     if database:
@@ -16484,3 +16514,448 @@ def rewrite_indexed(path: Path, document: dict) -> None:
     assert text.count(old) == 1
     index.write_text(text.replace(old, hashlib.sha256(path.read_bytes()).hexdigest()), encoding="utf-8")
 
+
+# --- A round that has a verdict is never run again --------------------------------------
+#
+# scripts/review reads the lane's rounds from the ledger and the store before a model is
+# launched. fixtures/review-reruns/cases.json holds 23 recorded rerun sequences as
+# neutral steps (rounds, head and store labels, results). Each is replayed here through
+# context_runner: the real writer, a real ledger, stub models.
+
+RERUN_CASES = json.loads(
+    (ROOT / "scripts" / "tests" / "fixtures" / "review-reruns" / "cases.json").read_text(encoding="utf-8")
+)
+# The cases no command goes on from. A later change that frees one turns its test red.
+RERUN_OPEN = ("case-10", "case-11", "case-12", "case-13", "case-14", "case-23")
+RERUN_LOG = "review-rerun-refusals.log"
+RERUN_RESULTS = {
+    "approved": {},
+    "changes": {"REVIEW_STUB_TEXT": (
+        "## Verdict: REQUEST CHANGES\n\n### Issues\n- [BUG] `notes.md:1` a finding" + GATE_TAG + "\n" + INTERVAL_NONE
+    )},
+    "unparseable": {"REVIEW_STUB_TEXT": "UNPARSEABLE review return\n"},
+    "crashed": {"REVIEW_STUB_CLAUDE_EVENTS": "[]", "LANE_STUB_EXIT": "9"},
+}
+
+
+class RerunRig:
+    """One pull request's rounds: heads by label, review scratches by label, one real ledger."""
+
+    def __init__(self, tmp_path: Path):
+        self.tmp = tmp_path
+        self.rig = context_runner(tmp_path)
+        self.fixture = self.rig.fixture
+        self.repo = tmp_path / "repo"
+        self.log = Path(self.rig.env["REVIEW_TEST_LOG"])
+        self.heads = {"H1": git(self.repo, "rev-parse", "HEAD").strip()}
+        self.env = {**self.rig.base, **self.rig.context(self.fixture.plugin)}
+        self.patch = tmp_path / "reviewed.patch"
+        self.patch.write_text(
+            "diff --git a/notes.md b/notes.md\n--- a/notes.md\n+++ b/notes.md\n@@ -1,2 +1,3 @@\n one\n two\n+three\n",
+            encoding="utf-8",
+        )
+        self.granted = False
+
+    def make_heads(self, heads: dict) -> None:
+        for label, kind in heads.items():
+            if kind == "reword":
+                git(self.repo, "commit", "-q", "--amend", "-m", f"reworded {label}")
+            else:
+                (self.repo / "notes.md").write_text(f"one\ntwo\n{label}\n", encoding="utf-8")
+                git(self.repo, "commit", "-q", "-am", f"change {label}")
+            self.heads[label] = git(self.repo, "rev-parse", "HEAD").strip()
+
+    def checkout(self, label: str) -> str:
+        git(self.repo, "checkout", "-q", self.heads[label])
+        return self.heads[label]
+
+    def scratch(self, label: str) -> Path:
+        return self.tmp / f"scratch-{label}"
+
+    def grant(self) -> None:
+        if not self.granted:
+            self.granted = True
+            grant_rig.pick_grant(
+                self.fixture, f"grant:review-round:{PR_OWNER}/{PR_NAME}#914:r4", item="CP1-EXAMPLE1")
+
+    def run(self, lane: str, step: dict, *extra: str, base: str | None = None, env: dict | None = None):
+        self.checkout(step["head"])
+        args = ["--lane", lane, "--pr", PR_URL, "--round", str(step["round"]), "--scratch",
+                str(self.scratch(step["store"]))]
+        if step["round"] > 1:
+            args += ["--base", base or self.heads[step["head"]]]
+        if step.get("patch"):
+            args += ["--patch", str(self.patch)]
+        tier = step.get("tier", "docs")
+        return self.launch([*args, "--class", tier, *extra], tier=tier, env={
+            **RERUN_RESULTS[step.get("result", "approved")], **(env or {})})
+
+    def launch(self, args: list, *, tier: str = "docs", env: dict | None = None):
+        files = {"GH_PR_FILES": '[["tool.py", null]]'} if tier == "code" else {}
+        merged = {**self.env, **files, **(env or {})}
+        return self.rig.run(*args, delta=False, seed=False, default_class=False,
+                            env_update={key: value for key, value in merged.items() if value is not None})
+
+    def play(self, lane: str, steps: list) -> None:
+        """Run recorded steps; each leaves one more receipt in the ledger."""
+        reviewed = None
+        for step in steps:
+            if step["round"] > 3:
+                self.grant()
+            before = len(self.receipts())
+            result = self.run(lane, step, base=reviewed)
+            failed = step["result"] in ("crashed", "unparseable")
+            assert (result.returncode == 0) is not failed, (step, result.stderr)
+            assert len(self.receipts()) == before + 1, (step, result.stderr)
+            assert self.receipts()[-1]["payload"]["verdict"] == (
+                "changes_requested" if step["result"] == "changes" else step["result"])
+            if not failed:
+                reviewed = self.heads[step["head"]]
+        self.reviewed = reviewed
+
+    def receipts(self) -> list:
+        return self.fixture.events("review.receipt")
+
+    def launches(self) -> int:
+        calls = [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
+        return sum(call[0] in LANE_NAMES for call in calls)
+
+    def state(self) -> tuple:
+        """Every store's bytes, every ledger event and the launches so far."""
+        stores = {str(path): path.read_bytes() for root in sorted(self.tmp.glob("scratch-*"))
+                  for path in sorted((root / "receipts").rglob("*")) if path.is_file()}
+        return stores, self.fixture.events(), self.launches()
+
+    def refusals(self) -> list:
+        log = Path(self.fixture.db).parent / RERUN_LOG
+        return [line.split("\t") for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+
+    def refused(self, result, before: tuple, name: str) -> dict:
+        """`name` refused the run with nothing launched or changed; its labelled lines."""
+        assert (result.returncode, result.stdout) == (2, ""), (result.stdout, result.stderr)
+        assert result.stderr.startswith(f"{name}: "), result.stderr
+        assert self.state() == before
+        assert self.refusals()[-1][1] == name, self.refusals()
+        lines = dict(line.split(": ", 1) for line in result.stderr.splitlines())
+        return {**lines, "text": result.stderr}
+
+    def printed(self, command: str, *, tier: str = "docs", env: dict | None = None):
+        """Run a command a refusal printed, word for word."""
+        argv = shlex.split(command)
+        assert argv[:2] == [str(self.rig.toolkit / "review"), "run"], argv
+        return self.launch(argv[2:], tier=tier, env=env)
+
+    def last_prompt(self) -> str:
+        calls = [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
+        call = [call for call in calls if call[0] in LANE_NAMES][-1]
+        return Path(call[-2]).read_text(encoding="utf-8") if call[0] == "lane-launch.sh" else call[-1]
+
+
+@pytest.fixture
+def rerun(tmp_path: Path) -> RerunRig:
+    return RerunRig(tmp_path)
+
+
+def rerun_params(*outcomes: str) -> list:
+    return [
+        pytest.param(entry, lane, id=f"{name}-{lane}")
+        for name, entry in RERUN_CASES.items() if entry["outcome"] in outcomes for lane in entry["lanes"]
+    ]
+
+
+def asked_and_refused(rerun: RerunRig, entry: dict, lane: str) -> dict:
+    """Replay a case's steps, then its ask, dry and real: the same refusal, nothing changed."""
+    rerun.make_heads(entry.get("heads", {}))
+    rerun.play(lane, entry["steps"])
+    before = rerun.state()
+    for number, extra in enumerate((["--dry-run"], []), 1):
+        result = rerun.run(lane, entry["ask"], *extra, base=rerun.heads["H1"] if entry["ask"]["round"] > 1 else None)
+        lines = rerun.refused(result, before, entry["refusal"])
+        assert len(rerun.refusals()) == number, "one line for each refusal"
+    stamp, name, pull, named, number, mode, cause = rerun.refusals()[-1]
+    assert (pull, named, number, mode) == (f"{PR_OWNER}/{PR_NAME}#914", lane, f"r{entry['ask']['round']}", "run")
+    assert re.fullmatch(r"[a-z0-9_]+", cause), cause
+    return lines
+
+
+def test_the_rerun_cases_count_13_stopped_4_freed_and_6_open():
+    assert list(RERUN_CASES) == [f"case-{number:02d}" for number in range(1, 24)]
+    by_outcome = {kind: tuple(name for name, entry in RERUN_CASES.items() if entry["outcome"] == kind)
+                  for kind in ("stopped", "freed", "open")}
+    assert (len(by_outcome["stopped"]), len(by_outcome["freed"])) == (13, 4)
+    assert by_outcome["open"] == RERUN_OPEN
+
+
+@pytest.mark.parametrize("entry,lane", rerun_params("stopped"))
+def test_a_stopped_rerun_names_the_next_round_and_that_command_is_recorded(rerun, entry, lane):
+    lines = asked_and_refused(rerun, entry, lane)
+    following, tier = entry["next_round"], entry["ask"].get("tier", "docs")
+    assert ("grant" in lines) is (following > 3), lines["text"]
+    assert not {"scratch", "patch", "base"} & set(lines), lines["text"]
+    argv = shlex.split(lines["next"])
+    assert option_after(argv, "--round") == str(following)
+    assert option_after(argv, "--base") == rerun.reviewed
+    assert option_after(argv, "--scratch") == str(rerun.scratch("A"))
+    if following > 3:
+        assert rerun.printed(lines["next"], tier=tier).stderr.startswith("review_run_round_cap: ")
+        rerun.grant()
+    before = len(rerun.receipts())
+    result = rerun.printed(lines["next"], tier=tier)
+    assert result.returncode == 0, result.stderr
+    assert len(rerun.receipts()) == before + 1, result.stderr
+    recorded = rerun.receipts()[-1]["payload"]
+    assert (recorded["round"], recorded["lane"], recorded["verdict"]) == (following, lane, "approved")
+    prompt, head = rerun.last_prompt(), git(rerun.repo, "rev-parse", "HEAD").strip()
+    root = git(rerun.repo, "rev-list", "--max-parents=0", "HEAD").strip()
+    whole = f"This pull request's change is {root}..{head}. Review all of it."
+    covering = "Run the tests that cover the change, and name each one and its result under Evidence."
+    assert (whole in prompt, covering in prompt, "Review the delta" in prompt) == {
+        "whole": (True, True, False), "reread": (True, False, False), "delta": (False, False, True),
+    }[entry["brief"]]
+
+
+@pytest.mark.parametrize("entry,lane", rerun_params("freed"))
+def test_a_rerun_of_a_failed_attempt_at_its_head_goes_on_and_is_linked(rerun, entry, lane):
+    rerun.make_heads(entry["heads"])
+    rerun.play(lane, entry["steps"])
+    failed = rerun.receipts()[-1]
+    result = rerun.run(lane, entry["ask"], base=rerun.reviewed)
+    assert result.returncode == 0, result.stderr
+    recorded = rerun.receipts()[-1]
+    assert recorded["payload"]["supersedes"] == failed["id"]
+    path = receipt_dir(rerun.scratch("A"), "pr-914", lane, entry["ask"]["round"]) / "review-run.json"
+    assert json.loads(path.read_bytes())["rerun_of"] == {"sha256": failed["payload"]["doc_sha256"]}
+    assert rerun.refusals() == []
+
+
+@pytest.mark.parametrize("name", RERUN_OPEN)
+def test_an_open_rerun_is_refused_and_says_that_no_command_goes_on(rerun, name):
+    """Freeing one of these needs the ledger to take a round 1 it refuses today."""
+    entry = RERUN_CASES[name]
+    [lane] = entry["lanes"]
+    lines = asked_and_refused(rerun, entry, lane)
+    assert "no command goes on" in lines["text"]
+    assert "fresh pull request with the same commits" in lines["text"]
+    assert "next" not in lines, lines["text"]
+    assert ("review adjudicate" in lines["text"]) is (entry["steps"][-1]["result"] == "unparseable")
+
+
+def test_the_open_case_whose_other_lane_reviewed_a_dropped_patch_stays_stuck(rerun):
+    """case-23's second lane: its next round needs the reviewed patch committed alone."""
+    entry = RERUN_CASES["case-23"]["other_lane"]
+    lines = asked_and_refused(rerun, {**entry, "heads": RERUN_CASES["case-23"]["heads"]}, entry["lanes"][0])
+    assert "committed alone on --base: commit it first" in lines["patch"]
+    before = rerun.state()
+    result = rerun.printed(lines["next"])
+    assert result.stderr.startswith(f"{entry['next_refused']}: "), result.stderr
+    assert rerun.state() == before
+
+
+def test_a_verdict_only_the_store_holds_names_the_command_that_records_it(rerun):
+    first = {"round": 1, "head": "H1", "store": "A"}
+    assert rerun.run("sol", first, env={"LEDGER_DB": None}).returncode == 0
+    assert rerun.receipts() == []
+    lines = rerun.refused(rerun.run("sol", first), rerun.state(), "review_run_round_unrecorded")
+    child = {**rerun.rig.env, **rerun.env, "PATH": f"{Path(sys.executable).parent}{os.pathsep}{rerun.env['PATH']}"}
+    done = subprocess.run(shlex.split(lines["record"]), env=child, text=True, capture_output=True)
+    assert done.stdout.startswith("ledger: written "), (done.stdout, done.stderr)
+    rerun.refused(rerun.run("sol", first), rerun.state(), "review_run_round_has_verdict")
+
+
+def test_without_a_ledger_the_stores_index_alone_stops_the_rerun(rerun):
+    first = {"round": 1, "head": "H1", "store": "A"}
+    assert rerun.run("sol", first, env={"LEDGER_DB": None}).returncode == 0
+    before = rerun.state()
+    result = rerun.run("sol", first, env={"LEDGER_DB": None})
+    assert result.stderr.startswith("review_run_round_has_verdict: "), result.stderr
+    assert rerun.state() == before
+    assert rerun.refusals() == [], "there is no ledger folder to count in"
+
+
+@pytest.mark.parametrize("held", [True, False], ids=["the-other-store-holds-it", "no-store-holds-it"])
+def test_a_rerun_outside_the_store_that_holds_the_failed_attempt_is_refused(rerun, held):
+    rerun.play("sol", [{"round": 1, "head": "H1", "store": "A", "result": "crashed"}])
+    receipt = receipt_dir(rerun.scratch("A"), "pr-914", "sol", 1) / "review-run.json"
+    if not held:
+        receipt.unlink()
+    lines = rerun.refused(
+        rerun.run("sol", {"round": 1, "head": "H1", "store": "B"}), rerun.state(), "review_run_attempt_elsewhere")
+    if not held:
+        assert lines["no command goes on"] == f"{rerun.scratch('A')} no longer holds it."
+        assert "next" not in lines
+        return
+    assert option_after(shlex.split(lines["next"]), "--scratch") == str(rerun.scratch("A"))
+    failed = rerun.receipts()[-1]["id"]
+    assert rerun.printed(lines["next"]).returncode == 0
+    assert rerun.receipts()[-1]["payload"]["supersedes"] == failed
+
+
+def test_a_failed_round_two_goes_on_at_a_new_head(rerun):
+    rerun.make_heads({"H2": "change", "H3": "change"})
+    rerun.play("sol", [{"round": 1, "head": "H1", "store": "A", "result": "changes"},
+                       {"round": 2, "head": "H2", "store": "A", "result": "crashed"}])
+    result = rerun.run("sol", {"round": 2, "head": "H3", "store": "A"}, base=rerun.heads["H1"])
+    assert result.returncode == 0, result.stderr
+    assert [event["payload"]["head"] for event in rerun.receipts()[1:]] == [rerun.heads["H2"], rerun.heads["H3"]]
+
+
+ROUNDS_ENTRY = {"round": 1, "head": "a" * 40, "lane": "sol", "verdict": "crashed", "digest": "d" * 64, "event": 7,
+                "scratch": None}
+ROUNDS_BAD = {
+    "unknown": ("rounds: unknown ledger_unreadable\n", 3, "ledger_unreadable"),
+    "unknown-with-exit-0": ("rounds: unknown ledger_unreadable\n", 0, "writer_failed"),
+    "read-with-exit-3": ("rounds: read []\n", 3, "writer_failed"),
+    "no-line": ("", 0, "writer_failed"),
+    "no-newline": ("rounds: read []", 0, "writer_failed"),
+    "two-lines": ("rounds: read []\nrounds: read []\n", 0, "writer_failed"),
+    "other-case": ("Rounds: read []\n", 0, "writer_failed"),
+    "extra-space": ("rounds: read [] \n", 0, "writer_failed"),
+    "not-json": ("rounds: read [}]\n", 0, "writer_failed"),
+    **{name: (f"rounds: read {json.dumps([{**ROUNDS_ENTRY, **change}])}\n", 0, "writer_failed") for name, change in {
+        "another-key": {"more": 1}, "round-a-text": {"round": "1"}, "round-a-bool": {"round": True},
+        "event-zero": {"event": 0}, "short-head": {"head": "a" * 39}, "another-verdict": {"verdict": "settled"},
+        "relative-scratch": {"scratch": "scratch"}, "unsafe-scratch": {"scratch": "/a b"},
+    }.items()},
+}
+
+
+@pytest.mark.parametrize("case", ROUNDS_BAD)
+def test_rounds_that_cannot_be_read_refuse_the_run(rerun, case):
+    out, status, cause = ROUNDS_BAD[case]
+    (rerun.rig.toolkit / "review_records.py").write_text(
+        f"import sys\nsys.stdout.write({out!r})\nraise SystemExit({status})\n", encoding="utf-8")
+    rerun.log.touch()
+    rerun.refused(rerun.run("sol", {"round": 1, "head": "H1", "store": "A"}), rerun.state(), "review_run_rounds_unread")
+    assert rerun.refusals()[-1][-1] == cause
+
+
+@pytest.mark.parametrize("damage,cause", [("bad-line", "index_unreadable"), ("no-verdict", "receipt_unclassified")])
+def test_a_store_that_cannot_be_read_refuses_the_run(rerun, damage, cause):
+    first = {"round": 1, "head": "H1", "store": "A"}
+    store = rerun.scratch("A") / "receipts"
+    store.mkdir(parents=True)
+    if damage == "bad-line":
+        (store / "review-run.index").write_text("one field\n", encoding="utf-8")
+    else:
+        store_receipt(rerun.scratch("A"), "pr-914", "sol", 1, {"lane": "sol", "round": 1, "pr": 914})
+    rerun.log.touch()
+    rerun.refused(rerun.run("sol", first), rerun.state(), "review_run_rounds_unread")
+    assert rerun.refusals()[-1][-1] == cause
+
+
+def test_a_round_recorded_while_the_run_waits_stops_it_before_the_launch(rerun):
+    """The first gh call moves a finished store into place, after the first read."""
+    first = {"round": 1, "head": "H1", "store": "S"}
+    assert rerun.run("sol", first, env={"LEDGER_DB": None}).returncode == 0
+    staged, store = rerun.scratch("S") / "receipts", rerun.scratch("B") / "receipts"
+    rerun.scratch("B").mkdir()
+    kept, launched = tree_bytes(staged), rerun.launches()
+    result = rerun.run("sol", {**first, "store": "B"}, env={"GH_STORE_APPEARS": json.dumps([str(staged), str(store)])})
+    assert result.stderr.startswith("review_run_round_unrecorded: "), result.stderr
+    assert (tree_bytes(store), rerun.launches(), rerun.receipts()) == (kept, launched, [])
+
+
+def test_a_run_refused_before_the_launch_leaves_the_failed_attempt(rerun):
+    first = {"round": 1, "head": "H1", "store": "A"}
+    rerun.play("sol", [{**first, "result": "crashed"}])
+    before = rerun.state()
+    (rerun.repo / "stray.md").write_text("stray\n", encoding="utf-8")
+    assert rerun.run("sol", first).stderr.startswith("review_run_worktree_dirty: ")
+    assert rerun.state() == before
+
+
+@pytest.mark.parametrize("lane,result,hint", [
+    ("sol", "crashed", "re-run the lane at the same --round"),
+    ("claude-empirical", "unparseable", "a seat may adjudicate it with `review adjudicate`, or re-run the lane"),
+])
+def test_the_note_after_a_failed_run_gives_the_full_command(rerun, lane, result, hint):
+    first = {"round": 1, "head": "H1", "store": "A", "result": result}
+    failed = rerun.run(lane, first, "--item", "CP1-EXAMPLE1")
+    [note] = [line for line in failed.stderr.splitlines() if line.startswith("review_run_failure_receipt: ")]
+    said, command = note.removesuffix(")").split("; run it before you upload a new head: ")
+    assert said.endswith(f"({hint}"), note
+    argv = shlex.split(command)
+    assert argv[2:] == ["--lane", lane, "--pr", PR_URL, "--round", "1", "--scratch", str(rerun.scratch("A")),
+                        "--class", "docs", "--item", "CP1-EXAMPLE1"]
+    attempt = rerun.receipts()[-1]["id"]
+    assert rerun.printed(command).returncode == 0
+    assert rerun.receipts()[-1]["payload"]["supersedes"] == attempt
+
+
+def test_a_verdict_codex_gave_stops_a_sol_run_and_their_failed_slots_stay_apart(rerun):
+    rerun.make_heads({"H2": "change"})
+    rerun.play("sol", [{"round": 1, "head": "H1", "store": "A", "result": "crashed"}])
+    moved = {"round": 1, "head": "H2", "store": "A"}
+    rerun.refused(rerun.run("sol", moved), rerun.state(), "review_run_round_one_closed")
+    # OMP is down, so the run records lane codex, whose own slot is empty.
+    down = rerun.run("sol", moved, env={"OMP_STATUS": "1"})
+    assert down.returncode == 0, down.stderr
+    assert [event["payload"]["lane"] for event in rerun.receipts()] == ["sol", "codex"]
+    lines = rerun.refused(rerun.run("sol", moved), rerun.state(), "review_run_round_has_verdict")
+    assert option_after(shlex.split(lines["next"]), "--round") == "2"
+
+
+def test_the_next_round_after_an_unpatched_one_asks_for_the_patch_to_be_committed(rerun):
+    rerun.play("sol", [{"round": 1, "head": "H1", "store": "A", "result": "approved"}])
+    lines = rerun.refused(
+        rerun.run("sol", {"round": 1, "head": "H1", "store": "A", "patch": True}), rerun.state(),
+        "review_run_round_has_verdict")
+    assert lines["patch"].endswith("Commit the patch first.")
+    assert "--patch" not in shlex.split(lines["next"])
+
+
+def test_the_next_round_names_a_missing_scratch_and_a_head_off_the_reviewed_one(rerun):
+    rerun.make_heads({"H2": "change"})
+    rerun.play("sol", [{"round": 1, "head": "H2", "store": "A", "result": "approved"}])
+    (receipt_dir(rerun.scratch("A"), "pr-914", "sol", 1) / "review-run.json").unlink()
+    lines = rerun.refused(
+        rerun.run("sol", {"round": 1, "head": "H1", "store": "B"}), rerun.state(), "review_run_round_has_verdict")
+    assert lines["scratch"].endswith("the next round is refused until it is back.")
+    assert f"descends from {rerun.heads['H2']}" in lines["base"]
+
+
+# A writer whose recorded-slot answers the store's own receipt `SLOT_GOOD` times, then
+# another digest; every other verb is the script after it.
+SL_SLOT = r"""import hashlib, pathlib, sys
+if sys.argv[1:2] == ["recorded-slot"]:
+    lane, number = (sys.argv[sys.argv.index(flag) + 1] for flag in ("--lane", "--round"))
+    seen = pathlib.Path(SLOT_SEEN)
+    count = len(seen.read_text()) if seen.exists() else 0
+    seen.write_text("x" * (count + 1))
+    data = (pathlib.Path(SLOT_STORE) / f"pr-7-{lane}-r{number}" / "review-run.json").read_bytes()
+    if count >= SLOT_GOOD:
+        data += b"another document"
+    print(f"slot: recorded {hashlib.sha256(data).hexdigest()} 7")
+    raise SystemExit(0)
+"""
+
+
+def sl_recorded(tmp_path: Path, fx, *, good: int = 99) -> dict:
+    """Put SL_SLOT before the toolkit's writer; the env that names a ledger."""
+    writer = fx.toolkit / "review_records.py"
+    writer.write_text(
+        f"SLOT_SEEN = {str(tmp_path / 'slot-seen')!r}\nSLOT_STORE = {str(fx.store)!r}\nSLOT_GOOD = {good}\n"
+        + SL_SLOT + writer.read_text(encoding="utf-8"), encoding="utf-8")
+    return {"LEDGER_DB": str(tmp_path / "absent.db")}
+
+
+@pytest.mark.parametrize("good,launches", [(0, False), (1, True)], ids=["before-any-turn", "again-under-the-lock"])
+def test_settle_refuses_a_source_the_ledger_does_not_hold_as_its_newest(tmp_path, good, launches):
+    fx = sl_setup(tmp_path)
+    env = sl_recorded(tmp_path, fx, good=good)
+    before = pp_digests(fx.store)
+    line = pp_refused(
+        sl_settle(fx, f"{sp_id(SP_H)}=lane:sol", env=env), "review_settle_receipt_not_recorded", fx.store, before)
+    assert "run round 3 with --base" in line
+    assert bool(sl_launched(fx)) is launches
+    [refusal] = (tmp_path / RERUN_LOG).read_text(encoding="utf-8").splitlines()
+    assert refusal.split("\t")[1:] == [
+        "review_settle_receipt_not_recorded", "example/repo#7", "sol", "r2", "settle", "other_digest"]
+
+
+def test_settle_goes_on_when_the_ledger_holds_its_source(tmp_path):
+    fx = sl_setup(tmp_path)
+    pp_published(sl_settle(fx, f"{sp_id(SP_H)}=lane:sol", env=sl_recorded(tmp_path, fx)), fx, "pr-7-sol-r2")
+    again = sl_settle(fx, f"{sp_id(SP_H)}=lane:sol")
+    sl_refused(again, "review_settle_exists")
+    assert "the next step is round 3" in again.stderr and "re-run" not in again.stderr

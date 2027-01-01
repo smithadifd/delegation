@@ -214,6 +214,9 @@ if config.get("query") == "recorded-slot":
     print(json.dumps(list(module.recorded_slot(database, repo, pr, lane, round_number, head,
                                                store_check=check, plugin_check=check))))
     raise SystemExit(0)
+if config.get("query") == "lane-rounds":
+    print(json.dumps(list(module.lane_rounds(*config["rounds"], store_check=check, plugin_check=check))))
+    raise SystemExit(0)
 if config.get("interrupt_receipt"):
     def interrupted(*args, **kwargs):
         raise rg.refusal.Refusal("receipt_doc_missing", "injected stop after patch attachment")
@@ -244,6 +247,7 @@ check = rg.store.StoreCheck(
 )
 module.write = functools.partial(module.write, store_check=check, plugin_check=check)
 module.recorded_slot = functools.partial(module.recorded_slot, store_check=check, plugin_check=check)
+module.lane_rounds = functools.partial(module.lane_rounds, store_check=check, plugin_check=check)
 code = module.main(config["argv"])
 print(json.dumps({"exit": code}))
 '''
@@ -2101,6 +2105,93 @@ def test_recorded_slot_prints_one_line_of_its_grammar(tmp_path):
     for name, value in (("--head", "A" * 40), ("--head", H1[:-1]), ("--pr", "012"), ("--pr", "x"),
                         ("--round", "0"), ("--lane", "Sol"), ("--repo", "example"),
                         ("--db", "ledger.db")):
+        changed = list(argv)
+        changed[changed.index(name) + 1] = value
+        done = slot_main(fixture, changed)
+        assert (done.returncode, done.stdout) == (2, ""), (name, value, done.stdout)
+
+
+def rounds(fixture: Fixture, lane: str = "sol", *, db: str | None = None) -> list:
+    """lane_rounds's outcome for one lane of the fixture pull request."""
+    return fixture.write(Path("/unused"), "0" * 64, query="lane-rounds",
+                         rounds=[db or fixture.db, REPO, PR, lane])
+
+
+def test_lane_rounds_lists_every_receipt_of_the_lane_at_any_round_and_head(tmp_path):
+    fixture = Fixture(tmp_path, items=[ITEM], links=[(ITEM, URL)])
+    assert rounds(fixture) == ["read", "[]"]
+    scratch = "/review/scratch-1"
+    lost = {"reason": "review_run_lane_failed", "exit_code": 9, "log_path": f"{scratch}/pr-12-sol-r1.launcher.log",
+            "raw_output_path": None}
+    path, failed = fixture.publish("pr-12-sol-r1", receipt(verdict="crashed", failure=lost))
+    first = fixture.write(path, failed)[1]
+    path, rerun = fixture.publish("pr-12-sol-r1", receipt(
+        rerun_of={"sha256": failed}, result_path=f"{scratch}/pr-12-sol-r1.rerun-1.output.md", result_sha256="e" * 64))
+    second = fixture.write(path, rerun)[1]
+    path, later = fixture.publish("pr-12-sol-r2", receipt(round_number=2, head=H2, prior=("pr-12-sol-r1", rerun)))
+    third = fixture.write(path, later)[1]
+    path, other = fixture.publish("pr-12-claude-empirical-r1", receipt(lane="claude-empirical"))
+    fourth = fixture.write(path, other)[1]
+    state, listed = rounds(fixture)
+    assert state == "read"
+    assert json.loads(listed) == [
+        {"round": 1, "head": H1, "lane": "sol", "verdict": "crashed", "digest": failed, "event": int(first),
+         "scratch": scratch},
+        {"round": 1, "head": H1, "lane": "sol", "verdict": "approved", "digest": rerun, "event": int(second),
+         "scratch": scratch},
+        {"round": 2, "head": H2, "lane": "sol", "verdict": "approved", "digest": later, "event": int(third),
+         "scratch": None},
+    ]
+    assert [entry["event"] for entry in json.loads(rounds(fixture, "claude-empirical")[1])] == [int(fourth)]
+
+
+def test_lane_rounds_gives_a_sol_run_the_codex_receipts_too(tmp_path):
+    fixture = Fixture(tmp_path, items=[ITEM], links=[(ITEM, URL)])
+    assert fixture.publish_and_write("pr-12-sol-r1", receipt("sol", lane="codex"))[0] == "written"
+    assert [entry["lane"] for entry in json.loads(rounds(fixture)[1])] == ["codex"]
+    assert rounds(fixture, "claude-empirical") == ["read", "[]"]
+
+
+@pytest.mark.parametrize("value", [
+    "relative/pr-12-sol-r1.output.md", "/s/../s/pr-12-sol-r1.output.md", "/s p/pr-12-sol-r1.output.md",
+    "/s/pr-12-sol-r2.output.md", "/s/pr-13-sol-r1.output.md", "/s/notes.md", "/s/pr-12-sol-r1.output.md\n",
+])
+def test_lane_rounds_names_no_scratch_from_a_path_that_is_not_this_rounds(tmp_path, value):
+    """Read from the document's bytes; the good form beside each near miss names its folder."""
+    module = _load_module("review_records_scratch", WRITER)
+    document = {"result_path": value, "failure": None}
+    assert module.receipt_scratch(json.dumps(document).encode(), PR, 1) is None
+    document["result_path"] = "/s/pr-12-sol-r1.output.md"
+    assert module.receipt_scratch(json.dumps(document).encode(), PR, 1) == "/s"
+
+
+@pytest.mark.parametrize("case,expected", [
+    ("no-link", ["skipped", "pr_item_missing"]), ("two-links", ["skipped", "pr_item_ambiguous"]),
+    ("no-database", None),
+])
+def test_lane_rounds_never_answers_read_when_the_rounds_cannot_be_read(tmp_path, case, expected):
+    links = {"no-link": [], "two-links": [(ITEM, URL), (OTHER, URL)]}.get(case, [(ITEM, URL)])
+    fixture = Fixture(tmp_path, items=[ITEM, OTHER], links=links)
+    absent = fixture.store / "absent.db"
+    answer = rounds(fixture, db=str(absent) if case == "no-database" else None)
+    assert answer[0] != "read", answer
+    assert expected is None or answer == expected
+    assert not absent.exists(), "a lookup never creates a database"
+
+
+def test_lane_rounds_prints_one_line_of_its_grammar_and_writes_nothing(tmp_path):
+    fixture = Fixture(tmp_path, items=[ITEM], links=[(ITEM, URL)])
+    fixture.publish_and_write("pr-12-sol-r1", receipt())
+    before = fixture.events()
+    argv = ["lane-rounds", "--db", fixture.db, "--repo", REPO, "--pr", str(PR), "--lane", "sol"]
+    line, status = slot_main(fixture, argv).stdout.splitlines()
+    assert re.fullmatch(r"rounds: read \[\{.*\}\]", line) and json.loads(status) == {"exit": 0}, line
+    absent = [*argv]
+    absent[2] = str(fixture.store / "absent.db")
+    line, status = slot_main(fixture, absent).stdout.splitlines()
+    assert re.fullmatch(r"rounds: unknown [a-z0-9_]+", line) and json.loads(status) == {"exit": 3}, line
+    assert fixture.events() == before
+    for name, value in (("--pr", "012"), ("--lane", "Sol"), ("--repo", "example"), ("--db", "ledger.db")):
         changed = list(argv)
         changed[changed.index(name) + 1] = value
         done = slot_main(fixture, changed)

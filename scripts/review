@@ -1363,6 +1363,31 @@ def delta_brief(
     return text
 
 
+def same_tree(base: str, head: str, worktree: Path) -> bool:
+    """Whether two commits hold the same tree, replace refs ignored."""
+    trees = command_output(
+        ["git", "--no-replace-objects", "rev-parse", f"{base}^{{tree}}", f"{head}^{{tree}}"],
+        worktree,
+    ).split()
+    return len(trees) == 2 and trees[0] == trees[1]
+
+
+def same_tree_brief(base_tip: str, start: str, head: str, round_number: int, base: str) -> str:
+    """The instruction of a round whose head has --base's tree and the same patch.
+
+    The delta is empty, so a delta brief would ask for a review of nothing:
+    the round reads the pull request's whole range and runs its tests.
+    """
+    return (
+        f"{round_one_brief(base_tip, start, head)} Round {round_number - 1} reviewed {base}, "
+        f"which has the same tree as {head}, so there is no delta: round {round_number} reads "
+        "the whole pull request. Run the tests that cover the change, and name each one and "
+        "its result under Evidence. Do not look for, restate or settle earlier rounds' "
+        "findings: you are not shown them, and the tooling that reads your verdict "
+        "reconciles your findings against the earlier receipts by file and line."
+    )
+
+
 # The update_branch_only() reasons of a round whose head may merge the base
 # branch in after the base branch changed pull request files: the merge either
 # brought main's text into them (pr_files_changed) or kept the pull request's
@@ -4893,13 +4918,24 @@ def ledger_recorded_digest(
     the same runtime context. Only its `recorded` line, with the exit status
     that goes with it, is an answer; everything else is None.
     """
-    argv = [
-        sys.executable, "-I", str(Path(__file__).resolve().parent / LEDGER_WRITER), "recorded-slot",
-        "--db", database, "--repo", pr_repo, "--pr", str(pr), "--lane", lane,
+    line, status = ledger_query([
+        "recorded-slot", "--db", database, "--repo", pr_repo, "--pr", str(pr), "--lane", lane,
         "--round", str(round_number), "--head", head,
-    ]
+    ])
+    match = None if line is None else LEDGER_SLOT_LINE.fullmatch(line)
+    if match is None or match["digest"] is None or status != 0:
+        return None
+    return match["digest"]
+
+
+def ledger_query(verb: list[str]) -> tuple[str | None, int | str]:
+    """Run one read-only verb of review_records.py, bounded as the writer is.
+
+    (its one stdout line, its exit status), or (None, writer_failed or
+    writer_timeout) when it gives no such line.
+    """
     context, env = ledger_writer_context()
-    argv += context
+    argv = [sys.executable, "-I", str(Path(__file__).resolve().parent / LEDGER_WRITER), *verb, *context]
     try:
         process = subprocess.Popen(
             argv,
@@ -4910,24 +4946,386 @@ def ledger_recorded_digest(
             start_new_session=True,
         )
     except OSError:
-        return None
+        return None, "writer_failed"
     try:
         out, _ = process.communicate(timeout=LEDGER_WRITER_TIMEOUT)
     except subprocess.TimeoutExpired:
         stop_ledger_writer(process)
-        return None
+        return None, "writer_timeout"
     except BaseException:
         stop_ledger_writer(process)
         raise
     try:
         text = out.decode("utf-8")
     except UnicodeDecodeError:
+        return None, "writer_failed"
+    if not text.endswith("\n") or text.count("\n") != 1:
+        return None, "writer_failed"
+    return text[:-1], process.returncode
+
+
+# A round that has a verdict is never run again. Before a `--pr` run launches a
+# lane it reads every receipt the ledger holds for the pull request and lane
+# (review_records.py lane-rounds) and the store's index, twice: first under the
+# round lock (or with no store yet, without one), before anything else of the
+# run, and once more just before the launch, because a CI wait can take an hour
+# and another store can record a round meanwhile. Nothing in the store is
+# removed before the second read has passed.
+#
+#   review_run_round_has_verdict   the lane has a verdict at the asked round or
+#                                  a later one, at any head and from any store
+#   review_run_round_unrecorded    only this store holds that verdict
+#   review_run_attempt_elsewhere   the slot's recorded failed attempt is not in
+#                                  this store, so a rerun could not be linked
+#   review_run_round_one_closed    round 1 at a new head over failed attempts:
+#                                  the ledger takes no such receipt
+#   review_run_rounds_unread       the ledger or the index cannot be read
+#   review_settle_receipt_not_recorded  (settle) a source is not the newest
+#                                  document the ledger records in its slot
+#
+# A failed attempt (crashed or unparseable, no sibling) is rerun only when the
+# ledger can take the new receipt: its bytes are the newest document in the slot
+# of the same lane name, round and head, or that slot is empty and the round is
+# not a closed round 1. PR admission refuses a run without LEDGER_DB before this
+# check; with none, the store's index alone is judged.
+#
+# Each of these refusals appends one line to RERUN_REFUSAL_LOG beside the ledger
+# database, so they can be counted. Concurrent runs each append with one write.
+RERUN_REFUSAL_LOG = "review-rerun-refusals.log"
+ROUND_VERDICTS = ("approved", "changes_requested")
+LEDGER_ROUNDS_LINE = re.compile(r"rounds: (?:read (?P<rounds>\[.*\])|unknown (?P<unknown>[a-z0-9_]+))")
+LEDGER_ROUND_TEXT = {
+    "head": r"[0-9a-f]{40}", "lane": r"[a-z0-9][a-z0-9._-]{0,63}",
+    "verdict": r"approved|changes_requested|crashed|unparseable", "digest": r"[0-9a-f]{64}",
+}
+
+
+def ledger_lane_rounds(database: str, pr_repo: str, pr: int, lane: str) -> list[dict[str, Any]] | str:
+    """The ledger's receipts for one pull request and lane, or the name of why they are unread."""
+    line, status = ledger_query(
+        ["lane-rounds", "--db", database, "--repo", pr_repo, "--pr", str(pr), "--lane", lane]
+    )
+    if line is None:
+        return str(status)
+    match = LEDGER_ROUNDS_LINE.fullmatch(line)
+    if match is None or status != (3 if match["unknown"] else 0):
+        return "writer_failed"
+    if match["unknown"]:
+        return match["unknown"]
+    try:
+        rounds = json.loads(match["rounds"])
+    except (ValueError, RecursionError):
+        return "writer_failed"
+    return rounds if all(ledger_round_valid(entry) for entry in rounds) else "writer_failed"
+
+
+def ledger_round_valid(entry: Any) -> bool:
+    """Whether one lane-rounds entry has exactly the grammar review_records.py states."""
+    if type(entry) is not dict or set(entry) != {*LEDGER_ROUND_TEXT, "round", "event", "scratch"}:
+        return False
+    if any(type(entry[key]) is not int or entry[key] < 1 for key in ("round", "event")):
+        return False
+    if any(type(entry[key]) is not str or re.fullmatch(shape, entry[key]) is None
+           for key, shape in LEDGER_ROUND_TEXT.items()):
+        return False
+    scratch = entry["scratch"]
+    return scratch is None or (
+        type(scratch) is str and os.path.isabs(scratch) and unsafe_character(scratch) is None
+    )
+
+
+def record_rerun_refusal(
+    database: str, name: str, *, pr_repo: str | None, pr_number: str, lane: str, round_number: int,
+    mode: str, cause: str,
+) -> None:
+    """Append one refusal to RERUN_REFUSAL_LOG: time, name, pull request, lane, round, mode, cause.
+
+    Tab-separated. A failed append never replaces the refusal: it is one stderr line.
+    """
+    folder = Path(database).parent
+    if not database or not folder.is_dir():
+        return
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    line = "\t".join([stamp, name, f"{pr_repo}#{pr_number}", lane, f"r{round_number}", mode, cause])
+    try:
+        append_receipt(folder / RERUN_REFUSAL_LOG, line)
+    except ParentTerminated:
+        raise
+    except ReviewRunError as exc:
+        print(f"review_rerun_refusal_unlogged: {exc}", file=sys.stderr)
+
+
+def writer_command(path: Path, digest: str, item: str | None) -> str:
+    """The command that records one stored receipt in the LEDGER_DB ledger."""
+    argv = [
+        "python3", "-I", str(Path(__file__).resolve().parent / LEDGER_WRITER), "write",
+        "--db", os.environ.get("LEDGER_DB", ""), "--doc", str(path), "--sha256", digest,
+    ]
+    if item is not None:
+        argv += ["--item", item]
+    if ledger_runtime_context is not None:
+        argv = ["env", f"PYTHONPATH={ledger_runtime_context}", *argv, "--runtime-context",
+                LEDGER_RUNTIME_CONTEXT_MODE]
+    return shlex.join(argv)
+
+
+def run_command(args: argparse.Namespace, scratch: str) -> list[str]:
+    """This `review run` call as a full command, its files by absolute path."""
+    argv = [str(absolute_path(__file__)), "run", "--lane", args.lane]
+    argv += ["--pr", args.pr] if args.pr is not None else ["--diff", str(absolute_path(args.diff))]
+    argv += ["--round", args.round]
+    for flag, value in (("--base", args.base), ("--stack-base", args.stack_base)):
+        if value is not None:
+            argv += [flag, value]
+    argv += ["--scratch", scratch]
+    for value in args.row_class or []:
+        argv += ["--class", value]
+    for flag, value in (("--patch", args.patch), ("--receipt", args.receipt),
+                        ("--brief-lines", args.brief_lines), ("--row-lines", args.row_lines)):
+        if value is not None:
+            argv += [flag, str(absolute_path(value))]
+    for flag, value in (("--row", args.row), ("--item", args.item), ("--ci-wait-max", args.ci_wait_max)):
+        if value is not None:
+            argv += [flag, value]
+    for flag, value in (("--if-minor-fix", args.if_minor_fix), ("--force-update-round", args.force_update_round)):
+        if value:
+            argv.append(flag)
+    return argv
+
+
+class RerunCheck:
+    """One `review run --pr` call, judged against the rounds its lane already has."""
+
+    def __init__(self, args: argparse.Namespace, *, pr_repo: str, pr_number: str, round_number: int,
+                 target_slug: str, scratch: Path, worktree: Path) -> None:
+        self.args = args
+        self.pr_repo = pr_repo
+        self.pr_number = pr_number
+        self.round_number = round_number
+        self.target_slug = target_slug
+        self.scratch = scratch
+        self.store_dir = scratch / "receipts"
+        self.worktree = worktree
+        self.database = os.environ.get("LEDGER_DB", "")
+
+    def refuse(self, name: str, cause: str, lines: list[str]) -> None:
+        record_rerun_refusal(
+            self.database, name, pr_repo=self.pr_repo, pr_number=self.pr_number, lane=self.args.lane,
+            round_number=self.round_number, mode="dry-run" if self.args.dry_run else "run", cause=cause,
+        )
+        refuse(f"{name}: " + "\n".join(lines))
+
+    def judge(self, head: str, lane: str | None = None) -> None:
+        """Refuse a run the lane's rounds do not leave room for.
+
+        `lane` is the name the run records, once it is known; before that a
+        `--lane sol` run may still fall back to codex, and the two names have
+        slots of their own.
+        """
+        records = lane_round_records(self.store_dir, self.target_slug, self.args.lane)
+        if isinstance(records, str):
+            self.unread("index_unreadable", records)
+        rounds: list[dict[str, Any]] | str = []
+        if self.database:
+            rounds = ledger_lane_rounds(self.database, self.pr_repo, int(self.pr_number), self.args.lane)
+            if isinstance(rounds, str):
+                self.unread(rounds, f"the ledger answered {rounds}")
+        held = [record for record in records if intact_bytes(record) is not None]
+        finished = []
+        for record in held:
+            verdict = receipt_verdict(record["data"])
+            if failed_attempt(record["relative"], record["data"]):
+                continue
+            if verdict not in ROUND_VERDICTS and record["round"] >= self.round_number:
+                self.unread("receipt_unclassified", f"{record['relative']} has verdict {verdict!r}")
+            finished.append(record)
+        if self.database:
+            verdicts = [entry for entry in rounds if entry["verdict"] in ROUND_VERDICTS]
+        else:
+            verdicts = [
+                {"round": record["round"], "head": record["head"], "verdict": receipt_verdict(record["data"]),
+                 "digest": record["sha256"], "event": number, "scratch": str(self.scratch)}
+                for number, record in enumerate(finished)
+            ]
+        latest = max((entry["round"] for entry in verdicts), default=0)
+        recorded = {entry["digest"] for entry in rounds}
+        if self.database:
+            stored = max((record["round"] for record in finished if record["sha256"] not in recorded), default=0)
+            if stored >= self.round_number and stored > latest:
+                self.unrecorded(stored, [record for record in held if record["round"] == stored
+                                         and record["sha256"] not in recorded])
+        if latest >= self.round_number:
+            last = max((entry for entry in verdicts if entry["round"] == latest), key=lambda entry: entry["event"])
+            self.has_verdict(last, held)
+        names = (lane,) if lane is not None else (("sol", "codex") if self.args.lane == "sol" else (self.args.lane,))
+        problems = {name: self.failed_problem(rounds, held, name, head) for name in names}
+        if any(problems.values()) and len(names) > 1:
+            actual = "sol" if omp_is_up(self.worktree) else "codex"
+            problems = {actual: problems[actual]}
+        for name, problem in problems.items():
+            if problem is not None:
+                problem[0](name, head, problem[1])
+
+    def failed_problem(self, rounds: list[dict[str, Any]], held: list[dict[str, Any]], lane: str, head: str):
+        """(the refusal, the recorded attempt) when the ledger cannot take this rerun, else None."""
+        mine = [entry for entry in rounds if entry["lane"] == lane]
+        slot = [entry for entry in mine if (entry["round"], entry["head"]) == (self.round_number, head)]
+        if slot:
+            newest = max(slot, key=lambda entry: entry["event"])
+            here = f"{self.target_slug}-{self.args.lane}-r{self.round_number}/review-run.json"
+            if any((record["relative"], record["sha256"]) == (here, newest["digest"]) for record in held):
+                return None
+            return self.attempt_elsewhere, newest
+        if self.round_number == 1 and mine:
+            return self.round_one_closed, max(mine, key=lambda entry: entry["event"])
         return None
-    line = text[:-1] if text.endswith("\n") and text.count("\n") == 1 else None
-    match = None if line is None else LEDGER_SLOT_LINE.fullmatch(line)
-    if match is None or match["digest"] is None or process.returncode != 0:
+
+    def unread(self, cause: str, why: str) -> None:
+        self.refuse("review_run_rounds_unread", cause, [
+            f"{why}. The rounds lane {self.args.lane} already has cannot be read, so no lane is "
+            "launched: a finished round could run again unseen. Repair the read, then run the same "
+            "command again. Nothing in the store was changed."
+        ])
+
+    def unrecorded(self, stored: int, records: list[dict[str, Any]]) -> None:
+        commands = dict.fromkeys(
+            writer_command(self.store_dir / record["relative"], record["sha256"], self.args.item)
+            for record in records
+        )
+        self.refuse("review_run_round_unrecorded", "store_only", [
+            f"round {stored} of lane {self.args.lane} has a verdict in this store that the ledger does "
+            "not hold. Do not run it again: record it, then run the next round. When the writer "
+            "refuses, its line says why, and no rerun of this round goes on.",
+            *(f"record: {command}" for command in commands),
+        ])
+
+    def has_verdict(self, last: dict[str, Any], held: list[dict[str, Any]]) -> None:
+        """Refuse, and print the next round's command with what it needs first."""
+        args, following = self.args, last["round"] + 1
+        here = any(record["sha256"] == last["digest"] for record in held)
+        scratch = str(self.scratch) if here else last["scratch"]
+        document = None if scratch is None else self.stored_document(Path(scratch), last)
+        patched = None if document is None else "reviewed_patch_sha256" in document
+        command = argparse.Namespace(**{
+            **vars(args), "round": str(following), "base": last["head"], "stack_base": None,
+            "if_minor_fix": False, "force_update_round": False,
+            "patch": None if patched is False else args.patch,
+        })
+        lines = [
+            f"lane {args.lane} already has a verdict ({last['verdict']}) for round {last['round']} at "
+            f"head {last['head']}, so round {self.round_number} is not run again at any head. The next "
+            f"round is round {following}.",
+            f"next: {shlex.join(run_command(command, scratch or 'SCRATCH'))}",
+        ]
+        if scratch is None:
+            lines.append(
+                f"scratch: no receipt names the scratch that holds round {last['round']}; put its "
+                "folder in place of SCRATCH."
+            )
+        elif document is None:
+            lines.append(
+                f"scratch: the receipt of round {last['round']} (sha256 {last['digest']}) is not in "
+                f"{scratch} now; the next round is refused until it is back."
+            )
+        if following > ROUND_CAP:
+            lines.append(
+                f"grant: round {following} is past the cap of {ROUND_CAP}, so it needs a round grant "
+                "first (review cite-grant --help)."
+            )
+        if args.patch is not None and patched is False:
+            lines.append(
+                f"patch: round {last['round']} reviewed no patch, so --patch is refused on the next "
+                "round. Commit the patch first."
+            )
+        if args.patch is None and patched:
+            lines.append(
+                f"patch: round {last['round']} reviewed a patch. Without --patch the next round runs "
+                "only on that patch committed alone on --base: commit it first."
+            )
+        try:
+            refuse_base_not_ancestor(last["head"], worktree_head(self.worktree), self.worktree)
+        except ReviewRunError:
+            lines.append(
+                f"base: the checked-out head neither descends from {last['head']} nor has the tree of a "
+                "commit that does; the next round needs a head that does."
+            )
+        self.refuse("review_run_round_has_verdict", "verdict", lines)
+
+    def stored_document(self, scratch: Path, last: dict[str, Any]) -> dict[str, Any] | None:
+        """The receipt with the recorded digest in a scratch's store, or None."""
+        for suffix in ROUND_SLOT_SUFFIXES:
+            name = f"{self.target_slug}-{self.args.lane}-r{last['round']}{suffix}"
+            try:
+                data = read_no_follow(str(scratch / "receipts" / name / "review-run.json"))
+            except OSError:
+                continue
+            if hashlib.sha256(data).hexdigest() == last["digest"]:
+                return json.loads(data.decode("utf-8"))
         return None
-    return match["digest"]
+
+    def attempt_elsewhere(self, lane: str, head: str, newest: dict[str, Any]) -> None:
+        scratch = newest["scratch"]
+        lines = [
+            f"the ledger's newest receipt for lane {lane}, round {self.round_number}, head {head} is a "
+            f"{newest['verdict']} attempt (sha256 {newest['digest']}) that this store does not hold. A "
+            "rerun counts only from the store that holds it. Nothing in the store was changed."
+        ]
+        if scratch is None or self.stored_document(Path(scratch), newest) is None:
+            lines.append("no command goes on: " + (
+                "the attempt names no scratch." if scratch is None else f"{scratch} no longer holds it."))
+        else:
+            lines.append(f"next: {shlex.join(run_command(self.args, scratch))}")
+        self.refuse("review_run_attempt_elsewhere", "other_store", lines)
+
+    def round_one_closed(self, lane: str, head: str, newest: dict[str, Any]) -> None:
+        lines = [
+            f"lane {lane} holds only failed attempts for this pull request, the newest {newest['verdict']} "
+            f"at round {newest['round']}, head {newest['head']} (sha256 {newest['digest']}). The ledger "
+            f"takes no round 1 at another head ({head}), so no command goes on. The way out is a fresh "
+            "pull request with the same commits. Nothing in the store was changed."
+        ]
+        if newest["verdict"] == UNPARSEABLE:
+            lines.append(
+                "adjudicate: only when a person reads an approval in the attempt's own output, `review "
+                "adjudicate` can record it (review adjudicate --help)."
+            )
+        self.refuse("review_run_round_one_closed", newest["verdict"], lines)
+
+
+def refuse_unrecorded_sources(
+    sources: list[dict[str, Any]], *, pr_repo: str | None, pr_number: str | None, round_number: int
+) -> None:
+    """Refuse a settle whose source is not the newest document the ledger records in its slot.
+
+    The sibling would name a source the ledger does not hold, and the two
+    stores would disagree. A design row and a settle without LEDGER_DB have no
+    ledger to compare with.
+    """
+    database = os.environ.get("LEDGER_DB", "")
+    if not database or pr_repo is None or pr_number is None:
+        return
+    for source in sources:
+        document = source["doc"]
+        digest = hashlib.sha256(source["bytes"]).hexdigest()
+        lane = str(document.get("lane"))
+        recorded = ledger_recorded_digest(
+            database, pr_repo, int(pr_number), lane, round_number, str(document.get("reviewed_head"))
+        )
+        if recorded == digest:
+            continue
+        name = "review_settle_receipt_not_recorded"
+        record_rerun_refusal(
+            database, name, pr_repo=pr_repo, pr_number=pr_number, lane=lane, round_number=round_number,
+            mode="settle", cause="slot_unread" if recorded is None else "other_digest",
+        )
+        why = (
+            "the ledger records no receipt there, or cannot be read. Record it first: "
+            f"{writer_command(source['path'], digest, None)}"
+            if recorded is None
+            else f"the ledger's newest there is sha256 {recorded}. The two stores disagree: run round "
+                 f"{round_number + 1} with --base {document.get('reviewed_head')} from the scratch that holds it"
+        )
+        refuse(f"{name}: {source['relative']} is sha256 {digest}, but {why}; nothing was settled")
 
 
 def rerun_link(
@@ -5089,6 +5487,8 @@ class LaneRun:
         # The failed attempt's bytes and sha256 the run's retirement read
         # (replaced_attempt), for rerun_link.
         self.replaced: tuple[bytes, str] | None = None
+        # The full command that runs this attempt again, for the failure note.
+        self.again: str | None = None
 
 
 def record_failed_run(run: LaneRun, error: ReviewRunError, termination: "ParentTerminationHandler") -> str | None:
@@ -5183,6 +5583,9 @@ def record_failed_run(run: LaneRun, error: ReviewRunError, termination: "ParentT
         hint = "a seat may adjudicate it with `review adjudicate`, or re-run the lane"
     else:
         hint = "re-run the lane at the same --round"
+    if run.again is not None:
+        # A failed round 1 cannot be run again once the head has moved.
+        hint += f"; run it before you upload a new head: {run.again}"
     return f"review_run_failure_receipt: verdict={verdict} receipt={paths['receipt']} ({hint})"
 
 
@@ -7675,26 +8078,6 @@ def intact_bytes(record: dict[str, Any]) -> bytes | None:
     return None
 
 
-def held_attempt(records: list[dict[str, Any]] | str, round_number: int) -> bool:
-    """Whether a --pr --base run holds an earlier attempt at its round, not yet retiring it.
-
-    The run takes the round lock before it knows whether it is a full
-    re-read, and a full re-read refuses on an earlier attempt that did not
-    fail (refuse_full_reread_branch); a refused run must leave that attempt
-    where it is. So a held attempt is retired only once every check that can
-    refuse has passed, just before the lane launches: it is held when the
-    store's index cannot be read, or names a receipt or sibling at this
-    round whose bytes are still at its path and are not a failed attempt.
-    """
-    if isinstance(records, str):
-        return True
-    for record in records:
-        data = intact_bytes(record) if record["round"] == round_number else None
-        if data is not None and not failed_attempt(record["relative"], data):
-            return True
-    return False
-
-
 def keep_failed_attempts(
     store_dir: Path, records: list[dict[str, Any]] | str, round_number: int
 ) -> None:
@@ -8379,7 +8762,16 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
             "including under --dry-run, --pr resolves exactly one linked item. Optional "
             "--item ID uses that item, linking it atomically if none links the PR; no "
             "item is created or inferred from a loop row. Missing, ambiguous or conflicting "
-            "items refuse pr_item_missing, pr_item_ambiguous or pr_item_conflict."
+            "items refuse pr_item_missing, pr_item_ambiguous or pr_item_conflict. "
+            "A round that has a verdict is never run again, at any head or from any scratch: a "
+            "--pr run reads the lane's rounds from the ledger and the store before any lane "
+            "launches, under --dry-run too, and refuses review_run_round_has_verdict with the next "
+            "round's command, review_run_round_unrecorded with the command that records a verdict "
+            "only this store holds, or review_run_rounds_unread. A failed attempt is run again with "
+            "the same command, from the scratch that holds it (review_run_attempt_elsewhere "
+            "otherwise), before the head moves: round 1 at a new head over failed attempts refuses "
+            "review_run_round_one_closed. Each refusal is one line in review-rerun-refusals.log "
+            "beside the LEDGER_DB database."
         ),
     )
     run.add_argument("--lane", required=True)
@@ -8662,7 +9054,7 @@ def adjudicate(argv: list[str]) -> int:
             f"needs at least {ADJUDICATION_REASON_MIN} characters. An approved "
             "adjudication counts at merge as that lane's review; a "
             "changes_requested one is refused there like any request without "
-            "parsed findings, until the lane is re-run. The lane's output is read "
+            "parsed findings, until the lane's next round. The lane's output is read "
             "as a run reads it: its `Resolved carried:` line resolves carried "
             "findings, and an output the adapter now parses records its findings "
             "(a parsed verdict other than --verdict is refused). "
@@ -8927,7 +9319,10 @@ def publish_adjudication(
     if not os.path.lexists(original):
         refuse(f"review_adjudicate_receipt_missing: {original}")
     if os.path.lexists(adjudicated):
-        refuse(f"review_adjudicate_exists: {adjudicated} (re-run the lane to start over)")
+        refuse(
+            f"review_adjudicate_exists: {adjudicated} (the round has its verdict; the next step is "
+            "the next round, with --base the head this one reviewed)"
+        )
     reader = receipt_reader()
     try:
         receipts = reader.collect(str(store_dir))
@@ -9361,8 +9756,10 @@ def settle(argv: list[str]) -> int:
         if source["settled"] or os.path.lexists(sibling):
             refuse(
                 f"review_settle_exists: {sibling} (one settled sibling per receipt; "
-                "re-run the lane to start over)"
+                f"the next step is round {round_number + 1}, with --base the head this one reviewed)"
             )
+    settle_pr = None if match is None else match.group(1)
+    refuse_unrecorded_sources(moving, pr_repo=pr_repo, pr_number=settle_pr, round_number=round_number)
     # A carried block's claim names the lane of the family that raised it
     # (the receipt's lane), and the other family's turn is added to it below;
     # a harden's names either family's lane. Every entry a claim names gets
@@ -9601,6 +9998,9 @@ def settle(argv: list[str]) -> int:
         # Publishing: what the checks read is read again first.
         for source, _ in built:
             settle_recheck(reader, store_dir, source)
+        refuse_unrecorded_sources(
+            [source for source, _ in built], pr_repo=pr_repo, pr_number=settle_pr, round_number=round_number,
+        )
         if settle_live_head(args.pr, repository) != head:
             refuse(f"review_settle_head_moved: the target's head moved from {head}")
         if args.pr is not None and built:
@@ -9861,7 +10261,7 @@ def settle_sources(
         if os.path.lexists(reparsed):
             refuse(
                 f"review_settle_receipt_reparsed: {reparsed} (a reparsed receipt is never "
-                "settled; re-run the lane to settle its findings)"
+                f"settled; run round {round_number + 1}, with --base the head this one reviewed)"
             )
     base = os.path.realpath(store_dir)
     for _, name, path in present:
@@ -12205,11 +12605,6 @@ def run_review(
     # round lock before an earlier attempt's receipts are retired
     # (lane_round_records); only a full re-read reads it.
     slot_snapshot: list[Any] = []
-    # An earlier attempt at this round that did not fail is held at the
-    # round lock, not retired there (held_attempt). It is retired in one
-    # place, just before the lane launches, once every check that can refuse
-    # has passed; a run refused before then leaves it where it is.
-    retire_held = False
     # The failed attempt's bytes the one retirement site read before it
     # unlinked them (replaced_attempt); empty until then.
     replaced: list[tuple[bytes, str]] = []
@@ -12238,26 +12633,28 @@ def run_review(
             ],
         )
 
-    def retire_attempt() -> None:
-        """Under the round lock: read this lane's slots, then retire an earlier attempt.
+    def read_attempt() -> None:
+        """Under the round lock: read this lane's slots; nothing is retired here.
 
-        A full re-read judges its predecessor on that read before anything is
-        retired. An earlier attempt that did not fail is held (retire_held),
-        not retired here: run_review retires it in one place, just before the
-        lane launches, and a run refused before then leaves it where it is.
+        A full re-read judges its predecessor on that read. run_review retires
+        an earlier attempt in one place, just before the lane launches, so a
+        run refused before then leaves the store as it was.
         """
-        nonlocal retire_held
         take_slot_snapshot()
         if full_read is not None:
             refuse_full_reread_branch(slot_snapshot[0], round_number, reviewed_head)
-        elif slot_snapshot and held_attempt(slot_snapshot[0], round_number):
-            retire_held = True
-            return
-        retire_now()
 
     if not args.dry_run and os.path.lexists(store_dir):
         held_round_locks.append(acquire_round_lock(store_dir, target_slug, args.lane))
         round_lock_acquired = True
+    rerun_check: RerunCheck | None = None
+    if args.pr is not None:
+        rerun_check = RerunCheck(
+            args, pr_repo=str(pr_repo), pr_number=pr_number, round_number=round_number,
+            target_slug=target_slug, scratch=scratch, worktree=worktree,
+        )
+        rerun_check.judge(worktree_head(worktree))
+    if round_lock_acquired:
         refuse_regressed_round(store_dir, target_slug, args.lane, round_number)
     if args.dry_run and args.diff is not None:
         # A dry run takes no lock and retires nothing, but refuses as a run would.
@@ -12296,13 +12693,12 @@ def run_review(
         # previous attempt's receipt standing if this attempt's lane fails.
         # An adjudication of the previous attempt's receipt goes with it, and
         # so does a settled sibling of either, and a reparse of it. Another
-        # design row's receipt is never retired. A --pr --base run reads the
-        # store's index first and holds an attempt that did not fail: it is
-        # retired just before the lane launches, and a run refused before
-        # then leaves it where it is (retire_attempt).
+        # design row's receipt is never retired. All of it is retired just
+        # before the lane launches (retire_now): a run refused before then
+        # leaves the store as it was.
         if args.diff is not None:
             refuse_other_row_receipt(structured_receipt_path, design_row)
-        retire_attempt()
+        read_attempt()
     if args.diff is not None and not diff.is_file():
         refuse(f"review_run_diff_missing: {args.diff}")
     patch_bytes = None
@@ -12326,14 +12722,14 @@ def run_review(
     checks: list[str] = []
 
     def lock_round() -> None:
-        """Take this lane's round lock, then retire or hold an earlier attempt (retire_attempt)."""
+        """Take this lane's round lock, then read its slots (read_attempt)."""
         if not scratch_is_default:
             make_directory(scratch)
         held_round_locks.append(acquire_round_lock(store_dir, target_slug, args.lane))
         refuse_regressed_round(store_dir, target_slug, args.lane, round_number)
         if args.diff is not None:
             refuse_other_row_receipt(structured_receipt_path, design_row)
-        retire_attempt()
+        read_attempt()
 
     # Door 2 of the reviewed-patch gate (review_receipts.patched_tree_gate):
     # head plus the patch must pass every check the patch's paths select
@@ -12499,8 +12895,8 @@ def run_review(
             tier_read["culprits"], tier_read["tier"], pr_target=args.pr is not None,
         )
         if below_floor:
-            # A full re-read: refuse_full_reread_branch judges any attempt held
-            # at the lock, which stays where it is whatever this run refuses on.
+            # A full re-read: refuse_full_reread_branch judges any earlier attempt
+            # at this round, which stays where it is whatever this run refuses on.
             if args.if_minor_fix:
                 refuse(
                     f"review_run_full_reread_if_minor_fix: round {round_number - 1} was "
@@ -12674,6 +13070,16 @@ def run_review(
             delta = full_reread_brief(
                 full_read["base"][0], full_read["start"], reviewed_head, round_number,
                 args.base, full_read["prior_tier"], tier_read["floor"],
+            )
+        elif (
+            args.pr is not None and patch_change is None and if_minor_fixes is None
+            and same_tree(args.base, reviewed_head, worktree)
+        ):
+            whole_base, whole_start = round_one_range(worktree, pr_base_tip, reviewed_head, None)
+            delta = same_tree_brief(whole_base, whole_start, reviewed_head, round_number, args.base)
+            checks.append(
+                f"same tree: head {reviewed_head} has the tree of --base {args.base}; the brief "
+                f"gives the whole range {whole_start}..{reviewed_head}"
             )
         else:
             delta = delta_brief(
@@ -13051,20 +13457,20 @@ def run_review(
     make_directory(handback_dir)
     make_directory(probe_dir)
     make_directory(store_dir)
-    make_directory(receipt_dir)
     # The run removes the copy before it writes a receipt; main() sweeps it
     # when the run refuses first.
     if patch_bytes is None:
         held_copies.append(mutation_copy)
         make_mutation_copy(mutation_copy, reviewed_head, worktree)
-    if retire_held:
-        # The one place an attempt held at the round lock (retire_attempt) is
-        # retired: under that lock, once every check that can refuse has
-        # passed, and before this run writes over that attempt's files (the
-        # patch copy, below) or launches its lane. A run refused before here
-        # leaves the attempt where it is.
-        retire_held = False
-        retire_now()
+    if rerun_check is not None:
+        # The second read: a round recorded while this run waited is not run again.
+        rerun_check.judge(reviewed_head, lane)
+    # The one place an earlier attempt is retired: under the round lock, once
+    # every check that can refuse has passed, and before this run writes over
+    # that attempt's files (the patch copy, below) or launches its lane. A run
+    # refused before here leaves the attempt where it is.
+    retire_now()
+    make_directory(receipt_dir)
     # A patch round's copy is the gate's scratch tree, built before any CI
     # read (Door 2): head plus the patch, in its index and worktree.
     if patch_bytes is not None:
@@ -13118,6 +13524,7 @@ def run_review(
         {"receipt": structured_receipt_path, "index": index_path},
     )
     lane_run.item = args.item
+    lane_run.again = shlex.join(run_command(args, str(scratch)))
     lane_run.replaced = replaced[0] if replaced else None
     lane_run.mutation_copy = mutation_copy
     lane_run.stop_command = lane_stop_command

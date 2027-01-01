@@ -22,6 +22,8 @@ scripts/birth_probe.sh
 scripts/check-patched-tree.sh
 scripts/check_patched_tree.py
 scripts/checkin.sh
+scripts/cmux-calls.sh
+scripts/cmux_calls.py
 scripts/ff-push.sh
 scripts/hardening_debt.py
 scripts/lanes/tests/test_spawn_ledger_loop.py
@@ -154,11 +156,13 @@ scripts/tests/test_apply_reviewed_patch.py
 scripts/tests/test_birth_probe.py
 scripts/tests/test_checkin.py
 scripts/tests/test_claude_launch_spec.py
+scripts/tests/test_cmux_calls.py
 scripts/tests/test_cutover_loop.py
 scripts/tests/test_cutover_seats.py
 scripts/tests/test_director_tools.py
 scripts/tests/test_ff_push.py
 scripts/tests/test_hardening_debt.py
+scripts/tests/test_install_seats.py
 scripts/tests/test_lane_launch_mix_report.py
 scripts/tests/test_lane_pick_packet_rail.py
 scripts/tests/test_launch_seat_degraded_ledger.py

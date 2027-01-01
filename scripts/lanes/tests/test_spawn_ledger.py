@@ -42,6 +42,7 @@ reading); `session_under_redacted.jsonl` peaks at 148,203.
 
 from __future__ import annotations
 
+import datetime
 import errno
 import fcntl
 import json
@@ -1894,7 +1895,10 @@ def test_launch_over_the_limit_writes_the_handoff_line_and_exits_three(
     out = capsys.readouterr().out
     assert exit_code == 3
     lines = _ledger_lines(tmp_path)
-    assert len(lines) == 2
+    # A first reading this large is also a young session's growth warning.
+    assert [line.split("\t")[1] for line in lines] == [
+        "launch", "STOP-AND-HAND-OFF", "GROWTH-WARN",
+    ]
     assert "peak=235667" in lines[0]
     assert "turns=8" in lines[0]
     assert lines[0].split("\t")[1] == "launch"
@@ -2125,6 +2129,271 @@ def test_successor_session_same_label_emits_its_own_diet_warn(tmp_path, capsys):
     launches = [ln for ln in lines if ln.split("\t")[1:2] == ["launch"]]
     assert any("session=pred.jsonl" in ln for ln in launches)
     assert any("session=succ.jsonl" in ln for ln in launches)
+
+
+def _grow(scratch, *samples, session="seat-a.jsonl", label="seat", **kwargs):
+    """Record one launch per (HH:MM:SS, peak) sample, on a 1M lane seat's rails."""
+    kwargs = {"limit": 360_000, "diet_limit": 260_000, **kwargs}
+    lines = []
+    for clock, peak in samples:
+        lines += spawn_ledger.record_context(
+            scratch, spawn_ledger.ContextReading(1, peak, peak), label=label,
+            session_name=session, bound="self",
+            timestamp=f"2026-12-30T{clock}Z", **kwargs,
+        )
+    return lines
+
+
+def _growth(lines):
+    """(time, trigger, session) of each GROWTH-WARN row."""
+    rows = [line.split("\t") for line in lines]
+    return [
+        (f[0][11:19], f[3].removeprefix("trigger="), f[5].removeprefix("session="))
+        for f in rows if f[1] == "GROWTH-WARN"
+    ]
+
+
+FAST_FILL = (
+    ("17:35:31", 68201), ("17:36:02", 111383), ("17:36:32", 123027),
+    ("17:37:03", 132687), ("17:37:33", 172526),
+)
+
+
+def test_growth_fast_fill_trips_rise_below_every_other_threshold(tmp_path):
+    lines = _grow(tmp_path, *FAST_FILL)
+    assert _growth(lines) == [("17:37:33", "rise", "seat-a.jsonl")]
+    assert [line.split("\t")[1] for line in lines] == ["launch"] * 5 + ["GROWTH-WARN"]
+    assert lines == _ledger_lines(tmp_path)
+    assert lines[-1].split("\t")[2:] == [
+        "seat", "trigger=rise", "peak=172526", "session=seat-a.jsonl",
+        "context rose 104,325 tokens within 3 minutes: stop reading in your own "
+        "thread; send the next look to a reader subagent; tell the director what "
+        "filled you",
+    ]
+
+
+def test_growth_normal_takeover_does_not_trip(tmp_path):
+    lines = _grow(
+        tmp_path, ("17:00:00", 68000), ("17:00:30", 111000), ("17:01:00", 123000),
+        ("17:01:30", 132000), ("17:04:00", 150000), ("17:07:00", 171000),
+        ("17:10:00", 190000), ("17:13:00", 212000),
+    )
+    assert _growth(lines) == []
+
+
+@pytest.mark.parametrize(
+    "later, peak, trips",
+    [
+        ("17:03:00", 168_000, True),
+        ("17:03:00", 167_999, False),
+        ("17:03:01", 168_000, False),
+    ],
+)
+def test_growth_rise_bounds(tmp_path, later, peak, trips):
+    lines = _grow(tmp_path, ("17:00:00", 68_000), (later, peak))
+    assert bool(_growth(lines)) is trips
+
+
+def test_growth_slow_fill_trips_young_and_not_rise(tmp_path):
+    lines = _grow(
+        tmp_path, ("17:00:00", 68000), ("17:02:00", 110000), ("17:04:00", 150000),
+        ("17:06:00", 180000), ("17:08:00", 205000), ("17:10:11", 232072),
+    )
+    assert _growth(lines) == [("17:10:11", "young", "seat-a.jsonl")]
+    assert "context reached 232,072 tokens within 15 minutes" in lines[-1]
+
+
+@pytest.mark.parametrize(
+    "later, peak, trips",
+    [
+        ("17:15:00", 232_000, True),
+        ("17:15:01", 232_000, False),
+        ("17:15:00", 231_999, False),
+    ],
+)
+def test_growth_young_bounds(tmp_path, later, peak, trips):
+    lines = _grow(tmp_path, ("17:00:00", 200_000), (later, peak))
+    assert _growth(lines) == ([(later, "young", "seat-a.jsonl")] if trips else [])
+
+
+def test_growth_young_counts_from_the_first_row(tmp_path):
+    lines = _grow(
+        tmp_path, ("17:00:00", 200_000), ("17:14:00", 210_000), ("17:16:00", 240_000)
+    )
+    assert _growth(lines) == []
+
+
+def test_growth_successor_is_not_measured_against_its_predecessor(tmp_path):
+    _grow(tmp_path, ("17:00:00", 68000))
+    lines = _grow(tmp_path, ("17:00:30", 175000), session="seat-b.jsonl")
+    assert _growth(lines) == []
+
+
+def test_growth_once_per_session_and_trigger_and_each_session_alone(tmp_path):
+    first = _grow(
+        tmp_path, ("17:00:00", 68000), ("17:01:00", 175000), ("17:02:00", 180000),
+        ("17:02:30", 240000), ("17:03:00", 345000),
+    )
+    assert _growth(first) == [
+        ("17:01:00", "rise", "seat-a.jsonl"),
+        ("17:02:30", "young", "seat-a.jsonl"),
+    ]
+    # The successor trips each trigger on its own rows, the first one's marks aside.
+    second = _grow(
+        tmp_path, ("17:03:30", 70000), ("17:04:00", 240000), ("17:04:30", 241000),
+        session="seat-b.jsonl",
+    )
+    assert _growth(second) == [
+        ("17:04:00", "rise", "seat-b.jsonl"),
+        ("17:04:00", "young", "seat-b.jsonl"),
+    ]
+    assert len(_growth(_ledger_lines(tmp_path))) == 4
+
+
+def test_growth_rows_are_matched_by_session_whatever_the_label(tmp_path):
+    """The watcher labels its rows by seat; the seat's own check may not."""
+    _grow(tmp_path, ("17:00:00", 68000), label="fill-seat")
+    lines = _grow(tmp_path, ("17:01:00", 175000), label="-")
+    assert _growth(lines) == [("17:01:00", "rise", "seat-a.jsonl")]
+    assert _growth(_grow(tmp_path, ("17:01:30", 176000), label="fill-seat")) == []
+
+
+def test_growth_has_its_own_switch(tmp_path):
+    """Directives off keeps the growth rows; growth off keeps the directives."""
+    for name, switches, triggers, directives in (
+        ("no-rails", {"directives": False}, ["rise", "young"], []),
+        ("no-growth", {"growth": False}, [], ["STOP-AND-HAND-OFF"]),
+    ):
+        scratch = tmp_path / name
+        scratch.mkdir()
+        lines = _grow(
+            scratch, ("17:00:00", 68000), ("17:01:00", 240000),
+            limit=200_000, diet_limit=120_000, **switches,
+        )
+        assert [trigger for _, trigger, _ in _growth(lines)] == triggers, name
+        kinds = [line.split("\t")[1] for line in lines]
+        assert [k for k in kinds if k not in ("launch", "GROWTH-WARN")] == directives, name
+
+
+@pytest.mark.parametrize("harness", ["claude", "omp"])
+@pytest.mark.parametrize(
+    "kind, extra, warns",
+    [
+        ("CHART", [], True),
+        ("RETRO", [], True),
+        ("CLOSE", [], True),
+        ("DIRECTOR", [], True),
+        ("CHART", ["--no-directives"], False),
+        ("ROLL", ["--no-directives"], False),
+    ],
+)
+def test_growth_reaches_a_kind_with_no_stop_threshold(
+    tmp_path, monkeypatch, capsys, harness, kind, extra, warns
+):
+    """A first reading past 232,000 warns every kind, --no-directives aside."""
+    if harness == "claude":
+        transcript = tmp_path / "transcript.jsonl"
+        transcript.write_text(_assistant_usage(240_000), encoding="utf-8")
+        _install_claude_seat(tmp_path, monkeypatch, transcript)
+        argv = _claude_context_args(tmp_path)
+    else:
+        argv = ["--scratch", str(tmp_path), "--session", str(FIXTURE_324), "--allow-path"]
+
+    exit_code = spawn_ledger.main(argv + ["--kind", kind, *extra])
+
+    assert exit_code == 0, capsys.readouterr().err
+    kinds = [line.split("\t")[1] for line in _ledger_lines(tmp_path)]
+    assert kinds == ["launch"] + (["GROWTH-WARN"] if warns else [])
+
+
+def test_growth_row_follows_a_directive_and_outlives_its_repeat(tmp_path):
+    """The directive's once-only early return does not drop a growth row."""
+    first = _grow(tmp_path, ("17:00:00", 150000), diet_limit=120_000)
+    assert [line.split("\t")[1] for line in first] == ["launch", "DIET-WARN"]
+    second = _grow(tmp_path, ("17:01:00", 260000), diet_limit=120_000)
+    assert [line.split("\t")[1] for line in second] == [
+        "launch", "GROWTH-WARN", "GROWTH-WARN",
+    ]
+
+
+@pytest.mark.parametrize("current, expected", [(180_000, 0), (240_000, 3)])
+def test_growth_warning_leaves_the_exit_code(
+    tmp_path, monkeypatch, capsys, current, expected
+):
+    transcript = tmp_path / "transcript.jsonl"
+    transcript.write_text(_assistant_usage(current), encoding="utf-8")
+    installed = _install_claude_seat(tmp_path, monkeypatch, transcript)
+    codes = {}
+    for name, seeded in (("quiet", False), ("warned", True)):
+        scratch = tmp_path / name
+        scratch.mkdir()
+        if seeded:
+            (scratch / "context.tsv").write_text(
+                f"{spawn_ledger._now_iso()}\tlaunch\tseat\tturns=1\tcontext=68000\t"
+                f"peak=68000\tbound=self\tsession={installed.name}\n",
+                encoding="utf-8",
+            )
+        codes[name] = spawn_ledger.main(_claude_context_args(scratch))
+        printed = _printed_kind_count(capsys.readouterr().out, "GROWTH-WARN")
+        if seeded:
+            assert printed >= 1
+    assert codes == {"quiet": expected, "warned": expected}
+
+
+def _assistant_usage(tokens, *blocks, at="2026-12-30T17:00:00.000Z"):
+    return json.dumps({
+        "type": "assistant", "timestamp": at,
+        "message": {
+            "role": "assistant", "content": list(blocks),
+            "usage": {"input_tokens": tokens},
+        },
+    }) + "\n"
+
+
+def _tool_record(tool_id, name, result, at, **extra):
+    use = {"type": "tool_use", "id": tool_id, "name": name, "input": {}}
+    done = {"type": "tool_result", "tool_use_id": tool_id, "content": result}
+    return _assistant_usage(68000, use, at=at) + json.dumps({
+        "type": "user", "timestamp": at, **extra,
+        "message": {"role": "user", "content": [done]},
+    }) + "\n"
+
+
+def test_growth_warning_names_the_largest_tool_output_since_the_compared_row(
+    tmp_path, monkeypatch, capsys
+):
+    now = spawn_ledger._now()
+    stamp = "%Y-%m-%dT%H:%M:%S.000Z"
+    before = (now - datetime.timedelta(seconds=120)).strftime(stamp)
+    compared = (now - datetime.timedelta(seconds=60)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    after = (now - datetime.timedelta(seconds=30)).strftime(stamp)
+    transcript = tmp_path / "transcript.jsonl"
+    transcript.write_text(
+        _tool_record("t1", "Older", "o" * 9000, before)
+        + _tool_record("t2", "Bash", "s" * 300, after)
+        + _tool_record(
+            "t3", "Read",
+            [{"type": "text", "text": "q" * 700}, {"type": "text", "text": "r" * 500}],
+            after,
+        )
+        + _tool_record("t4", "Sidechain", "z" * 8000, after, isSidechain=True)
+        + _assistant_usage(175000, at=after),
+        encoding="utf-8",
+    )
+    installed = _install_claude_seat(tmp_path, monkeypatch, transcript)
+    (tmp_path / "context.tsv").write_text(
+        f"{compared}\tlaunch\tseat\tturns=1\tcontext=68000\tpeak=68000\t"
+        f"bound=self\tsession={installed.name}\n",
+        encoding="utf-8",
+    )
+    spawn_ledger.main(_claude_context_args(tmp_path))
+    capsys.readouterr()
+    warning = _ledger_lines(tmp_path)[-1].split("\t")
+    assert warning[1] == "GROWTH-WARN"
+    assert warning[-1].endswith(
+        "what filled you; largest tool output since then: Read, 1,200 characters"
+    )
+    assert "qqq" not in (tmp_path / "context.tsv").read_text(encoding="utf-8")
 
 
 def test_truncated_directive_tail_prints_warning_on_its_own_line(tmp_path, capsys):

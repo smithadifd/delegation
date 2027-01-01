@@ -213,6 +213,7 @@ _WATCHER_READY_FIELDS = 5
 _UNBOUND_CAUSE = "no successful launch record is bound to this context ledger"
 HANDOFF_TOKEN = "STOP-AND-HAND-OFF"
 DIET_WARN_TOKEN = "DIET-WARN"
+GROWTH_WARN_TOKEN = "GROWTH-WARN"
 CONTEXT_GAP_LIMIT_MINUTES = 30
 # `bound=` on a launch record: how `spawn_ledger.py` tied the reading to the
 # caller. Only these two say the numbers came from the seat's own transcript.
@@ -859,11 +860,11 @@ def read_context_ledger(scratch: Path) -> ContextLedger:
                 continue
             handoff = True
             peak = value if peak is None else max(peak, value)
-        elif kind == DIET_WARN_TOKEN:
+        elif kind in (DIET_WARN_TOKEN, GROWTH_WARN_TOKEN):
             value = _record_counter(fields, "peak")
             if value is None:
                 defects.append(
-                    f"line {number} is a {DIET_WARN_TOKEN} record with no "
+                    f"line {number} is a {kind} record with no "
                     f"readable peak= counter"
                 )
                 continue

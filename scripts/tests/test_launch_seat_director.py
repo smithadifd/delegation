@@ -87,6 +87,7 @@ class DirectorFixture:
         shutil.copy2(LAUNCH, scripts / "launch-seat.sh")
         shutil.copy2(ROOT / "scripts" / "model-selection.sh", scripts)
         shutil.copy2(ROOT / "scripts" / "model-identity.sh", scripts)
+        shutil.copy2(ROOT / "scripts" / "cmux-calls.sh", scripts)
         shutil.copy2(ROOT / "scripts" / "lane_engine_identity.py", scripts)
         shutil.copy2(ROOT / "scripts" / "lane_engine.py", scripts)
         shutil.copy2(ROOT / "scripts" / "wait-reply.py", scripts)
@@ -1116,9 +1117,9 @@ def test_continuation_packet_pointer_ends_with_the_roll_retire_card() -> None:
         if words and words[-1].startswith("You are the continuation seat;")
     ]
     assert len(pointers) == 1, result.stdout
+    cards = f"{os.path.realpath(fixture.toolkit)}/skills/orchestrate/references/seat-cards"
     assert pointers[0].endswith(
-        "Seat card: skills/orchestrate/references/seat-cards/roll.md"
-        " After packet final: skills/orchestrate/references/seat-cards/roll-retire.md."
+        f"Seat card: {cards}/roll.md After packet final: {cards}/roll-retire.md."
     ), pointers[0]
 
 
@@ -1156,6 +1157,11 @@ ROLL_CARD_REL = "skills/orchestrate/references/seat-cards/roll.md"
 DIRECTOR_CARD_REL = "skills/orchestrate/references/seat-cards/director.md"
 
 
+def card_path(fixture: DirectorFixture, card: str) -> str:
+    """The card in the checkout the launcher file is in, by its real path."""
+    return f"{os.path.realpath(fixture.toolkit)}/{card}"
+
+
 def kickoff_pointer(stdout: str) -> str:
     """The one kickoff line the dry run would type into the seat."""
     pointers = [
@@ -1180,19 +1186,20 @@ def test_continuation_of_a_roll_seat_gets_the_roll_card() -> None:
     pointer = kickoff_pointer(result.stdout)
     assert pointer == (
         f"Read {packet} in full before any other tool call — you are the "
-        f"continuation seat it describes. Seat card: {ROLL_CARD_REL}"
+        f"continuation seat it describes. Seat card: {card_path(fixture, ROLL_CARD_REL)}"
     ), pointer
 
 
 def assert_director_continuation_pointer(
-    result: subprocess.CompletedProcess[str], packet: Path, mandate: Path
+    fixture: DirectorFixture, result: subprocess.CompletedProcess[str], packet: Path, mandate: Path
 ) -> None:
+    card = card_path(fixture, DIRECTOR_CARD_REL)
     assert result.returncode == 0, result.stderr
     assert "LOOP 30m" in result.stdout, result.stdout
     pointer = kickoff_pointer(result.stdout)
     assert pointer == (
         f"/loop 30m Read {packet} in full before any other tool call — you are "
-        f"the DIRECTOR seat it describes. Seat card: {DIRECTOR_CARD_REL} Read "
+        f"the DIRECTOR seat it describes. Seat card: {card} Read "
         f"{mandate} in full before acting, then run the Tick protocol within "
         "that mandate."
     ), pointer
@@ -1214,7 +1221,7 @@ def test_continuation_of_a_director_gets_the_director_card_mandate_and_loop() ->
     finally:
         fixture.close()
 
-    assert_director_continuation_pointer(result, packet, mandate)
+    assert_director_continuation_pointer(fixture, result, packet, mandate)
 
 
 def test_continuation_of_a_continuation_resolves_to_the_original_director() -> None:
@@ -1231,7 +1238,7 @@ def test_continuation_of_a_continuation_resolves_to_the_original_director() -> N
     finally:
         fixture.close()
 
-    assert_director_continuation_pointer(result, packet, mandate)
+    assert_director_continuation_pointer(fixture, result, packet, mandate)
 
 
 def test_attended_continuation_of_a_director_gets_the_director_card() -> None:
@@ -1247,7 +1254,7 @@ def test_attended_continuation_of_a_director_gets_the_director_card() -> None:
     pointer = kickoff_pointer(result.stdout)
     assert pointer == (
         f"Read {packet} in full before any other tool call — you are the "
-        f"continuation seat it describes. Seat card: {DIRECTOR_CARD_REL}"
+        f"continuation seat it describes. Seat card: {card_path(fixture, DIRECTOR_CARD_REL)}"
     ), pointer
     assert "/loop" not in result.stdout
 
@@ -1456,7 +1463,7 @@ def test_continuation_of_a_live_seat_whose_watcher_failed_to_arm() -> None:
     assert result.returncode == 0, result.stderr
     assert kickoff_pointer(result.stdout) == (
         f"Read {packet} in full before any other tool call — you are the "
-        f"continuation seat it describes. Seat card: {ROLL_CARD_REL}"
+        f"continuation seat it describes. Seat card: {card_path(fixture, ROLL_CARD_REL)}"
     )
 
 
@@ -1530,7 +1537,7 @@ def test_continuation_of_a_chart_gets_the_chart_card_without_the_roll_packet_poi
     assert kickoff_pointer(result.stdout) == (
         f"Read {packet} in full before any other tool call — you are the "
         "continuation seat it describes. Seat card: "
-        "skills/orchestrate/references/seat-cards/chart.md"
+        + card_path(fixture, "skills/orchestrate/references/seat-cards/chart.md")
     )
     assert "roll-retire.md" not in result.stdout
 
@@ -2056,7 +2063,7 @@ def test_launcher_accepts_the_launch_shape_the_director_card_names() -> None:
 
 
 DIRECTOR_SUCCESSOR_FORM = (
-    "/Users/andrew/claude-toolkit/scripts/launch-seat.sh launch --kind "
+    "~/claude-toolkit/scripts/launch-seat.sh launch --kind "
     "continuation --mode unattended --mandate <mandate-abs-path> --harness claude "
     "--model 'claude-opus-5-5' --effort <level> --worktree "
     "<repo-abs-path>:<worktree-abs-path> --brief "
@@ -2122,4 +2129,4 @@ def test_launcher_gives_the_card_successor_form_the_director_card() -> None:
     finally:
         fixture.close()
 
-    assert_director_continuation_pointer(result, packet, mandate)
+    assert_director_continuation_pointer(fixture, result, packet, mandate)

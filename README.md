@@ -20,7 +20,10 @@ This repository ships these parts:
   come the scripts they call under `scripts/` (among them
   `scripts/launch-seat.sh`, the `scripts/roll-*.sh` dispatch and landing
   steps, and the merge entry `scripts/merge-pr.sh`) and the ask and notify
-  helpers in `launchd-kit/`. `.loop-seats-manifest` lists this part's
+  helpers in `launchd-kit/`. The seats need cmux, the terminal program whose
+  workspaces they run in. The supported version is cmux 0.65, the one
+  `scripts/cmux-calls.sh` and `scripts/cmux_calls.py` are written for, and no
+  script checks the installed version. `.loop-seats-manifest` lists this part's
   files: the skills, scripts and helpers with their tests and fixtures, and
   two guard data files, `guard-paths.d/.keep` and `guard-paths.d/seats.json`,
   because the release tool lists every new loop or seats file. The part's
@@ -473,8 +476,10 @@ with a readable packet and absolute paths, or `--worktree REPO:FOLDER`
 instead of `--cwd`. A worked item needs `LEDGER_DB`. Check the exit status:
 the manual route prints a command and records `close-owed`; exit 3 means the
 note failed even if a command printed. A configured launcher must be an
-absolute executable and changes this to a real launch; installation only
-reports its presence.
+absolute executable and changes this to a real launch. Every install says
+what a fresh close does with the file; only
+`install.sh --seats --register-close-launcher` writes one
+([Install the seats](#install-the-seats)).
 
 Review the proposed stamp and report before writing. A written close needs
 the session transcript and escalation-review marker, scratch `spawns.tsv`
@@ -774,6 +779,60 @@ ledger item, with your own names after `--harness` and `--agent`:
 bash scripts/row-item.sh link-pr ITEM PULL_REQUEST_URL --harness NAME --agent NAME
 ```
 
+### Dry-run the review runner
+
+`scripts/review run` reviews the git work tree it is run from, and refuses with
+`review_run_worktree_dirty` while that tree has a changed file, or an untracked
+file that git does not ignore. The install leaves one such folder in the
+checkout, `.skills-upstream`. This repository ships no `.gitignore`, because its
+offline check refuses one, so tell git to ignore that folder in your checkout.
+Do it once, after the install, from the top of the checkout:
+
+```sh
+echo '/.skills-upstream/' >> .git/info/exclude
+```
+
+Any other untracked or changed file still refuses the run.
+
+The dry run below needs the install above, with the same `HOME`, and Claude Code's
+`claude` command on `PATH`. It prints the `claude` command a real run would start,
+then a line beginning `review-run:`, and exits 0. It does not start `claude`. Run
+it from the top of the checkout too. The first two lines make a patch file to
+review, one that adds `LICENSE`; the long id is git's name for an empty tree, so
+this works in a shallow clone:
+
+```sh
+mkdir "$HOME/delegation-review"
+git diff 4b825dc642cb6eb9a060e54bf8d69288fbee4904 HEAD -- LICENSE > "$HOME/delegation-review/example.patch"
+python3 -B scripts/review run --lane claude-empirical --round 1 --diff "$HOME/delegation-review/example.patch" --scratch "$HOME/delegation-review/scratch" --dry-run
+```
+
+The scratch folder must be outside the checkout. Its path may hold only ASCII
+letters, digits and `/ . _ - + @ , = :`. Without `--dry-run` the same command
+starts a real review with your Claude login, and refuses a scratch folder under a
+temporary folder.
+
+To review a pull request, pass `--pr PULL_REQUEST_URL` in place of `--diff FILE`.
+Run that form from a clean work tree of the pull request's repository, at the
+pull request's head, and call `scripts/review` by its full path in this checkout.
+Known limit: after a run in that form, Python cache folders (`__pycache__`) stay in
+this checkout, and the next run from it is refused as dirty. Start the next run
+from a fresh checkout, still calling `scripts/review` by its full path in this one;
+the fresh checkout needs no install. The pull-request form needs more, and its dry
+run does too:
+
+- **`LEDGER_DB`**, the path of a ledger database that holds an item for the pull
+  request: one already linked to it, or one you name with `--item`, which the
+  runner then links, under `--dry-run` too. Without `LEDGER_DB` the run refuses
+  `pr_item_lookup_failed`.
+- **The ledger-hooks plugin, with its `ledger` command on `PATH`**, in a version the
+  merge entry accepts (see [Before you use the loop](#before-you-use-the-loop)).
+  A counted round past 3 needs it to read its grant. A real run needs it to
+  record its receipt in the ledger, where the merge entry looks; without it the
+  review still runs, and a line on standard error says that the ledger write was
+  skipped.
+- **The GitHub command `gh`**, signed in, to read the pull request.
+
 ### Remove the loop
 
 ```sh
@@ -805,6 +864,126 @@ with no record there, install and removal leave it as it is.
 Empty folders stay. Removal needs no network or tag. Your ledger and other
 settings are not touched. Check any links it kept before deleting the checkout
 and the `~/claude-toolkit` link you made by hand.
+
+## Install the seats
+
+`install.sh --seats` adds the seats skills to an account where
+[the loop](#install-the-loop) is installed from the same checkout:
+
+```sh
+bash install.sh --loop
+bash install.sh --seats
+```
+
+It links two skill folders, `launch-seat` and `seat-retro`, into
+`.claude/skills` and lists the links it made in
+`.claude/.seats-install-links.json`, the only file it replaces. The launcher,
+the watcher and the ask helpers run from the checkout and are not linked. The
+command uses no network and does not look at the pinned skills tree.
+
+Seats need `claude` and `cmux` on `PATH`. The launcher is tested with cmux
+0.65.2. The install prints what `cmux --version` answers and goes on without
+it; launching a seat does not.
+
+The install writes no permission rule, hook or notifier. Add these yourself:
+
+- an allow rule for `scripts/launch-seat.sh`, by its full path in the checkout,
+  in your Claude Code settings;
+- if you want notifications, a `notify.json` in the `harness-core`
+  configuration folder.
+
+### What a fresh close runs
+
+`scripts/session-launch.sh close` reads `session-launch.json` at every fresh
+close, from the `harness-core` configuration folder, or from the older
+`claude-toolkit` folder beside it when only that one has the file. With no file
+it prints a command for you to run. With a launcher registered there, every
+fresh close starts that launcher, whichever session asks for the close. A file
+it cannot use makes every fresh close refuse.
+
+The seats installer never writes, changes or removes a close registration unless
+you give `--register-close-launcher`, or remove one its own record proves. It
+makes no promise about a registration you wrote yourself. To register this
+checkout's launcher:
+
+```sh
+bash install.sh --seats --register-close-launcher
+```
+
+That does what `--seats` does, then writes the record
+`session-launch.seats-install` and `session-launch.json` in `harness-core`. If
+either folder already has a `session-launch.json`, it is kept as it is, gets no
+record, and nothing is registered. Every install names the file in force and says
+what a fresh close does with it. It checks that the file is accepted, not that
+the program starts.
+
+Known limit: if you registered by hand a program whose path goes through the
+seats' own links, closes refuse until `--seats` has made those links, and then
+run that program. Removing the seats makes them refuse again.
+
+### Update, move or remove the seats
+
+To update, check out the new tag, run `--loop`, then `--seats`. A registration
+stays in force. Before you go to an older tag, run `--seats --remove`: the older
+installer may not know the seats.
+
+```sh
+bash install.sh --seats --remove
+```
+
+Removal deletes `session-launch.json` only when this checkout's record is beside
+it and matches its bytes, and only recorded links that still point to this
+checkout. It names what it keeps. It needs no tag, clean tree or network. Seats
+that are running keep running.
+
+`--loop --remove` refuses while the seats are installed. It names what is in the
+way and one step: run `bash install.sh --seats --remove`, or, for a link that no
+record lists, delete that link by hand and run `bash install.sh --loop --remove`
+again. A link has no record when it was there before the install, or when the
+install stopped between making the link and recording it.
+
+The limits described for the loop hold here too. While the link record lists a
+link, removal deletes an identical link you made again at that path. While
+`session-launch.seats-install` is there, removal deletes a `session-launch.json`
+with the bytes it names, even one you wrote. Other tools must not change these
+files while a command runs.
+
+No removal says that the checkout can be deleted, because an install under another
+`XDG_CONFIG_HOME` cannot be seen. Each says where it looked; if you installed with
+another `XDG_CONFIG_HOME`, run the removal with it first.
+
+Before you move or delete the checkout, or install from another one, run
+`--seats --remove` and then `--loop --remove` in the old one. When the old checkout
+is already gone, or a removal kept something, only you can delete:
+
+- `skills/launch-seat` and `skills/seat-retro` in `.claude`, and
+  `.claude/.seats-install-links.json`;
+- `session-launch.json` and `session-launch.seats-install` in `harness-core`. The
+  record can also stay beside a different `session-launch.json` that appeared
+  after a stopped install; delete the record then;
+- temporary files of a killed run: `.session-launch.json.` or
+  `.session-launch.seats-install.` in `harness-core`, and
+  `..seats-install-links.json.` in `.claude`, each followed by 16 hexadecimal
+  digits. Nothing reads them.
+
+### Refusals of the seats commands
+
+Each refusal exits 2 and installs or removes nothing. A write or delete that fails
+part-way exits 1 and lists what was done; the same command run again goes on from
+what the records prove.
+
+| Refusal | Meaning |
+|---|---|
+| `install_usage` | the arguments are not one of the forms above |
+| `install_config_dir_set` | `CLAUDE_CONFIG_DIR` is set; unset it |
+| `install_lock_unavailable` | another run holds the lock on `.claude`, or the folder cannot be used |
+| `install_not_a_release` | HEAD has no release tag, or the release lacks a seats folder or an executable `scripts/launch-seat.sh` |
+| `install_checkout_modified` | a tracked file is changed |
+| `install_checkout_path_unsafe` | the checkout's path has a character the loop's install does not allow either |
+| `install_loop_absent` | a loop link is missing or differs; run `bash install.sh --loop` |
+| `install_target_occupied` | something else is at a path the command would write, or a record is not in the installer's form |
+| `install_launcher_outdated` | with `--register-close-launcher` only: this checkout registered an older form; run `--seats --remove`, then the command again |
+| `install_seats_present` | from `--loop --remove`: the seats are still installed |
 
 ## Offline install and uninstall
 

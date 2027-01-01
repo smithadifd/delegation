@@ -729,6 +729,7 @@ def isolated_launcher(root: Path, *, resolver_output: str | None = None,
     scripts.mkdir(parents=True)
     for source in (LAUNCH, WAIT_REPLY, MODEL_SELECTION, MODEL_IDENTITY, WORK_KIND_MODEL):
         shutil.copy2(source, scripts / source.name)
+    shutil.copy2(ROOT / "scripts" / "cmux-calls.sh", scripts / "cmux-calls.sh")
     # K8: a model id that is not Claude's reaches the guard's engine facade and its loads.
     for name in ("lane_engine_identity.py", "lane_engine.py"):
         shutil.copy2(ROOT / "scripts" / name, scripts / name)
@@ -1214,6 +1215,7 @@ class WorkKindResolutionTests(unittest.TestCase):
         scripts.mkdir(parents=True)
         for source in (LAUNCH, WAIT_REPLY, MODEL_SELECTION, MODEL_IDENTITY):
             shutil.copy2(source, scripts / source.name)
+        shutil.copy2(ROOT / "scripts" / "cmux-calls.sh", scripts / "cmux-calls.sh")
         (scripts / "lib").mkdir()
         shutil.copy2(SANDBOX_ENVELOPE, scripts / "lib" / SANDBOX_ENVELOPE.name)
         # Every launch reads its brief through launch_rows.py.
@@ -1490,7 +1492,7 @@ class NativelyOneMillionRailsTests(unittest.TestCase):
         "hand off; wait for the ack",
     ]
     ROLL_WRAP_LINE = (
-        "read skills/orchestrate/references/seat-cards/roll-wrap.md § Stop rules"
+        f"read {os.path.realpath(ROOT)}/skills/orchestrate/references/seat-cards/roll-wrap.md § Stop rules"
     )
 
     def test_wrap_marker_body_names_the_roll_wrap_card(self) -> None:
@@ -1804,8 +1806,9 @@ class WatchedChartOneSeatTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(markers(target), [])
                 rows = (target / "context.tsv").read_text(encoding="utf-8").splitlines()
-                self.assertEqual(len(rows), 1)
-                self.assertEqual(rows[0].split("\t")[1], "launch")
+                # No directive row; a first reading this large does warn of growth.
+                self.assertEqual([row.split("\t")[1] for row in rows],
+                                 ["launch", "GROWTH-WARN"])
 
     def test_roll_watcher_uses_new_default_and_per_launch_override(self) -> None:
         result, target = self.seat.watch(
@@ -2100,6 +2103,10 @@ class DesignSeatTests(unittest.TestCase):
         ledger = target.parent / "launch-ledger.tsv"
         fields = ledger.read_text(encoding="utf-8").strip().split("\t")
         self.assertEqual(fields[11], "design")
+        sent = self.seat.cmux_log.read_text(encoding="utf-8")
+        self.assertIn("Watcher scratch: ", sent)
+        self.assertNotIn("--growth-warn", sent,
+                         "a design seat gets no growth warning, so none is waited for")
 
 
 if __name__ == "__main__":

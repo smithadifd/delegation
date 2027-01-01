@@ -6,6 +6,8 @@
     ["scripts/mcp-json-rail.sh", "scripts/mcp-json-rail.sh"],
     ["scripts/watch-pane-prompt.py", "scripts/watch-pane-prompt.py"],
     ["scripts/safe-send.sh", "scripts/safe-send.sh"],
+    ["scripts/cmux-calls.sh", "scripts/cmux-calls.sh"],
+    ["scripts/cmux_calls.py", "scripts/cmux_calls.py"],
     ["skills/orchestrate/references/seat-cards/roll.md", "skills/orchestrate/references/seat-cards/roll.md"],
     ["skills/orchestrate/references/seat-cards/roll-wrap.md", "skills/orchestrate/references/seat-cards/roll-wrap.md"],
     ["skills/orchestrate/references/seat-cards/roll-retire.md", "skills/orchestrate/references/seat-cards/roll-retire.md"],

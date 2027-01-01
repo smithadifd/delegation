@@ -6,6 +6,10 @@ SOURCE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 # name selects the copy after it.
 #   bash install.sh --loop            link the loop into this account
 #   bash install.sh --loop --remove   take it away again
+#   bash install.sh --seats           link the seats beside an installed loop
+#   bash install.sh --seats --register-close-launcher
+#                                     the same, and let every fresh close run this launcher
+#   bash install.sh --seats --remove  take away what the records say it made
 MODE=copy
 for ARGUMENT in "$@"; do
   case "$ARGUMENT" in -*) MODE=links ;; esac
@@ -14,10 +18,11 @@ if [ "$MODE" = links ]; then
 python3 -I -B - "$SOURCE" "$@" <<'PY_LINKS'
 """Link one part of a tagged release into this account, or take it away.
 
-Install checks the release and upstream before linking anything. In the
-account configuration, only the link record is replaced. Remove needs a
-recorded link whose text still matches this checkout, or settings whose
-bytes match this checkout's record.
+Install checks the release, and for the loop the upstream, before linking
+anything. In the account configuration, only a part's link record is replaced.
+Remove needs a recorded link whose text still matches this checkout, or
+settings whose bytes match this checkout's record. Only
+--register-close-launcher writes a close launcher registration.
 
 Exit 0: done. Exit 1: a write or a delete failed part-way; inspect the
 listed changes and resolve the error before retrying. A link or settings
@@ -30,9 +35,11 @@ import json
 import os
 import re
 import secrets
+import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 
 UPSTREAM = '.skills-upstream'
 # part -> (path in the .claude folder, target in the checkout). Every function
@@ -47,12 +54,22 @@ LINKS = {
         ('agents/reviewer.md', UPSTREAM + '/agents/reviewer.md'),
         ('agents/close-escalation-reviewer.md', 'agents/close-escalation-reviewer.md'),
     ),
+    'seats': (
+        ('skills/launch-seat', 'skills/launch-seat'),
+        ('skills/seat-retro', 'skills/seat-retro'),
+    ),
 }
 # What the review needs from the pinned skills tree.
 UPSTREAM_NEEDS = ('skills/review/review_phase.py', 'agents/reviewer.md')
 LANE_SETTINGS = 'lane-protected-paths.json'
 LANE_RECORD = 'lane-protected-paths.loop-install'
 CLOSE_LAUNCHER = 'session-launch.json'
+CLOSE_RECORD = 'session-launch.seats-install'
+SEAT_LAUNCHER = 'scripts/launch-seat.sh'
+REGISTER = 'bash install.sh --seats --register-close-launcher'
+# What a fresh close does with the settings file in force (close_outcome).
+MANUAL, ACCEPTED, REFUSED = 'manual', 'accepted', 'refused'
+CMUX_SECONDS = 5
 # The settings readers' folders, in the order they look (skills/_lib/overrides.py).
 CONFIG_FOLDERS = ('harness-core', 'claude-toolkit')
 RELEASE_TAG = re.compile(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)')
@@ -130,8 +147,13 @@ def present(path):
 
 def read_regular(path):
     """The bytes of a regular file that is not a link, else None."""
+    return read_followed(path, os.O_NOFOLLOW)
+
+
+def read_followed(path, flags=0):
+    """The bytes of a regular file, links followed unless flags say otherwise, else None."""
     try:
-        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | flags)
         with os.fdopen(descriptor, 'rb') as stream:
             return stream.read() if stat.S_ISREG(os.fstat(stream.fileno()).st_mode) else None
     except OSError:
@@ -213,7 +235,7 @@ def is_link_to(path, target):
 def check_config_dir():
     if 'CLAUDE_CONFIG_DIR' in os.environ:
         refuse('install_config_dir_set',
-               'CLAUDE_CONFIG_DIR is set, but the review looks in the .claude folder of HOME only; unset it')
+               'CLAUDE_CONFIG_DIR is set, but this install writes to the .claude folder of HOME only; unset it')
 
 
 def check_release(source, part):
@@ -254,22 +276,34 @@ def blocking_parent(path):
     return None if os.path.isdir(parent) else parent
 
 
+def unwritten_settings(source, settings_name, record_name, data):
+    """The settings file and record an install would write: none when either folder has the file."""
+    if existing_setting(settings_name) is not None:
+        return []
+    record = config_paths(record_name)[0]
+    written = read_regular(record) == record_bytes(source, data)
+    return [config_paths(settings_name)[0]] + ([] if written else [record])
+
+
+def occupied_entries(wanted):
+    """What already stands where the wanted paths would go."""
+    entries = [path if present(path) else blocking_parent(path) for path in wanted]
+    return list(dict.fromkeys(entry for entry in entries if entry))
+
+
 def check_targets(source, part, settings_name, record_name, data):
-    """Everything install would write is free, or already as install writes it."""
+    """Everything install would write is free, or already as install writes it.
+
+    Without a settings name, install writes the links and their record only.
+    """
     occupied = []
     wanted = [path for path, target in links(source, part) if not is_link_to(path, target)]
     entries = recorded_links(part)
     if entries is None:
         occupied.append(link_record(part))
-    if existing_setting(settings_name) is None:
-        record = config_paths(record_name)[0]
-        wanted.append(config_paths(settings_name)[0])
-        if read_regular(record) != record_bytes(source, data):
-            wanted.append(record)
-    for path in wanted:
-        entry = path if present(path) else blocking_parent(path)
-        if entry and entry not in occupied:
-            occupied.append(entry)
+    if settings_name is not None:
+        wanted += unwritten_settings(source, settings_name, record_name, data)
+    occupied += [entry for entry in occupied_entries(wanted) if entry not in occupied]
     if occupied:
         refuse('install_target_occupied', 'already there, and left as it is: ' + ', '.join(occupied))
     return entries
@@ -390,22 +424,224 @@ def remove_links(source, part, removed):
             say('Removed: ' + record)
 
 
+def is_own_settings(source, settings_name, record_name):
+    """The settings file is a regular file, not a link, that this checkout's record names by its sha256."""
+    data = read_regular(config_paths(settings_name)[0])
+    return data is not None and hashlib.sha256(data).hexdigest() == recorded_sha(source, config_paths(record_name)[0])
+
+
 def remove_settings(source, settings_name, record_name, removed):
     path, record = config_paths(settings_name)[0], config_paths(record_name)[0]
-    recorded = recorded_sha(source, record)
-    data = read_regular(path)
-    ours = recorded is not None and data is not None and hashlib.sha256(data).hexdigest() == recorded
-    # A record alone is what a removal stopped between its two deletes leaves.
-    if ours or (recorded is not None and not present(path)):
+    entries = ()
+    if is_own_settings(source, settings_name, record_name):
         # The record goes last: without it a second run would keep the settings file.
-        for entry in (path, record):
-            if present(entry):
-                os.unlink(entry)
-                removed.append(entry)
-                say('Removed: ' + entry)
+        entries = (path, record)
+    elif recorded_sha(source, record) is not None and not present(path):
+        # A run stopped between its two writes or deletes leaves the record alone.
+        # A settings file that appears after this look was never read, so it stays.
+        entries = (record,)
+    for entry in entries:
+        if present(entry):
+            os.unlink(entry)
+            removed.append(entry)
+            say('Removed: ' + entry)
     for entry in [*config_paths(settings_name), record]:
         if present(entry):
             say('Kept, not provably written by this checkout: ' + entry)
+
+
+# The close launcher registration, which scripts/session_launch.py reads at every fresh close.
+
+def is_executable_file(path):
+    """An absolute path to an executable regular file, links followed. A path with a NUL is none."""
+    return os.path.isabs(path) and os.path.isfile(path) and os.access(path, os.X_OK)
+
+
+def is_same_file(path, other):
+    try:
+        return os.path.samefile(path, other)
+    except (OSError, ValueError):
+        return False
+
+
+def read_registration(path):
+    """The JSON object in the settings file, links followed, else None. Never raises."""
+    try:
+        document = json.loads((read_followed(path) or b'').decode('utf-8'))
+    except (ValueError, RecursionError):
+        return None
+    return document if isinstance(document, dict) else None
+
+
+def close_outcome(path):
+    """What a fresh close does with the settings file at path, by the close's own rule, and the launcher named."""
+    if path is None:
+        return MANUAL, None
+    document = read_registration(path)
+    if document == {'launcher': None}:
+        return MANUAL, None
+    launcher = (document or {}).get('launcher')
+    if not isinstance(launcher, str):
+        return REFUSED, None
+    usable = document.keys() == {'launcher'} and is_executable_file(launcher)
+    return (ACCEPTED if usable else REFUSED), launcher
+
+
+def say_close_launcher(source, wrote=False):
+    """Name the settings file in force and what a fresh close does with it."""
+    path = existing_setting(CLOSE_LAUNCHER)
+    outcome, launcher = close_outcome(path)
+    quoted = json.dumps(launcher)
+    state = 'none registered' if path is None else path + (' is there' if wrote else ' is there and was left alone')
+    say('Close launcher: ' + state + '; ' + {
+        MANUAL: 'a fresh close prints the manual command',
+        ACCEPTED: 'a fresh close is handed to ' + quoted + ' (registration accepted, start not verified)',
+        REFUSED: 'a fresh close refuses, because the file is no usable registration',
+    }[outcome])
+    if path is None:
+        return
+    if outcome == ACCEPTED:
+        say('That is ' + ("this checkout's launcher" if is_same_file(launcher, source + '/' + SEAT_LAUNCHER)
+                          else "another program, not this checkout's launcher"))
+    record = os.path.join(os.path.dirname(path), CLOSE_RECORD)
+    faults = []
+    if launcher is not None and not is_executable_file(launcher):
+        faults.append('the launcher it names, ' + quoted + ', is not the absolute path of an executable file')
+    if present(record) and recorded_sha(source, record) is None:
+        faults.append('the record beside it is not from this checkout: ' + record)
+    if faults:
+        say(path + ': ' + '; '.join(faults) + '. To clear the registration, delete by hand: '
+            + path + (' and ' + record if present(record) else ''))
+
+
+def in_checkout(path, source):
+    """Whether path, as written or with its links followed, has the checkout among its folders."""
+    try:
+        starts = [path, os.path.realpath(path)]
+    except (OSError, ValueError):
+        starts = [path]
+    for folder in starts:
+        while True:
+            if is_same_file(folder, source):
+                return True
+            parent = os.path.dirname(folder)
+            if parent == folder:
+                break
+            folder = parent
+    return False
+
+
+def may_name_checkout(path, source):
+    """Whether the settings file names a program in this checkout, or cannot be read for the one it names."""
+    document = read_registration(path)
+    launcher = (document or {}).get('launcher', '')
+    if document is None or not isinstance(launcher, (str, type(None))) or launcher == '':
+        return True
+    return launcher is not None and os.path.isabs(launcher) and in_checkout(launcher, source)
+
+
+def registrations_to_check(source):
+    return [path for path in config_paths(CLOSE_LAUNCHER) if present(path) and may_name_checkout(path, source)]
+
+
+def say_where_looked(source, before):
+    """End of a removal: another configuration folder cannot be seen from here, so no word on deleting the checkout.
+
+    before holds registrations_to_check from before the deletes, which may have
+    cut the link a kept file went through.
+    """
+    say('Looked for ' + CLOSE_LAUNCHER + ' in: ' + ', '.join(map(os.path.dirname, config_paths(CLOSE_LAUNCHER))))
+    after = registrations_to_check(source)
+    kept = [path for path in config_paths(CLOSE_LAUNCHER) if path in after or (path in before and present(path))]
+    for path in kept:
+        say('Still there, and it names a program in this checkout or cannot be read: ' + path)
+    if not kept:
+        say('No ' + CLOSE_LAUNCHER + ' found there names this checkout')
+    say('if you installed with another XDG_CONFIG_HOME, run the removal with it first')
+
+
+# The seats, which stand on an installed loop.
+
+def check_launcher(source):
+    """The launcher is no link target, so check_release does not look at it."""
+    path = source + '/' + SEAT_LAUNCHER
+    code, entry, error = git(source, 'ls-tree', '-z', 'HEAD', '--', SEAT_LAUNCHER)
+    if code != 0 or not entry.startswith('100755 blob '):
+        refuse('install_not_a_release', 'this release does not hold an executable ' + SEAT_LAUNCHER + ' ' + error)
+    if os.path.islink(path) or not is_executable_file(path):
+        refuse('install_not_a_release', path + ' is not an executable regular file')
+
+
+def check_loop_links(source):
+    differ = [path for path, target in links(source, 'loop') if not is_link_to(path, target)]
+    if differ:
+        refuse('install_loop_absent', 'the seats need the loop installed from this checkout; run '
+               'bash install.sh --loop. Missing or different: ' + ', '.join(differ))
+
+
+def check_seats_absent(source):
+    """The seats run on the loop, so the loop stays while anything --seats --remove looks at is in place."""
+    entries = recorded_links('seats') or {}
+    linked = [(path, target) for path, target in links(source, 'seats') if is_link_to(path, target)]
+    names = [path for path, _ in linked]
+    recorded = any(entries.get(path) == target for path, target in linked)
+    if is_own_settings(source, CLOSE_LAUNCHER, CLOSE_RECORD):
+        names.append(config_paths(CLOSE_LAUNCHER)[0])
+        recorded = True
+    if names:
+        # A seats removal keeps a link that no record lists, so that link needs another step.
+        step = ('run bash install.sh --seats --remove' if recorded else
+                'delete by hand what is named here, then run bash install.sh --loop --remove again')
+        refuse('install_seats_present', 'the seats are still installed: ' + ', '.join(names) + '; ' + step)
+
+
+def outdated_registration(source, data):
+    """Why this checkout's own registration of an older form needs a removal first, or ''."""
+    record = config_paths(CLOSE_RECORD)[0]
+    if recorded_sha(source, record) in (None, hashlib.sha256(data).hexdigest()):
+        return ''
+    if existing_setting(CLOSE_LAUNCHER) is None or is_own_settings(source, CLOSE_LAUNCHER, CLOSE_RECORD):
+        return (record + ' is from an older form of this registration; run bash install.sh --seats --remove, then '
+                + REGISTER)
+    return ''
+
+
+def register_launcher(source, data, made):
+    """Write the record, then the settings file, so that a stop in between is finished or removed by a rerun."""
+    path, record = config_paths(CLOSE_LAUNCHER)[0], config_paths(CLOSE_RECORD)[0]
+    own = record_bytes(source, data)
+    if existing_setting(CLOSE_LAUNCHER) is None:
+        os.makedirs(os.path.dirname(record), exist_ok=True)
+        if publish(record, own):
+            made.append(record)
+        elif read_regular(record) != own:
+            raise FileExistsError('another record is at ' + record)
+    publish_settings(source, CLOSE_LAUNCHER, CLOSE_RECORD, data, made)
+    # Someone else's settings file won the race: this run's record must not claim it.
+    if record in made and read_regular(path) != data and read_regular(record) == own:
+        try:
+            os.unlink(record)
+        except FileNotFoundError:
+            pass
+        made.remove(record)
+
+
+def cmux_report():
+    """What cmux --version answers. A file, not a pipe: a process cmux leaves behind holds nobody up."""
+    program = shutil.which('cmux')
+    if program is None:
+        return 'cmux was not found on PATH; launching a seat needs it'
+    try:
+        with tempfile.TemporaryFile() as answer:
+            status = subprocess.run([program, '--version'], stdin=subprocess.DEVNULL, stdout=answer, stderr=answer,
+                                    timeout=CMUX_SECONDS).returncode
+            answer.seek(0)
+            text = json.dumps(answer.read(4096).decode('utf-8', 'replace').strip())
+    except subprocess.TimeoutExpired:
+        return 'cmux --version gave no answer in ' + str(CMUX_SECONDS) + ' seconds'
+    except OSError as error:
+        return 'cmux --version could not be run: ' + json.dumps(str(error))
+    return 'cmux --version ' + ('answers ' if status == 0 else 'failed with status ' + str(status) + ': ') + text
 
 
 # The pinned skills tree, which only the loop needs.
@@ -508,37 +744,116 @@ def install_loop(source):
         publish_settings(source, LANE_SETTINGS, LANE_RECORD, data, made)
 
     finish(work, [], 'made')
-    launcher = existing_setting(CLOSE_LAUNCHER)
-    say('Close launcher: ' + (launcher + ' is there and was left alone' if launcher else 'none registered')
-        + '; ' + CLOSE_LAUNCHER + ' only records the launcher, and nothing reads it yet')
+    say_close_launcher(source)
     say('Installed the loop from ' + ', '.join(tags) + ' (' + head + ') in ' + source)
 
 
 def remove_loop(source):
     # Every refusal of a removal belongs here, before the first delete.
+    check_seats_absent(source)
+    before = registrations_to_check(source)
+
     def work(removed):
         remove_links(source, 'loop', removed)
         remove_settings(source, LANE_SETTINGS, LANE_RECORD, removed)
 
     finish(work, [], 'removed')
+    say_where_looked(source, before)
     say('Check any retained links before deleting this checkout by hand (including ' + UPSTREAM + '): ' + source)
 
 
-COMMANDS = {('--loop',): install_loop, ('--loop', '--remove'): remove_loop}
+def install_seats(source, register=False):
+    data = (json.dumps({'launcher': source + '/' + SEAT_LAUNCHER}) + '\n').encode()
+    tags, head = check_release(source, 'seats')
+    check_launcher(source)
+    check_checkout_path(source)
+    check_loop_links(source)
+    outdated, occupied = outdated_registration(source, data), []
+    if register:
+        if outdated:
+            refuse('install_launcher_outdated', outdated)
+        entries = check_targets(source, 'seats', CLOSE_LAUNCHER, CLOSE_RECORD, data)
+    else:
+        # The flag's own checks, asked for the report only.
+        occupied = occupied_entries(unwritten_settings(source, CLOSE_LAUNCHER, CLOSE_RECORD, data))
+        entries = check_targets(source, 'seats', None, None, b'')
+    made = []
+
+    def work(made):
+        make_links(source, 'seats', entries, made)
+        if register:
+            register_launcher(source, data, made)
+
+    finish(work, made, 'made')
+    say(cmux_report())
+    say('Installed the seats from ' + ', '.join(tags) + ' (' + head + ') in ' + source)
+    # Read after the links exist: a registration a person wrote may go through one of them.
+    wrote = config_paths(CLOSE_LAUNCHER)[0] in made
+    say_close_launcher(source, wrote)
+    in_force = existing_setting(CLOSE_LAUNCHER)
+    if register:
+        if not wrote:
+            say('Registered nothing: a ' + CLOSE_LAUNCHER + ' was already there')
+        if in_force is not None and read_followed(in_force) == data:
+            say('every fresh close will now run ' + source + '/' + SEAT_LAUNCHER)
+        return
+    say('This command registers no close launcher')
+    if outdated:
+        say(REGISTER + ' would refuse install_launcher_outdated: ' + outdated)
+    elif occupied:
+        say(REGISTER + ' would refuse install_target_occupied; first move away: ' + ', '.join(occupied))
+    elif in_force is None:
+        say(REGISTER + " registers this checkout's launcher, and every fresh close will then run it")
+
+
+def register_seats(source):
+    install_seats(source, register=True)
+
+
+def remove_seats(source):
+    before = registrations_to_check(source)
+    usable = [path for path in config_paths(CLOSE_LAUNCHER) if close_outcome(path)[0] == ACCEPTED]
+    done = []
+
+    def work(removed):
+        # The reverse of remove_loop: whatever a stop leaves still keeps the loop in place.
+        remove_settings(source, CLOSE_LAUNCHER, CLOSE_RECORD, removed)
+        remove_links(source, 'seats', removed)
+
+    finish(work, done, 'removed')
+    for path in usable:
+        if present(path) and close_outcome(path)[0] == REFUSED:
+            say('Kept, but its launcher went through a link this removal deleted, so it is no usable registration now: '
+                + path)
+    say_where_looked(source, before)
+    say('Seats already running keep running, and an installed loop still uses this checkout: ' + source)
+    say('Removed the seats: what the records say this checkout installed' if done else
+        'Removed nothing: no record here says this checkout installed the seats')
+
+
+COMMANDS = {
+    ('--loop',): install_loop,
+    ('--loop', '--remove'): remove_loop,
+    ('--seats',): install_seats,
+    ('--seats', '--register-close-launcher'): register_seats,
+    ('--seats', '--remove'): remove_seats,
+}
 
 
 def main(source, *arguments):
     command = COMMANDS.get(arguments)
     if command is None:
-        refuse('install_usage', 'bash install.sh --loop [--remove], or bash install.sh DEST')
+        refuse('install_usage', 'bash install.sh --loop [--remove], '
+               'bash install.sh --seats [--register-close-launcher | --remove], or bash install.sh DEST')
     if os.environ.get('HOME'):
         os.environ['HOME'] = os.path.abspath(os.environ['HOME'])
     # The folder's name as the file system spells it, so every run writes the same links.
     os.chdir(source)
-    if command is install_loop:
+    if '--remove' not in arguments:
         check_config_dir()
+    if command is install_loop:
         check_upstream_override()
-    # Both commands share the account's links even across checkouts and XDG roots.
+    # The commands share the account's links even across checkouts and XDG roots.
     folder = os.path.join(home(), '.claude')
     descriptor = None
     try:

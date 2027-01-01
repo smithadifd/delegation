@@ -133,7 +133,7 @@ def plain_case(h: Harness) -> tuple[list[str], str]:
 
 def sandboxed_case(h: Harness) -> tuple[list[str], str]:
     repo = git_repo_with_origin_main(h).resolve()
-    home = h.home.resolve()
+    home = getattr(h, "home").resolve()
     (home / ".claude.json").write_text(
         json.dumps({"projects": {str(repo): {"hasTrustDialogAccepted": True}}}), encoding="utf-8")
     cwd = h.root.resolve() / "seat-wt"

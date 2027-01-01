@@ -1,11 +1,45 @@
 # Lanes
 
+Lanes and delegation name the same thing: the repository is called
+`delegation`, and this README calls it Lanes. The first part in the list under
+[What this repository ships](#what-this-repository-ships) uses the name for the
+lane launchers alone.
+
 A lane is one coding-agent job: one task given to one agent engine and one
 model, run in a sandbox that limits what it may write, and leaving a result
 record. `scripts/lane-launch.sh` launches one lane on the agent engine named in
 the engine declaration, and `scripts/claude-lane.sh` launches one Claude Code
 lane. review-gate, described below, uses "lane" for something else: a
 reviewer's name on a review record.
+
+## Status
+
+Alpha. Versions are `0.x` tags, and [CHANGELOG.md](CHANGELOG.md) lists what
+each one brought.
+
+## Quick start
+
+These commands link the loop, and then the seats, into Claude Code in your
+account. You need Git, Python 3 and network access. Unset `CLAUDE_CONFIG_DIR`
+and `SKILLS_UPSTREAM_DIR`, and clone to a path of letters, digits, `.`, `_`,
+`-` and `/` only.
+
+```sh
+git clone https://github.com/smithadifd/delegation.git
+cd delegation
+git checkout v0.9.0
+python3 -B scripts/check-lanes-core.py
+bash install.sh --loop
+bash install.sh --seats
+```
+
+`v0.9.0` is a release tag, and the first with `install.sh --seats`. Keep the
+checkout, because the code runs from there. [Install the loop](#install-the-loop)
+says what the first install changes. Before you use it, read
+[Before you use the loop](#before-you-use-the-loop). The seats also need
+`claude` and `cmux` on `PATH`; see [Install the seats](#install-the-seats).
+
+## What this repository ships
 
 This repository ships these parts:
 
@@ -127,10 +161,7 @@ file, `scripts/anthropic_usage_live.py`, only when that file is present, and
 this repository does not include it; its `--token-command` and `--timeout`
 options are handed to that reader and do nothing without it. `scripts/review
 order` looks for the same file and, without it, reports the meter as
-unreadable. The entry for the plan meter in
-`skills/session-handoff/references/93-files.md` says that the meter reads
-Claude Code's stored login and calls the plan's usage address. Those two steps
-belong to the live reader file, so the meter in this repository does neither.
+unreadable.
 
 Other parts do use credentials, among them:
 
@@ -507,10 +538,9 @@ not close certification.
 ## Offline check and tests
 
 Run these from a git checkout of this repository, with the virtual environment
-above active. This repository ships no package test runner: the commands below
-are the ones the `Tests` workflow, `.github/workflows/ci.yml`, runs, and
-`scripts/ci/min-tests.sh`, described after them, only counts the passed tests
-of one command. The two suite inventories here, `scripts/ci/suite-inventory.txt`
+above active. This repository ships no package test runner:
+`scripts/ci/min-tests.sh`, described after the commands, only counts the passed
+tests of one command. The two suite inventories here, `scripts/ci/suite-inventory.txt`
 and `.github/skills-suite-inventory.txt`, list jobs and suites of
 claude-toolkit's own workflows, not of the workflows in this repository.
 
@@ -523,11 +553,25 @@ the installed folder fails with
 `install: installed ownership verification failed`, because that check needs a
 git checkout and an installed folder has none. It leaves an incomplete folder
 and says so, so run the tests from the checkout, not from an installed folder.
-Some of the offline test commands also fail on a clean machine today. A hosted
-test workflow is included, `.github/workflows/ci.yml`, but its jobs run only
-while the repository is public; this README makes no claim that any of them has
-run or passed. [Hosted workflows](#hosted-workflows) describes it and the
-four workflows beside it.
+
+On GitHub's hosted `ubuntu-24.04` and `macos-15` runners, every job of the
+`Tests` and `Loop and seats` workflows passed on `main` at commit `9c2853f`.
+Five of the commands below are not run there as written, so the hosted runs do
+not check them in that form:
+
+- `python3 -B scripts/check-lanes-core.py`: the hosted job adds
+  `--records-since HEAD^1`.
+- The four `pytest` commands for the folders `scripts/tests`,
+  `scripts/lanes/tests`, `skills/_lib/tests` and `skills/orchestrate/tests`: the
+  `Tests` job for each folder leaves some files out, and other commands in the
+  hosted workflows run them.
+
+The other six each run in a `Tests` job. Hosted jobs also prepare the runner
+first. Beyond the prerequisites above, the `scripts-tests`,
+`pool-sandbox-suite` and `pool-gate-suite` jobs install GNU coreutils on macOS,
+the `lib-tests` job installs `pytest-timeout`, and on Ubuntu the `gitdir-suite`
+job adds an AppArmor profile so that the `codex` sandbox can start there.
+[Hosted workflows](#hosted-workflows) describes the five workflows.
 
 ```sh
 # Offline acceptance
@@ -544,8 +588,10 @@ bash scripts/tests/test-pool-gate-sandbox-tree.sh
 bash test-pool-gate.sh
 ```
 
-The workflow runs each of these commands as one job, on both Ubuntu 24.04 and
-macOS 15. It adds `--records-since HEAD^1` to the first command: when neither
+The `Tests` workflow gives the byte check and each suite above a job of its
+own, on both Ubuntu 24.04 and macOS 15. For each of the four folders, that job
+leaves out by name the files that another job or step runs. It adds
+`--records-since HEAD^1` to the first command: when neither
 release record file (`lanes.manifest`, `delegation-source.pin`) differs from the
 first parent, package files are not compared with the manifest. Between releases
 the command as written above can therefore report `package` lines on main. The
@@ -555,14 +601,15 @@ job pins: for pytest, the last summary line must count at least that many
 passed and no failed or error; for a shell suite, at least that many lines must
 begin with `PASS: ` and one line must be exactly `ALL TESTS PASSED`. To apply
 the same minimum locally, run a job's `Test` line from the workflow as it is;
-the `scripts-tests` line also writes a report, so set `RUNNER_TEMP` to a
-scratch folder first. That job pins one minimum for each system. On Ubuntu it
+the `scripts-tests` line also writes a report and runs two workers, so set
+`RUNNER_TEMP` to a scratch folder and install `pytest-xdist==3.9.0` first. That
+job pins one minimum for each system. On both systems it
+leaves out `scripts/tests/test_merge_pr.py`, among others, which the
+`loop-merge` job of `.github/workflows/loop-seats.yml` runs. On Ubuntu it also
 leaves out `scripts/tests/test_receipt_store_aliases_macos.py`, which needs a
 file system that folds case and Unicode normalization
-([issue 12](https://github.com/smithadifd/delegation/issues/12)),
-and `scripts/tests/test_merge_pr.py`, which the
-`loop-merge` job of `.github/workflows/loop-seats.yml` runs; the macOS job runs
-both. For the same command and minimum in a local run on Linux, set
+([issue 12](https://github.com/smithadifd/delegation/issues/12)); the macOS job
+runs it. For the same command and minimum in a local run on Linux, set
 `RUNNER_OS=Linux` too. `scripts/tests/test_review_records.py` is left out of
 that job too: the `launch-kind` job runs it on both systems, in a step before
 its `Test` step and with a minimum of its own. That step leaves out 32 of the
@@ -596,7 +643,7 @@ This repository has five GitHub Actions workflows.
 
 - `.github/workflows/ci.yml` (`Tests`) runs on pull requests, when one is
   opened, updated, reopened or marked ready, and on pushes to `main`. Its jobs
-  run the byte check and the test commands above on Ubuntu 24.04 and macOS 15.
+  run the byte check and the suites above on Ubuntu 24.04 and macOS 15.
   They are all skipped while the repository is private, and a skipped job is
   not a pass. It reads no repository secret. Its `scripts-tests` job also runs
   the loop and seats suites that `.github/workflows/loop-seats.yml` does not
@@ -646,26 +693,11 @@ This repository has five GitHub Actions workflows.
 The last two run on the `ubuntu-latest` runner, or on the runner the
 repository variable `CORE_CI_RUNNER` names.
 
-Some test files run twice on each system, once in each of the first two
-workflows: a `Tests` job runs a whole folder on both systems, and a
-`Loop and seats` job, also on both, runs chosen files from it again, each step
-with its own minimum. They are exactly the files under the folder in each row
-below that a pytest command of that row's `Loop and seats` job names: 98 on
-Ubuntu and 99 on macOS. The one that differs is
-`scripts/tests/test_merge_pr.py`, which `scripts-tests` leaves out on Ubuntu.
-Ticket `it-f86f3582da25`
-([issue 10](https://github.com/smithadifd/delegation/issues/10)) tracks
-these second runs.
+No test file runs in both of the first two workflows: a `Tests` job that runs
+a whole folder leaves out, by name, each file of it that a step of
+`Loop and seats` names.
 
-| Folder | `Tests` job | `Loop and seats` job | Files on Ubuntu | Files on macOS |
-|---|---|---|---|---|
-| `skills/_lib/tests/` | `lib-tests` | `loop-seats-skills` | 30 | 30 |
-| `skills/orchestrate/tests/` | `orchestrate-tests` | `loop-seats-skills` | 47 | 47 |
-| `scripts/tests/` | `scripts-tests` | `loop-state` | 19 | 19 |
-| `scripts/tests/` | `scripts-tests` | `loop-merge` | 1 | 2 |
-| `scripts/lanes/tests/` | `lanes-tests` | `loop-post-ready` | 1 | 1 |
-
-Three shell suites also run twice, on macOS only, both times in the
+Three shell suites do run twice, on macOS only, both times in the
 `Loop and seats` workflow. `test-watcher-process-matches.sh` and
 `test-quote-word.sh` run as steps of `seats-shared` and again inside the nested
 pass of `seats-nested` (`test-launch-seat.sh --nested-probe-only`).

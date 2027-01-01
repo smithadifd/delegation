@@ -317,7 +317,9 @@ A tiered Claude receipt goes through the same reader. It counts when served by
 its tier's pin in `TIERS`. The one exception is that tier's own previous pin in
 `RETIRED_CLAUDE_MODELS`: served by it, requested exactly as it, and read while
 the gate's clock is strictly before the entry's sunset. A tier's entry never
-counts a receipt of another tier.
+counts a receipt of another tier. A Claude receipt with no `tier` that was
+served by any previous pin in that table counts only before that entry's
+sunset too, whatever it requested.
 
 A reviewed patch is applied only one way, `STRICT_APPLY` below: the apply
 command uses it on the worktree, and `scripts/review` uses it to check that a
@@ -772,7 +774,9 @@ RETIRED_MODELS = {}
 CLAUDE_PREVIOUS_SUNSET = "2000-01-01T04:59:59Z"
 # Each review tier's previous Claude pin and its sunset, read by the same
 # lane_model_refusal under the same rule. It is keyed by tier because the
-# Claude pin is. An entry past its sunset counts nothing and can be deleted.
+# Claude pin is. An entry past its sunset counts nothing. Keep it: a receipt
+# with no `tier` is refused for its model only while the model has an entry
+# here (refuse_below_tier), so deleting one counts those receipts again.
 RETIRED_CLAUDE_MODELS = {
     "docs": ("claude-sonnet-5-5", CLAUDE_PREVIOUS_SUNSET),
     "code": ("claude-sonnet-5-5", CLAUDE_PREVIOUS_SUNSET),
@@ -5208,8 +5212,13 @@ def collect(store: str) -> list:
 def refuse_below_tier(path: str, doc: dict, fam: str, required: str, culprits: list, pr_files_sha256) -> None:
     """Refuse a counted receipt that does not reach the tier the files need.
 
-    A legacy receipt (no `tier`) reads as docs and gets only the floor
-    compare. A tiered one must also name its family's lane, be served by its
+    A legacy receipt (no `tier`) reads as docs and gets the floor compare and
+    one model check: served by a previous Claude pin (an entry of
+    RETIRED_CLAUDE_MODELS, whatever its tier, as served_matches reads it), it
+    counts only while the gate's clock is strictly before that entry's sunset,
+    and a sunset that does not parse refuses. Its requested model is not read,
+    and a legacy receipt served by any other model is not checked further. A
+    tiered receipt must also name its family's lane, be served by its
     tier's and lane's model, carry a ranked effort (Claude) or thinking (GPT)
     word at least its tier's, and, at merge, name the gate's file digest. The
     served and requested models go through lane_model_refusal, which also
@@ -5227,10 +5236,24 @@ def refuse_below_tier(path: str, doc: dict, fam: str, required: str, culprits: l
             "receipt_tier_below_diff: %s tier=%s%s, the pull request's files need %s%s"
             % (path, tier, missing, required, named)
         )
+    served = doc.get("served_model")
     if legacy:
+        for previous, sunset_text in RETIRED_CLAUDE_MODELS.values():
+            if not served_matches(previous, served):
+                continue
+            sunset = sunset_instant(sunset_text)
+            if sunset is None:
+                why = "has a sunset %r that does not parse" % (sunset_text,)
+            elif not gate_now() < sunset:
+                why = "stopped counting at its sunset %s" % sunset_text
+            else:
+                continue
+            refuse(
+                "receipt_tier_model_mismatch: %s tier=%s (tier missing, read as docs) served_model=%s, "
+                "the previous pin %s %s" % (path, tier, served, previous, why)
+            )
         return
     lane = doc.get("lane")
-    served = doc.get("served_model")
     if fam == "claude":
         if lane != "claude-empirical":
             refuse("receipt_tier_lane_invalid: %s tier=%s lane=%r, needs lane claude-empirical" % (path, tier, lane))

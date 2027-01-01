@@ -7703,6 +7703,97 @@ def test_a_claude_tier_without_a_retired_entry_refuses_the_previous_pin(reader, 
     ) == claude_mismatch("code", previous, "needs claude-sonnet-5-6")
 
 
+# A receipt with no tier names no tier's pin, so it is held to one rule: served
+# by any tier's previous Claude pin, it counts only before that pin's sunset.
+
+TIERLESS_PREVIOUS = [
+    (spelling % previous, previous)
+    for previous in ("claude-sonnet-5-5", "claude-opus-5-5")
+    for spelling in ("%s", "%s-20261001", "anthropic/%s")
+]
+
+
+def tierless_check(reader, monkeypatch, now, lane, served, **fields):
+    """Run the tier check on one receipt with no tier, on files that need docs, at gate time `now`."""
+    monkeypatch.setattr(reader, "gate_now", lambda: now)
+    doc = receipt(lane, served)
+    doc.update(fields)
+    assert "tier" not in doc
+    fam = "claude" if lane == "claude-empirical" else "gpt"
+    reader.refuse_below_tier(CLAUDE_RECEIPT_PATH, doc, fam, "docs", [], None)
+
+
+def tierless_refusal(reader, monkeypatch, now, served, **fields) -> str:
+    with pytest.raises(reader.Refusal) as refused:
+        tierless_check(reader, monkeypatch, now, "claude-empirical", served, **fields)
+    return str(refused.value)
+
+
+def tierless_mismatch(served, previous, why) -> str:
+    return (
+        "receipt_tier_model_mismatch: %s tier=docs (tier missing, read as docs) served_model=%s, "
+        "the previous pin %s %s" % (CLAUDE_RECEIPT_PATH, served, previous, why)
+    )
+
+
+@pytest.mark.parametrize("served,previous", TIERLESS_PREVIOUS)
+def test_tierless_previous_claude_pin_refuses_at_and_after_the_sunset(reader, monkeypatch, served, previous):
+    """At the sunset instant and after it, a 5.5 receipt with no tier no longer counts, in any spelling."""
+    for now in (CLAUDE_SUNSET, AFTER_CLAUDE_SUNSET):
+        assert tierless_refusal(reader, monkeypatch, now, served) == tierless_mismatch(
+            served, previous, "stopped counting at its sunset " + CLAUDE_SUNSET_TEXT,
+        )
+
+
+@pytest.mark.parametrize("served,previous", TIERLESS_PREVIOUS)
+def test_tierless_previous_claude_pin_counts_before_the_sunset(reader, monkeypatch, served, previous):
+    """One second before the sunset a 5.5 receipt with no tier still counts, in any spelling."""
+    tierless_check(reader, monkeypatch, BEFORE_CLAUDE_SUNSET, "claude-empirical", served)
+
+
+@pytest.mark.parametrize("requested", ["claude-sonnet-5-5", "claude-sonnet-5-6", None, 55])
+def test_tierless_receipt_requested_model_is_not_read(reader, monkeypatch, requested):
+    """What a receipt with no tier requested neither saves nor sinks it."""
+    served = "claude-sonnet-5-5"
+    tierless_check(reader, monkeypatch, BEFORE_CLAUDE_SUNSET, "claude-empirical", served, requested_model=requested)
+    tierless_check(reader, monkeypatch, AFTER_CLAUDE_SUNSET, "claude-empirical", SONNET, requested_model=requested)
+    assert tierless_refusal(
+        reader, monkeypatch, AFTER_CLAUDE_SUNSET, served, requested_model=requested
+    ) == tierless_mismatch(served, served, "stopped counting at its sunset " + CLAUDE_SUNSET_TEXT)
+
+
+@pytest.mark.parametrize(
+    "lane,served",
+    [("claude-empirical", SONNET), ("claude-empirical", OPUS), ("claude-empirical", "anthropic/" + OPUS),
+     ("claude-empirical", "claude-opus-5-4"), ("sol", "gpt-5.6-sol"), ("codex", CODEX)],
+)
+def test_tierless_receipt_on_another_model_still_counts(reader, monkeypatch, lane, served):
+    """Only a previous Claude pin is refused: a current, older or GPT model counts with no tier, as before."""
+    for now in (BEFORE_CLAUDE_SUNSET, CLAUDE_SUNSET, AFTER_CLAUDE_SUNSET):
+        tierless_check(reader, monkeypatch, now, lane, served)
+
+
+@pytest.mark.parametrize("sunset", ["2026-12-25", "2026-12-24T23:59:59-05:00", "2026-12-25T04:59:59z",
+                                    "2026-12-25 04:59:59Z", "2026-13-25T04:59:59Z", "", None])
+def test_a_sunset_that_does_not_parse_refuses_a_tierless_receipt(reader, monkeypatch, sunset):
+    """A sunset outside the one form is never read as open for a receipt with no tier either."""
+    previous = CLAUDE_PREVIOUS["guard"]
+    monkeypatch.setattr(reader, "RETIRED_CLAUDE_MODELS", {"guard": (previous, sunset)})
+    assert tierless_refusal(reader, monkeypatch, BEFORE_CLAUDE_SUNSET, previous) == tierless_mismatch(
+        previous, previous, "has a sunset %r that does not parse" % (sunset,),
+    )
+
+
+@pytest.mark.parametrize("served,previous", TIERLESS_PREVIOUS)
+def test_tierless_previous_claude_pin_does_not_merge(rig, served, previous):
+    """End to end on the gate's own clock: a docs change with a tierless 5.5 receipt does not merge."""
+    rig.write("claude/review-run.json", receipt("claude-empirical", served))
+    rig.write("sol/review-run.json", receipt("sol", SOL))
+    verb_refused(merge_verb(rig), f"receipt_tier_model_mismatch: {store_path(rig, 'claude/review-run.json')} tier=docs "
+        f"(tier missing, read as docs) served_model={served}, the previous pin {previous} stopped counting at its "
+        f"sunset {CLAUDE_SUNSET_TEXT}")
+
+
 def test_unverified_gpt_receipt_refuses_by_family(rig):
     """A5d: `unverified` never counts, tier or no tier."""
     guard_pair(rig, sol={"lane": "codex", "served_model": "unverified", "requested_thinking": "high"})

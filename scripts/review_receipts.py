@@ -767,9 +767,9 @@ MODELS = {"sol": "openai-codex/gpt-6.1-sol", "codex": "gpt-6.1-sol"}
 # empty.
 RETIRED_MODELS = {}
 # The one UTC instant at which every previous Claude pin below stops counting.
-# Four days after the day the pin moves, so that a pull request reviewed before
-# the move can still merge.
-CLAUDE_PREVIOUS_SUNSET = "2027-01-05T04:59:59Z"
+# A past date on purpose: there is no transition window, so no receipt on a
+# previous Claude pin counts.
+CLAUDE_PREVIOUS_SUNSET = "2000-01-01T04:59:59Z"
 # Each review tier's previous Claude pin and its sunset, read by the same
 # lane_model_refusal under the same rule. It is keyed by tier because the
 # Claude pin is. An entry past its sunset counts nothing and can be deleted.

@@ -7580,8 +7580,10 @@ def test_retired_codex_id_refuses_with_live_empty_table(reader, monkeypatch):
 
 CLAUDE_PINS = {"docs": SONNET, "code": SONNET, "guard": OPUS}
 CLAUDE_PREVIOUS = {"docs": "claude-sonnet-5-5", "code": "claude-sonnet-5-5", "guard": "claude-opus-5-5"}
-# Set together with review_receipts.CLAUDE_PREVIOUS_SUNSET.
-CLAUDE_SUNSET_TEXT = "2027-01-05T04:59:59Z"
+# Set together with review_receipts.CLAUDE_PREVIOUS_SUNSET: a past date on
+# purpose, so no 5.5 receipt counts. The cases below set the gate's clock, so the
+# rule around a sunset stays tested.
+CLAUDE_SUNSET_TEXT = "2000-01-01T04:59:59Z"
 CLAUDE_SUNSET = datetime.datetime.strptime(CLAUDE_SUNSET_TEXT, "%Y-%m-%dT%H:%M:%SZ").replace(
     tzinfo=datetime.timezone.utc
 )
@@ -7633,7 +7635,7 @@ def test_claude_receipt_on_its_tier_pin_counts(reader, monkeypatch, now, tier):
 @pytest.mark.parametrize("spelling", ["%s", "anthropic/%s", "%s-20261001"])
 @pytest.mark.parametrize("tier", ["docs", "code", "guard"])
 def test_claude_previous_pin_receipt_counts_before_the_sunset(reader, monkeypatch, tier, spelling):
-    """The 5.5 receipts open pull requests hold count up to the last second before the sunset."""
+    """With the gate's clock before the sunset, a 5.5 receipt counts up to the last second."""
     previous = CLAUDE_PREVIOUS[tier]
     claude_tier_check(reader, monkeypatch, BEFORE_CLAUDE_SUNSET, tier, spelling % previous, previous)
 

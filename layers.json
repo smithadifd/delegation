@@ -1196,6 +1196,7 @@
     "scripts/tests/fixtures/pool-gate-engine": "lanes",
     "scripts/tests/fixtures/posture-probe": "seats",
     "scripts/tests/fixtures/review-adapter-pinned": "review-runner",
+    "scripts/tests/fixtures/review-reruns": "review-runner",
     "scripts/tests/fixtures/roadmap_status_probe": "loop",
     "scripts/tests/fixtures/settle-lane": "review-runner",
     "scripts/tests/fixtures/unlocated-bug": "review-runner",

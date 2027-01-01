@@ -5043,7 +5043,7 @@ def record_rerun_refusal(
     Tab-separated. A failed append never replaces the refusal: it is one stderr line.
     """
     folder = Path(database).parent
-    if not database or not folder.is_dir():
+    if not os.path.isabs(database) or not folder.is_dir():
         return
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     line = "\t".join([stamp, name, f"{pr_repo}#{pr_number}", lane, f"r{round_number}", mode, cause])
@@ -9762,8 +9762,6 @@ def settle(argv: list[str]) -> int:
                 f"review_settle_exists: {sibling} (one settled sibling per receipt; "
                 f"the next step is round {round_number + 1}, with --base the head this one reviewed)"
             )
-    settle_pr = None if match is None else match.group(1)
-    refuse_unrecorded_sources(moving, pr_repo=pr_repo, pr_number=settle_pr, round_number=round_number)
     # A carried block's claim names the lane of the family that raised it
     # (the receipt's lane), and the other family's turn is added to it below;
     # a harden's names either family's lane. Every entry a claim names gets
@@ -9791,6 +9789,8 @@ def settle(argv: list[str]) -> int:
             item["evidence"] = run_settle_probe(
                 item["entry"], item["selector"], item["raised_head"], head, scratch, None
             )
+    settle_pr = None if match is None else match.group(1)
+    refuse_unrecorded_sources(moving, pr_repo=pr_repo, pr_number=settle_pr, round_number=round_number)
     # One group per claim: the entries one claim names (a block and a harden
     # carried under one id, or entries sharing a residual_root) are its
     # aliases, and the claim's outcome applies to each. A claim naming a

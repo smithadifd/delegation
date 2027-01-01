@@ -16772,6 +16772,18 @@ def test_without_a_ledger_the_stores_index_alone_stops_the_rerun(rerun):
     assert rerun.refusals() == [], "there is no ledger folder to count in"
 
 
+def test_a_refusal_is_counted_only_beside_a_ledger_named_by_absolute_path(tmp_path, monkeypatch):
+    """A relative LEDGER_DB must not leave the log in the current folder, maybe the worktree."""
+    monkeypatch.chdir(tmp_path)
+    record = review_namespace()["record_rerun_refusal"]
+    fields = dict(pr_repo="example/repo", pr_number="7", lane="sol", round_number=1, mode="run", cause="verdict")
+    for database in ("", "ledger.db", str(tmp_path / "absent" / "ledger.db")):
+        record(database, "review_run_round_has_verdict", **fields)
+    assert list(tmp_path.iterdir()) == []
+    record(str(tmp_path / "ledger.db"), "review_run_round_has_verdict", **fields)
+    assert [path.name for path in tmp_path.iterdir()] == [RERUN_LOG]
+
+
 @pytest.mark.parametrize("held", [True, False], ids=["the-other-store-holds-it", "no-store-holds-it"])
 def test_a_rerun_outside_the_store_that_holds_the_failed_attempt_is_refused(rerun, held):
     rerun.play("sol", [{"round": 1, "head": "H1", "store": "A", "result": "crashed"}])

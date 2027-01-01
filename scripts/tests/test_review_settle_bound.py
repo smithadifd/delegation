@@ -367,7 +367,7 @@ def test_a_call_whose_every_claim_was_refused_publishes_nothing_and_names_each(t
     check is not asked, so the exit names the refused claim and not that check."""
     fx = rig.sl_setup(tmp_path, rig.sl_claude_harden)
     before = rig.pp_digests(fx.store)
-    env = refused_env(PATH=rig.pp_bare_path(tmp_path, fx), LEDGER_DB=str(tmp_path / "absent.db"))
+    env = refused_env(PATH=rig.pp_bare_path(tmp_path, fx), **rig.sl_recorded(tmp_path, fx))
     result = rig.sl_settle(fx, A, C, env=env)
     assert (result.returncode, result.stdout) == (2, ""), result.stderr
     assert said(result) == [

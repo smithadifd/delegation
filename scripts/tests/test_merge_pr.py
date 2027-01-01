@@ -7580,8 +7580,8 @@ def test_retired_codex_id_refuses_with_live_empty_table(reader, monkeypatch):
 
 CLAUDE_PINS = {"docs": SONNET, "code": SONNET, "guard": OPUS}
 CLAUDE_PREVIOUS = {"docs": "claude-sonnet-5-5", "code": "claude-sonnet-5-5", "guard": "claude-opus-5-5"}
-# PLACEHOLDER: set together with review_receipts.CLAUDE_PREVIOUS_SUNSET.
-CLAUDE_SUNSET_TEXT = "2000-01-01T04:59:59Z"
+# Set together with review_receipts.CLAUDE_PREVIOUS_SUNSET.
+CLAUDE_SUNSET_TEXT = "2027-01-05T04:59:59Z"
 CLAUDE_SUNSET = datetime.datetime.strptime(CLAUDE_SUNSET_TEXT, "%Y-%m-%dT%H:%M:%SZ").replace(
     tzinfo=datetime.timezone.utc
 )

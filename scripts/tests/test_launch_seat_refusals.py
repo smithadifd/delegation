@@ -1052,6 +1052,10 @@ FIXTURES: dict[str, Fixture] = {
         lambda h: fixture_watch(h, lambda a, _s: (a, {"LAUNCH_SEAT_BIRTH_GRACE_SECONDS": "bad"})),
     ),
     "launch_seat_brief_missing": launch_fixture("missing-brief", lambda h, a: replace_option(a, "--brief", str(h.root / "missing"))),
+    "launch_seat_claude_settings_invalid": Fixture(
+        "claude-settings-neither-on-nor-off",
+        lambda h: Invocation(h.launch_args(), env={"LAUNCH_SEAT_CLAUDE_SETTINGS": "yes"}),
+    ),
     "launch_seat_context_helper_missing": Fixture("isolated-launcher-without-helper", fixture_context_helper_missing),
     "launch_seat_context_unavailable": Fixture("unmeasurable-transcript", fixture_context_unavailable),
     "launch_seat_transcript_unavailable": Fixture(

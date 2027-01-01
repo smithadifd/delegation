@@ -862,6 +862,10 @@ build_claude_launch() {
   claude_argv=(claude --model "$claude_model" --name "$claude_name")
   [ -z "$claude_effort" ] || claude_argv+=(--effort "$claude_effort")
   [ -z "$claude_session" ] || claude_argv+=(--session-id "$claude_session")
+  # The settings content is this fixed literal. The variable, checked at launch,
+  # only turns it on: nothing read from the environment joins the argv.
+  [ "${LAUNCH_SEAT_CLAUDE_SETTINGS-off}" != on ] ||
+    claude_argv+=(--settings '{"enableArtifact":false,"skillListingMaxDescChars":60}')
   if [ -n "$roots_toml" ]; then
     # Sandboxed launch: the same claude argv, exec'd under the codex write
     # envelope (sandbox_codex_prefix, filled from sandbox_envelope_render).
@@ -5198,6 +5202,10 @@ done
 
 case "$kind" in CHART|ROLL|RETRO|CLOSE|MERGE|SWEEP|DIRECTOR|continuation) ;; *) refuse "launch_seat_kind_invalid" ;; esac
 case "$harness" in omp|claude) ;; *) refuse "launch_seat_harness_invalid" ;; esac
+# LAUNCH_SEAT_CLAUDE_SETTINGS is unset, on or off, exactly; set but empty is
+# refused. It is checked for both harnesses, though only a Claude seat's start
+# command changes (build_claude_launch). The refusal never prints the value.
+case "${LAUNCH_SEAT_CLAUDE_SETTINGS-off}" in on|off) ;; *) refuse "launch_seat_claude_settings_invalid" ;; esac
 # seat_kind is the seat this launch is told it is: its own kind, or for a
 # continuation the kind of the seat it continues, resolved before any
 # kind-specific gate. Every gate below (mode and mandate, watcher, --wrap,

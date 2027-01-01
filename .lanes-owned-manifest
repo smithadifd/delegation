@@ -308,6 +308,7 @@ scripts/tests/fixtures/review-adapter-pinned/agents/reviewer.md
 scripts/tests/fixtures/review-adapter-pinned/skills/review/findings.schema.json
 scripts/tests/fixtures/review-adapter-pinned/skills/review/review_phase.py
 scripts/tests/fixtures/review-adapter-pinned/skills/review/tests/fixtures/reviewer-tag-shape.txt
+scripts/tests/fixtures/review-reruns/cases.json
 scripts/tests/fixtures/roadmap_status_probe/foundry/roadmaps/three.md
 scripts/tests/fixtures/roadmap_status_probe/prs.json
 scripts/tests/fixtures/settle-lane/answers.json

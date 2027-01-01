@@ -30,6 +30,7 @@ scripts/tests/fixtures/review-adapter-pinned/agents/reviewer.md
 scripts/tests/fixtures/review-adapter-pinned/skills/review/findings.schema.json
 scripts/tests/fixtures/review-adapter-pinned/skills/review/review_phase.py
 scripts/tests/fixtures/review-adapter-pinned/skills/review/tests/fixtures/reviewer-tag-shape.txt
+scripts/tests/fixtures/review-reruns/cases.json
 scripts/tests/fixtures/settle-lane/answers.json
 scripts/tests/fixtures/settle-lane/open-near-misses.json
 scripts/tests/fixtures/unlocated-bug/pr-1309-claude-empirical-r2.json

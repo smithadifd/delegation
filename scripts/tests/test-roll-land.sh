@@ -211,7 +211,7 @@ with open(os.path.join(store, "review-run.index"), "a", encoding="utf-8") as han
     handle.write("\t".join(fields) + "\n")
 PYEOF
 }
-write_receipt claude-empirical claude-opus-5-5 "$HEAD_OID" 1
+write_receipt claude-empirical claude-opus-5-6 "$HEAD_OID" 1
 write_receipt sol gpt-5.6-sol "$HEAD_OID" 1
 
 # merge-pr's own reads of GitHub, made by review_receipts.py's
@@ -698,7 +698,7 @@ def put(relative, doc):
         handle.write("\t".join(fields) + "\n")
 base = {"pr": int(pr), "pr_repo": "owner/repo", "reviewed_head": head, "round": 1}
 put("pr-%s-claude-empirical-r1/review-run.json" % pr, dict(
-    base, lane="claude-empirical", served_model="claude-opus-5-5", verdict="approved",
+    base, lane="claude-empirical", served_model="claude-opus-5-6", verdict="approved",
     open_bugs=0, result_path="/dev/null", tier="guard"))
 attempts = [
     {"brief": "original", "brief_path": "/s/b1", "brief_sha256": "1" * 64,

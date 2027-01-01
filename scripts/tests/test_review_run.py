@@ -1494,7 +1494,7 @@ def seed_prior_round(
     document: dict = {
         "lane": lane,
         "served_model": (
-            "claude-sonnet-5-5-20261001" if lane == "claude-empirical" else "gpt-5.6-sol-served"
+            "claude-sonnet-5-6-20261001" if lane == "claude-empirical" else "gpt-5.6-sol-served"
         ),
         "pr": 914 if target == "pr-914" else None,
         "reviewed_head": base,
@@ -3768,7 +3768,7 @@ REQUEST_CHANGES_WITH_TWO_BUGS = (
 ) + INTERVAL_NONE
 
 
-SERVED = "claude-sonnet-5-5-20261001"
+SERVED = "claude-sonnet-5-6-20261001"
 # The final message a lane sent after a background probe on EN13b r1 and r2.
 STUB_FINAL = (
     "The background probe finished and the verdict is unchanged, so I am not "
@@ -8701,7 +8701,7 @@ def gate_reads(path: Path, receipt: dict, lane: str = "claude-empirical") -> Non
 
 
 # Each lane's requested and served model for a follow-up (the stubs serve the requested one).
-FOLLOW_UP_MODELS = {"claude-empirical": ("claude-sonnet-5-5", "claude-sonnet-5-5-20261001"),
+FOLLOW_UP_MODELS = {"claude-empirical": ("claude-sonnet-5-6", "claude-sonnet-5-6-20261001"),
           "sol": ("openai-codex/gpt-6.1-sol", "gpt-6.1-sol")}
 
 
@@ -8926,7 +8926,7 @@ def lane_receipt(lane: str, number: int, findings: list, *, pr: int = 1273, **fi
     cells = {name: sum(1 for entry in findings if entry["cell"] == name) for name in ("block", "harden", "nit")}
     document = {
         "lane": lane,
-        "served_model": "claude-sonnet-5-5-20261001" if lane == "claude-empirical" else "gpt-5.6-sol",
+        "served_model": "claude-sonnet-5-6-20261001" if lane == "claude-empirical" else "gpt-5.6-sol",
         "pr_repo": REPO_1273,
         "pr": pr,
         "reviewed_head": f"{number:x}" * 40,
@@ -9692,7 +9692,7 @@ def seed_diverging_rounds(
         changes={"cap_rounds": 3, "open_bugs": 2, "pr_repo": pr_repo},
     )
     second = {
-        "lane": "claude-empirical", "served_model": "claude-sonnet-5-5-20261001",
+        "lane": "claude-empirical", "served_model": "claude-sonnet-5-6-20261001",
         "pr_repo": pr_repo, "pr": 914,
         "reviewed_head": "e" * 40, "round": 2, "verdict": "changes_requested",
         "open_bugs": previous_bugs, "cap_rounds": 2,
@@ -9923,7 +9923,7 @@ def st_doc(round_number: int, head: str, findings=(), *, lane: str = "sol", bloc
     cells["block"] += len(blocks)
     document = {
         "lane": lane,
-        "served_model": "claude-sonnet-5-5-20261001" if lane == "claude-empirical" else "gpt-5.6-sol",
+        "served_model": "claude-sonnet-5-6-20261001" if lane == "claude-empirical" else "gpt-5.6-sol",
         "pr_repo": ST_REPO,
         "pr": pr,
         "reviewed_head": head,
@@ -10444,7 +10444,7 @@ def st_quote_with(**quote_changes) -> dict:
         pytest.param({"quote": ST_QUOTE[:19], "answer": f"Settle: fixed — {ST_QUOTE[:19]}"}, id="quote-19-characters"),
         pytest.param({"answer": "Settle: fixed — something else that is long"}, id="answer-without-the-quote"),
         pytest.param({"answer": f"Settle: open — {ST_QUOTE}"}, id="answer-open"),
-        pytest.param({"served_model": "claude-sonnet-5-5"}, id="served-by-the-other-family"),
+        pytest.param({"served_model": "claude-sonnet-5-6"}, id="served-by-the-other-family"),
         pytest.param({"region": {"file": "lib/other.py", "first": 1, "last": 30, "sha256": "6" * 64}}, id="region-other-file"),
         pytest.param({"region": {"file": "lib/p.py", "first": 9, "last": 3, "sha256": "6" * 64}}, id="region-backwards"),
         pytest.param({"prompt_sha256": "5" * 63}, id="prompt-digest"),
@@ -10606,7 +10606,7 @@ def st_seed(scratch: Path, lane: str, base: str, second_fields: dict, *, sibling
     store, and round 2's settled sibling built by `sibling(name, source)`."""
     target = "pr-914"
     first = {
-        "lane": lane, "served_model": "claude-sonnet-5-5-20261001" if lane == "claude-empirical" else "gpt-5.6-sol-served",
+        "lane": lane, "served_model": "claude-sonnet-5-6-20261001" if lane == "claude-empirical" else "gpt-5.6-sol-served",
         "pr": 914, "pr_repo": "smithadifd/claude-toolkit", "reviewed_head": ST_RAISED, "round": 1,
         "verdict": "changes_requested", "open_bugs": 2, "result_path": "/dev/null",
         **rubric_fields([ST_A, ST_B, ST_H]),
@@ -11771,7 +11771,7 @@ def padded(events):
 
 
 status = int(pick("SETTLE_STUB_EXIT", "0"))
-served = pick("SETTLE_STUB_SERVED", "claude-sonnet-5-5-20261001" if name == "claude" else "gpt-5.6-sol")
+served = pick("SETTLE_STUB_SERVED", "claude-sonnet-5-6-20261001" if name == "claude" else "gpt-5.6-sol")
 # SETTLE_STUB_READ: what the turn's one tool call names. "other": another
 # settle turn's raw transcript or staged output under the scratch; "receipt":
 # a receipt in the store; "own": this turn's probe; "sibling": this turn's
@@ -11886,10 +11886,10 @@ SL_E = cv2_entry("lib/q.py", 2, "block", "the second reader skips the lock")
 # What each lane's round 2 receipt records of its review dispatch.
 SL_LANE_FIELDS = {
     "sol": {"requested_model": "openai-codex/gpt-5.6-sol", "requested_thinking": "high", "cap_rounds": 2},
-    "claude-empirical": {"requested_model": "claude-sonnet-5-5", "requested_effort": "high", "cap_rounds": 2},
+    "claude-empirical": {"requested_model": "claude-sonnet-5-6", "requested_effort": "high", "cap_rounds": 2},
 }
 SL_KIND = {"sol": "lane-launch", "claude-empirical": "claude-p"}
-SL_SERVED = {"sol": "gpt-5.6-sol", "claude-empirical": "claude-sonnet-5-5-20261001"}
+SL_SERVED = {"sol": "gpt-5.6-sol", "claude-empirical": "claude-sonnet-5-6-20261001"}
 SL_COMMAND = "python3 -m pytest -q tests/test_p.py::test_p"
 # One filler line's text: a big diff is many of these.
 SL_FILLER = "x" * 80
@@ -12320,8 +12320,8 @@ def test_a_malformed_answer_from_the_other_familys_lane_refuses_and_writes_nothi
     ("lane", "served", "turn"),
     [
         pytest.param("claude-empirical", "claude-empirical=gpt-5.6-sol", "claude-empirical", id="claude-served-by-gpt"),
-        pytest.param("sol", "sol=claude-sonnet-5-5-20261001", "sol", id="sol-served-by-claude"),
-        pytest.param("claude-empirical", "sol=claude-sonnet-5-5-20261001", "sol", id="P9-second-sol-served-by-claude"),
+        pytest.param("sol", "sol=claude-sonnet-5-6-20261001", "sol", id="sol-served-by-claude"),
+        pytest.param("claude-empirical", "sol=claude-sonnet-5-6-20261001", "sol", id="P9-second-sol-served-by-claude"),
         pytest.param("sol", "claude-empirical=gpt-5.6-sol", "claude-empirical", id="claude-first-served-by-gpt"),
     ],
 )
@@ -12602,7 +12602,7 @@ def test_the_claude_settle_turn_holds_one_finding_and_runs_sandboxed_from_a_neut
     ]
     assert str(fx.repo.resolve()) in sandbox["filesystem"]["denyWrite"]
     assert argv[argv.index("--setting-sources") + 1] == "user"
-    assert argv[argv.index("--model") + 1] == "claude-sonnet-5-5"
+    assert argv[argv.index("--model") + 1] == "claude-sonnet-5-6"
     assert "--tools=Bash,Read,Glob,Grep" in argv and "--agent" not in argv
     assert argv[-2:] == ["--setting-sources", "user"]
     brief = call["stdin"]
@@ -12818,7 +12818,7 @@ def test_a_harden_lane_probe_record_of_the_other_family_reads(tmp_path):
           for key in ("lane", "launch_kind", "served_model", "command", "red", "green", "output_sha256",
                       "output_path")),
         pytest.param({"extra": 1}, "lane_probe keys", id="extra-key"),
-        pytest.param({"served_model": "claude-sonnet-5-5-20261001"}, "is not lane sol's family", id="served-other-family"),
+        pytest.param({"served_model": "claude-sonnet-5-6-20261001"}, "is not lane sol's family", id="served-other-family"),
         pytest.param({"served_model": "llama-3"}, "is not lane sol's family", id="served-no-family"),
         pytest.param({"launch_kind": "claude-p"}, "launch_kind='claude-p' is not lane sol's", id="launch-kind"),
         pytest.param({"lane": "codex", "launch_kind": "lane-launch"}, "is not a review lane", id="lane-codex"),
@@ -13014,7 +13014,7 @@ def test_a_woken_claude_settle_turn_settles_on_a_terminal_fixed_after_an_earlier
                      "review_settle_lane_failed", "is an error result", id="terminal-fixed-is-error"),
         pytest.param({"SETTLE_STUB_WAKE": "fixed", "SETTLE_STUB_TERMINAL_ERROR": "subtype"}, "fixed",
                      "review_settle_lane_failed", "is an error result", id="terminal-fixed-error-subtype"),
-        pytest.param({"SETTLE_STUB_WAKE": "1", "SETTLE_STUB_WAKE_SERVED": "claude-opus-5-5"}, "fixed",
+        pytest.param({"SETTLE_STUB_WAKE": "1", "SETTLE_STUB_WAKE_SERVED": "claude-opus-5-6"}, "fixed",
                      "review_settle_lane_failed", "served models", id="models-differ"),
     ],
 )

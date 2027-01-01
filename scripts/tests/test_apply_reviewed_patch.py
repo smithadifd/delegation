@@ -146,7 +146,7 @@ class Rig:
         return path
 
     def both(self, **claude):
-        self.write("claude/review-run.json", self.receipt("claude-empirical", "claude-opus-5-5", **claude))
+        self.write("claude/review-run.json", self.receipt("claude-empirical", "claude-opus-5-6", **claude))
         self.write("sol/review-run.json", self.receipt("sol", "gpt-5.6-sol"))
 
     def prepare_authority(self):
@@ -239,7 +239,7 @@ def test_records_required_even_without_findings(rig, database):
 def test_other_pr_receipts_never_count_toward_the_patch_digest(rig, other):
     """Another PR's receipts on the head are skipped whatever patch they name."""
     rig.both()
-    for lane, model in (("claude-empirical", "claude-opus-5-5"), ("sol", "gpt-5.6-sol")):
+    for lane, model in (("claude-empirical", "claude-opus-5-6"), ("sol", "gpt-5.6-sol")):
         rig.write(f"pr-12-{lane}-r1/review-run.json", rig.receipt(lane, model, patch_sha="0" * 64, pr=other))
     result = rig.run()
     assert result.returncode == 0, result.stderr
@@ -249,7 +249,7 @@ def test_other_pr_receipts_never_count_toward_the_patch_digest(rig, other):
 def test_other_pr_receipts_do_not_lift_this_prs_patch_digest_check(rig, other):
     """Matching receipts filed for another PR cannot stand in for this PR's wrong-patch receipt."""
     rig.both(patch_sha="0" * 64)
-    for lane, model in (("claude-empirical", "claude-opus-5-5"), ("sol", "gpt-5.6-sol")):
+    for lane, model in (("claude-empirical", "claude-opus-5-6"), ("sol", "gpt-5.6-sol")):
         rig.write(f"pr-12-{lane}-r1/review-run.json", rig.receipt(lane, model, pr=other))
     refused(rig.run(), rig, "patch_sha256_mismatch")
     assert rig.unchanged()
@@ -264,7 +264,7 @@ def test_receipt_filed_under_this_pr_naming_another_refuses_the_apply(rig):
 
 def test_fixture_row_edits_the_home_rules_copy_through_the_route(rig):
     """A builder-emitted diff of the home rules file lands with two receipts and one command."""
-    rig.write("claude-empirical-r1/review-run.json", rig.receipt("claude-empirical", "claude-opus-5-5"))
+    rig.write("claude-empirical-r1/review-run.json", rig.receipt("claude-empirical", "claude-opus-5-6"))
     rig.write("sol-r1/review-run.json", rig.receipt("sol", "openai-codex/gpt-5.6-sol"))
     result = rig.run()
     assert result.returncode == 0, result.stderr
@@ -308,15 +308,15 @@ def test_symlinked_receipt_refuses(rig):
 
 
 def test_stale_head_receipts_refuse(rig):
-    rig.write("claude/review-run.json", rig.receipt("claude-empirical", "claude-opus-5-5", head=OTHER))
+    rig.write("claude/review-run.json", rig.receipt("claude-empirical", "claude-opus-5-6", head=OTHER))
     rig.write("sol/review-run.json", rig.receipt("sol", "gpt-5.6-sol", head=OTHER))
     refused(rig.run(), rig, "receipt_stale_head")
     assert rig.unchanged()
 
 
 def test_one_family_refuses(rig):
-    rig.write("a/review-run.json", rig.receipt("claude-empirical", "claude-opus-5-5"))
-    rig.write("b/review-run.json", rig.receipt("claude-empirical", "claude-sonnet-5-5"))
+    rig.write("a/review-run.json", rig.receipt("claude-empirical", "claude-opus-5-6"))
+    rig.write("b/review-run.json", rig.receipt("claude-empirical", "claude-sonnet-5-6"))
     refused(rig.run(), rig, "receipt_one_family_only")
     assert rig.unchanged()
 
@@ -526,8 +526,8 @@ def test_new_file_target_refuses(rig):
 # Every counted receipt must reach the tier the patch's own paths need.
 
 TIER_WORDS = {
-    "code": {"claude": ("claude-sonnet-5-5", "high"), "sol": "high"},
-    "guard": {"claude": ("claude-opus-5-5", "high"), "sol": "xhigh"},
+    "code": {"claude": ("claude-sonnet-5-6", "high"), "sol": "high"},
+    "guard": {"claude": ("claude-opus-5-6", "high"), "sol": "xhigh"},
 }
 
 
@@ -572,7 +572,7 @@ def test_apply_patch_on_code_needs_a_tier_that_covers_it(rig):
     """A15: a patch to a code file needs code-tier receipts; legacy ones read as docs."""
     commit_file(rig, "tool.py", 'print("one")\n')
     rig.patch.write_text(TOOL_PATCH)
-    claude = rig.receipt("claude-empirical", "claude-opus-5-5")
+    claude = rig.receipt("claude-empirical", "claude-opus-5-6")
     claude.pop("tier")
     rig.write("claude/review-run.json", claude)
     rig.write("sol/review-run.json", rig.receipt("sol", "gpt-6.1-sol"))
@@ -659,7 +659,7 @@ def rubric(doc, findings=(), carried=(), **extra):
 
 
 def harden_pair(rig, findings=(finding(),), carried=(), sol_round=1):
-    rig.write("claude/review-run.json", rig.receipt("claude-empirical", "claude-sonnet-5-5"))
+    rig.write("claude/review-run.json", rig.receipt("claude-empirical", "claude-sonnet-5-6"))
     sol = rubric(rig.receipt("sol", "gpt-6.1-sol"), findings, carried)
     sol["round"] = sol_round
     rig.write("sol/review-run.json", sol)
@@ -671,7 +671,7 @@ def run_with(rig, *hardening, patch=None):
 
 def test_block_finding_refuses_whatever_hardening_lines_say(rig):
     """A6: a block refuses the apply first; no waiver or Hardening line lifts it."""
-    blocked = rubric(rig.receipt("claude-empirical", "claude-opus-5-5"),
+    blocked = rubric(rig.receipt("claude-empirical", "claude-opus-5-6"),
                      [finding(cell="block", description="block at a.sh:1")])
     rig.write("claude/review-run.json", blocked)
     rig.write("sol/review-run.json", rig.receipt("sol", "gpt-5.6-sol"))
@@ -761,7 +761,7 @@ def test_hardening_naming_this_pull_request_under_a_foreign_url_refuses(rig):
 
 def foreign_receipts(rig, kind, repo):
     """A receipt pair for pull request 7 at the head, written for `repo`; Claude's carries `kind`."""
-    claude = rig.receipt("claude-empirical", "claude-opus-5-5", repo=repo)
+    claude = rig.receipt("claude-empirical", "claude-opus-5-6", repo=repo)
     if kind == "harden":
         claude = rubric(claude, [finding()])
     elif kind == "block":
@@ -784,7 +784,7 @@ def test_receipts_for_another_repository_refuse_under_a_rewritten_origin(rig, ki
 @pytest.mark.parametrize("repo", [NO_REPO, None, "", 7, ["example/repo"]])
 def test_receipt_naming_no_repository_refuses(rig, repo):
     """R6: a receipt on the head with no string pr_repo is an unknown repository, by its path."""
-    rig.write("claude/review-run.json", rig.receipt("claude-empirical", "claude-opus-5-5"))
+    rig.write("claude/review-run.json", rig.receipt("claude-empirical", "claude-opus-5-6"))
     rig.write("sol/review-run.json", rig.receipt("sol", "gpt-5.6-sol", repo=repo))
     refused(run_at(rig, URL), rig, f"receipt_repo_unknown: {os.path.realpath(rig.store)}/sol/review-run.json")
     assert rig.unchanged()
@@ -797,7 +797,7 @@ def test_receipt_naming_no_repository_refuses(rig, repo):
 ])
 def test_receipt_repository_matches_the_url_case_insensitively(rig, repo, url):
     """R7: owner/repo compare casefolded, as GitHub compares them."""
-    rig.write("claude/review-run.json", rig.receipt("claude-empirical", "claude-opus-5-5", repo=repo))
+    rig.write("claude/review-run.json", rig.receipt("claude-empirical", "claude-opus-5-6", repo=repo))
     rig.write("sol/review-run.json", rig.receipt("sol", "gpt-5.6-sol", repo=repo))
     result = run_at(rig, url)
     assert result.returncode == 0, result.stderr
@@ -807,7 +807,7 @@ def test_receipt_repository_matches_the_url_case_insensitively(rig, repo, url):
 def test_receipts_the_apply_does_not_count_need_no_repository(rig):
     """R8: only the receipts on the head for this pull request are held to pr_repo."""
     rig.both()
-    for lane, model in (("claude-empirical", "claude-opus-5-5"), ("sol", "gpt-5.6-sol")):
+    for lane, model in (("claude-empirical", "claude-opus-5-6"), ("sol", "gpt-5.6-sol")):
         rig.write(f"pr-12-{lane}-r1/review-run.json", rig.receipt(lane, model, pr=12, repo=NO_REPO))
         rig.write(f"stale-{lane}/review-run.json", rig.receipt(lane, model, head=OTHER, repo=NO_REPO))
     result = run_at(rig, URL)
@@ -819,7 +819,7 @@ def test_merge_reader_refuses_receipts_that_name_no_repository(tmp_path):
     so a receipt written before the runner recorded pr_repo refuses by name,
     and nothing applies."""
     boundary = receipt_rig.Boundary(tmp_path, source=SCRIPTS)
-    for name, lane, model in (("pr-7-claude-empirical-r1", "claude-empirical", "claude-opus-5-5"),
+    for name, lane, model in (("pr-7-claude-empirical-r1", "claude-empirical", "claude-opus-5-6"),
                               ("pr-7-sol-r1", "sol", "gpt-5.6-sol")):
         doc = boundary.receipt(lane, model)
         del doc["pr_repo"]

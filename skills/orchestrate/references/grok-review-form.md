@@ -175,7 +175,7 @@ review rounds: <row> · <reviewer> · r<n> · <verdict> · <file>
 ```
 
 for example (paths generalized to the scratch convention):
-`review rounds: <row> · claude-sonnet-5-5 fresh · r1 · FLAGGED · <scratch>/<row>/sonnet-r1.md · <row> · grok-4.7 · r1 · flagged · <scratch>/<row>/grok-r1.md`.
+`review rounds: <row> · claude-sonnet-5-6 fresh · r1 · FLAGGED · <scratch>/<row>/sonnet-r1.md · <row> · grok-4.7 · r1 · flagged · <scratch>/<row>/grok-r1.md`.
 
 ## Contested-readings convention
 

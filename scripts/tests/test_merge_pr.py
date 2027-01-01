@@ -109,8 +109,8 @@ OTHER = fixed_head_repository(
     DEFAULT_ORIGIN, {".github/workflows/fixture.yml": DEFAULT_HEAD_WORKFLOW, "notes.md": "other\n"},
     branch="other",
 )
-OPUS = "claude-opus-5-5"
-SONNET = "claude-sonnet-5-5"
+OPUS = "claude-opus-5-6"
+SONNET = "claude-sonnet-5-6"
 SOL = "gpt-6.1-sol"
 CODEX = "gpt-6.1-sol"
 # The sol lane's pin (review_receipts.MODELS). Previous pins and sunset below
@@ -503,9 +503,9 @@ def digest(paths) -> str:
 # What each tier asks of a lane (review_receipts.TIERS), restated here so the
 # tests do not read the table they check.
 TIER_WORDS = {
-    "docs": {"claude": ("claude-sonnet-5-5", "medium"), "sol": "low", "codex": "low"},
-    "code": {"claude": ("claude-sonnet-5-5", "high"), "sol": "high", "codex": "high"},
-    "guard": {"claude": ("claude-opus-5-5", "high"), "sol": "xhigh", "codex": "high"},
+    "docs": {"claude": ("claude-sonnet-5-6", "medium"), "sol": "low", "codex": "low"},
+    "code": {"claude": ("claude-sonnet-5-6", "high"), "sol": "high", "codex": "high"},
+    "guard": {"claude": ("claude-opus-5-6", "high"), "sol": "xhigh", "codex": "high"},
 }
 DEFAULT_FILES = [["notes.md", None]]
 
@@ -668,7 +668,7 @@ class Rig:
                 handle.write(index_line(self.store, path, data))
 
     def both(self):
-        self.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5"))
+        self.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6"))
         self.write("sol/review-run.json", receipt("sol", "gpt-5.6-sol"))
 
     def command(self, sha=SHA, extra_env=None, url=URL, receipts=None, items=None):
@@ -955,7 +955,7 @@ def test_unparseable_receipt_refuses(rig):
 
 @pytest.mark.parametrize("field", ["ci_run_id", "skills_ci_run_id"])
 def test_malformed_ci_run_id_field_refuses(rig, field):
-    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5"))
+    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6"))
     doc = receipt("sol", "gpt-5.6-sol")
     doc[field] = True
     rig.write("sol/review-run.json", doc)
@@ -963,7 +963,7 @@ def test_malformed_ci_run_id_field_refuses(rig, field):
 
 
 def test_malformed_ci_workflows_field_refuses(rig):
-    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5"))
+    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6"))
     doc = receipt("sol", "gpt-5.6-sol")
     doc["ci_workflows"] = ["CI", "CI"]
     rig.write("sol/review-run.json", doc)
@@ -971,7 +971,7 @@ def test_malformed_ci_workflows_field_refuses(rig):
 
 
 def test_malformed_ci_first_field_refuses(rig):
-    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5"))
+    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6"))
     doc = receipt("sol", "gpt-5.6-sol")
     doc["ci_first"] = 1
     rig.write("sol/review-run.json", doc)
@@ -979,7 +979,7 @@ def test_malformed_ci_first_field_refuses(rig):
 
 
 def test_stale_head_receipts_refuse(rig):
-    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5", head=OTHER))
+    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6", head=OTHER))
     rig.write("sol/review-run.json", receipt("sol", "gpt-5.6-sol", head=OTHER))
     verb_refused(merge_verb(rig), "receipt_stale_head")
 
@@ -4800,7 +4800,7 @@ def test_two_family_docs_pair_is_not_marked_single_family(rig):
 
 
 def test_open_bug_without_waiver_refuses(rig):
-    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5"))
+    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6"))
     rig.write(
         "sol/review-run.json",
         receipt("sol", "gpt-5.6-sol", bugs=1, verdict="changes_requested"),
@@ -4811,7 +4811,7 @@ def test_open_bug_without_waiver_refuses(rig):
 
 def test_unknown_open_bug_count_refuses_even_with_waiver(rig):
     rig.set_pr(body=WAIVER_BODY)
-    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5"))
+    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6"))
     rig.write(
         "sol/review-run.json",
         receipt("sol", "gpt-5.6-sol", bugs=None, verdict="changes_requested"),
@@ -4821,7 +4821,7 @@ def test_unknown_open_bug_count_refuses_even_with_waiver(rig):
 
 def test_waiver_line_lets_an_open_bug_through(rig):
     rig.set_pr(body=WAIVER_BODY)
-    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5"))
+    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6"))
     rig.write(
         "sol/review-run.json",
         receipt("sol", "gpt-5.6-sol", bugs=1, verdict="changes_requested"),
@@ -4832,7 +4832,7 @@ def test_waiver_line_lets_an_open_bug_through(rig):
 
 def test_waiver_does_not_lift_a_missing_family(rig):
     rig.set_pr(body=WAIVER_BODY)
-    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5", bugs=1))
+    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6", bugs=1))
     verb_refused(merge_verb(rig), "receipt_one_family_only")
 
 
@@ -4852,7 +4852,7 @@ def test_draft_and_closed_refuse(rig):
 
 
 def test_receipt_for_another_pull_request_refuses(rig):
-    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5", pr=8))
+    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6", pr=8))
     rig.write("sol/review-run.json", receipt("sol", "gpt-5.6-sol"))
     verb_refused(merge_verb(rig), "receipt_wrong_pr")
 
@@ -4865,7 +4865,7 @@ def pr_pair(rig, number, head=SHA, pr=None, bugs=0, verdict="approved"):
     pr = number if pr is None else pr
     rig.write(
         f"pr-{number}-claude-empirical-r1/review-run.json",
-        receipt("claude-empirical", "claude-sonnet-5-5", head=head, pr=pr, bugs=bugs, verdict=verdict),
+        receipt("claude-empirical", "claude-sonnet-5-6", head=head, pr=pr, bugs=bugs, verdict=verdict),
     )
     rig.write(
         f"pr-{number}-sol-r1/review-run.json",
@@ -4937,7 +4937,7 @@ def test_pr_field_that_is_not_another_pr_number_refuses(rig, pr):
     "change,reason",
     [
         ({"lane": "mystery"}, "receipt_lane_unknown"),
-        ({"served_model": "claude-opus-5-5"}, "receipt_lane_family_mismatch"),
+        ({"served_model": "claude-opus-5-6"}, "receipt_lane_family_mismatch"),
         ({"reviewed_head": "zz"}, "receipt_unparseable"),
         ({"reviewed_head": None}, "receipt_unparseable"),
         ({"lane": None, "served_model": "grok-4.6"}, "receipt_family_unrecognised"),
@@ -4974,7 +4974,7 @@ def test_only_other_pr_receipts_refuse_naming_the_skipped_count(rig, other):
 
 def test_one_family_beside_other_pr_receipts_names_the_skipped_count(rig):
     rig.set_files([[".claude/rules/harness.md", None]])
-    rig.write("pr-7-claude-empirical-r1/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5"))
+    rig.write("pr-7-claude-empirical-r1/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6"))
     pr_pair(rig, 12, pr="12")
     result = merge_verb(rig)
     verb_refused(result, "receipt_one_family_only")
@@ -4998,7 +4998,7 @@ def test_short_sha_refuses(rig):
 
 def test_lane_result_envelope_never_counts_even_indexed(rig):
     """The runner writes only review-run.json; a lane-result envelope is not its receipt."""
-    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5"))
+    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6"))
     rig.write(
         "sol.result.json",
         {
@@ -5014,7 +5014,7 @@ def test_lane_result_envelope_never_counts_even_indexed(rig):
 
 def one_open_bug(rig, body):
     rig.set_pr(body=body)
-    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5"))
+    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6"))
     rig.write(
         "sol/review-run.json",
         receipt("sol", "gpt-5.6-sol", bugs=1, verdict="changes_requested"),
@@ -5106,7 +5106,7 @@ def test_unlistable_subdirectory_refuses_by_name(rig):
     ["not-claude", "claude", "unverified", "", "claude-", "Claude-opus-5-5", "opus-5-5", "grok-4.6"],
 )
 def test_unrecognised_family_refuses_by_name(rig, model):
-    rig.write("a/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5"))
+    rig.write("a/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6"))
     rig.write("b/review-run.json", receipt("sol", model))
     verb_refused(merge_verb(rig), "receipt_family_unrecognised")
 
@@ -5120,9 +5120,9 @@ def test_not_claude_plus_gpt_does_not_pass_as_two_families(rig):
 @pytest.mark.parametrize(
     "claude_model,gpt_model",
     [
-        ("anthropic/claude-opus-5-5", "openai-codex/gpt-5.6-sol"),
-        ("claude-opus-5-5", "openai/gpt-5.5"),
-        ("claude-sonnet-5-5", "gpt-5.6-sol"),
+        ("anthropic/claude-opus-5-6", "openai-codex/gpt-5.6-sol"),
+        ("claude-opus-5-6", "openai/gpt-5.5"),
+        ("claude-sonnet-5-6", "gpt-5.6-sol"),
     ],
 )
 def test_recognised_family_ids_merge(rig, claude_model, gpt_model):
@@ -5134,7 +5134,7 @@ def test_recognised_family_ids_merge(rig, claude_model, gpt_model):
 def test_sol_refusal_codex_fallback_receipt_counts_as_the_gpt_family(rig):
     """A --lane sol round run on Codex after a cyber_policy refusal: lane codex, in the
     Sol directory, with its record-only fallback field, plus Claude: two families."""
-    rig.write("pr-7-claude-empirical-r1/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5"))
+    rig.write("pr-7-claude-empirical-r1/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6"))
     fallback = {
         **receipt("codex", "gpt-6-sol"),
         "fallback": {"from": "sol", "reason": "cyber_policy", "sol_raw_output_path": "/dev/null"},
@@ -5146,24 +5146,24 @@ def test_sol_refusal_codex_fallback_receipt_counts_as_the_gpt_family(rig):
 
 @pytest.mark.parametrize(
     "lane,model",
-    [("claude-empirical", "gpt-5.6-sol"), ("sol", "claude-opus-5-5"), ("codex", "claude-opus-5-5")],
+    [("claude-empirical", "gpt-5.6-sol"), ("sol", "claude-opus-5-6"), ("codex", "claude-opus-5-6")],
 )
 def test_lane_must_match_its_family(rig, lane, model):
-    other = ("sol", "gpt-5.6-sol") if lane == "claude-empirical" else ("claude-empirical", "claude-opus-5-5")
+    other = ("sol", "gpt-5.6-sol") if lane == "claude-empirical" else ("claude-empirical", "claude-opus-5-6")
     rig.write("a/review-run.json", receipt(lane, model))
     rig.write("b/review-run.json", receipt(*other))
     verb_refused(merge_verb(rig), "receipt_lane_family_mismatch")
 
 
 def test_unknown_lane_refuses_by_name(rig):
-    rig.write("a/review-run.json", receipt("mystery", "claude-opus-5-5"))
+    rig.write("a/review-run.json", receipt("mystery", "claude-opus-5-6"))
     rig.write("b/review-run.json", receipt("sol", "gpt-5.6-sol"))
     verb_refused(merge_verb(rig), "receipt_lane_unknown")
 
 
 def test_changes_requested_with_zero_bugs_is_contradictory(rig):
     rig.set_pr(body=WAIVER_BODY)
-    rig.write("a/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5", verdict="changes_requested"))
+    rig.write("a/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6", verdict="changes_requested"))
     rig.write("b/review-run.json", receipt("sol", "gpt-5.6-sol", verdict="changes_requested"))
     verb_refused(merge_verb(rig), "receipt_contradictory")
 
@@ -5186,7 +5186,7 @@ def test_receipt_edited_by_one_byte_after_indexing_refuses(rig):
 
 
 def test_receipt_the_index_does_not_name_refuses(rig):
-    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5"))
+    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6"))
     rig.write("sol/review-run.json", receipt("sol", "gpt-5.6-sol"), index=False)
     verb_refused(merge_verb(rig), "receipt_not_indexed")
 
@@ -7051,14 +7051,14 @@ def test_records_guard_floor(reader, path):
 @pytest.mark.parametrize(
     "requested,served,matches",
     [
-        ("claude-opus-5-5", "claude-opus-5-5", True),
-        ("claude-opus-5-5", "claude-opus-5-5-20261001", True),
-        ("claude-opus-5-5", "anthropic/claude-opus-5-5", True),
-        ("claude-opus-5-5", "claude-opus-5-5-2026100", False),
-        ("claude-opus-5-5", "claude-opus-5-5-202610011", False),
-        ("claude-opus-5-5", "claude-sonnet-5-5-20261001", False),
-        ("claude-opus-5-5", "openai/claude-opus-5-5", False),
-        ("claude-opus-5-5", "claude-opus-5-5-preview", False),
+        ("claude-opus-5-6", "claude-opus-5-6", True),
+        ("claude-opus-5-6", "claude-opus-5-6-20261001", True),
+        ("claude-opus-5-6", "anthropic/claude-opus-5-6", True),
+        ("claude-opus-5-6", "claude-opus-5-6-2026100", False),
+        ("claude-opus-5-6", "claude-opus-5-6-202610011", False),
+        ("claude-opus-5-6", "claude-sonnet-5-6-20261001", False),
+        ("claude-opus-5-6", "openai/claude-opus-5-6", False),
+        ("claude-opus-5-6", "claude-opus-5-6-preview", False),
         ("openai-codex/gpt-5.6-sol", "gpt-5.6-sol", True),
         ("openai-codex/gpt-5.6-sol", "openai-codex/gpt-5.6-sol", True),
         ("openai-codex/gpt-5.6-sol", "openai/gpt-5.6-sol", True),
@@ -7220,12 +7220,14 @@ def test_every_counted_receipt_must_reach_the_files_tier(rig):
 
 def test_guard_receipt_served_by_sonnet_refuses(rig):
     """A5 (contract 9)."""
-    guard_pair(rig, claude={"served_model": "claude-sonnet-5-5-20261001"})
+    guard_pair(rig, claude={"served_model": "claude-sonnet-5-6-20261001"})
     verb_refused(merge_verb(rig), f"receipt_tier_model_mismatch: {store_path(rig, 'claude/review-run.json')} tier=guard "
-        "lane=claude-empirical served_model=claude-sonnet-5-5-20261001, needs claude-opus-5-5")
+        "lane=claude-empirical served_model=claude-sonnet-5-6-20261001, requested_model='claude-opus-5-6', "
+        "needs claude-opus-5-6 served, or the previous pin claude-opus-5-5 requested and served "
+        f"before {CLAUDE_SUNSET_TEXT}")
 
 
-@pytest.mark.parametrize("served", ["claude-opus-5-5-20261001", "anthropic/claude-opus-5-5", OPUS])
+@pytest.mark.parametrize("served", ["claude-opus-5-6-20261001", "anthropic/claude-opus-5-6", OPUS])
 def test_guard_receipt_with_dated_opus_id_merges(rig, served):
     """A5b (contract 9b): a dated or provider-prefixed id of the tier's model counts."""
     guard_pair(rig, claude={"served_model": served})
@@ -7570,6 +7572,226 @@ def test_retired_codex_id_refuses_with_live_empty_table(reader, monkeypatch):
         "requested_model='gpt-6-sol', needs gpt-6.1-sol requested and served",
         lane="codex",
     )
+
+
+# The Claude lane's pin is its tier's, and moved from the 5.5 models to 5.6.
+# Each tier's previous pin counts, requested and served, strictly before the
+# sunset. The pins and the sunset are restated here, not read from the reader.
+
+CLAUDE_PINS = {"docs": SONNET, "code": SONNET, "guard": OPUS}
+CLAUDE_PREVIOUS = {"docs": "claude-sonnet-5-5", "code": "claude-sonnet-5-5", "guard": "claude-opus-5-5"}
+# Set together with review_receipts.CLAUDE_PREVIOUS_SUNSET: a past date on
+# purpose, so no 5.5 receipt counts. The cases below set the gate's clock, so the
+# rule around a sunset stays tested.
+CLAUDE_SUNSET_TEXT = "2000-01-01T04:59:59Z"
+CLAUDE_SUNSET = datetime.datetime.strptime(CLAUDE_SUNSET_TEXT, "%Y-%m-%dT%H:%M:%SZ").replace(
+    tzinfo=datetime.timezone.utc
+)
+BEFORE_CLAUDE_SUNSET = CLAUDE_SUNSET - datetime.timedelta(seconds=1)
+AFTER_CLAUDE_SUNSET = CLAUDE_SUNSET + datetime.timedelta(days=30)
+CLAUDE_RECEIPT_PATH = "claude/review-run.json"
+
+
+def test_previous_claude_pins_equal_the_literal_table(reader):
+    assert reader.RETIRED_CLAUDE_MODELS == {
+        "docs": ("claude-sonnet-5-5", CLAUDE_SUNSET_TEXT),
+        "code": ("claude-sonnet-5-5", CLAUDE_SUNSET_TEXT),
+        "guard": ("claude-opus-5-5", CLAUDE_SUNSET_TEXT),
+    }
+
+
+def claude_tier_check(reader, monkeypatch, now, tier, served, requested):
+    """Run the tier check on one Claude receipt of `tier`, on files that need `tier`, at gate time `now`."""
+    monkeypatch.setattr(reader, "gate_now", lambda: now)
+    doc = tiered("claude-empirical", served, tier, requested_model=requested)
+    reader.refuse_below_tier(CLAUDE_RECEIPT_PATH, doc, "claude", tier, [], None)
+
+
+def claude_tier_refusal(reader, monkeypatch, now, tier, served, requested) -> str:
+    with pytest.raises(reader.Refusal) as refused:
+        claude_tier_check(reader, monkeypatch, now, tier, served, requested)
+    return str(refused.value)
+
+
+def claude_mismatch(tier, served, why) -> str:
+    return "receipt_tier_model_mismatch: %s tier=%s lane=claude-empirical served_model=%s, %s" % (
+        CLAUDE_RECEIPT_PATH, tier, served, why,
+    )
+
+
+def claude_needs(tier, requested) -> str:
+    return "requested_model=%r, needs %s served, or the previous pin %s requested and served before %s" % (
+        requested, CLAUDE_PINS[tier], CLAUDE_PREVIOUS[tier], CLAUDE_SUNSET_TEXT,
+    )
+
+
+@pytest.mark.parametrize("now", [BEFORE_CLAUDE_SUNSET, CLAUDE_SUNSET, AFTER_CLAUDE_SUNSET])
+@pytest.mark.parametrize("tier", ["docs", "code", "guard"])
+def test_claude_receipt_on_its_tier_pin_counts(reader, monkeypatch, now, tier):
+    """A 5.6 receipt counts at its tier, whatever the clock reads."""
+    claude_tier_check(reader, monkeypatch, now, tier, CLAUDE_PINS[tier], CLAUDE_PINS[tier])
+
+
+@pytest.mark.parametrize("spelling", ["%s", "anthropic/%s", "%s-20261001"])
+@pytest.mark.parametrize("tier", ["docs", "code", "guard"])
+def test_claude_previous_pin_receipt_counts_before_the_sunset(reader, monkeypatch, tier, spelling):
+    """With the gate's clock before the sunset, a 5.5 receipt counts up to the last second."""
+    previous = CLAUDE_PREVIOUS[tier]
+    claude_tier_check(reader, monkeypatch, BEFORE_CLAUDE_SUNSET, tier, spelling % previous, previous)
+
+
+@pytest.mark.parametrize("now", [CLAUDE_SUNSET, AFTER_CLAUDE_SUNSET])
+@pytest.mark.parametrize("tier", ["docs", "code", "guard"])
+def test_claude_previous_pin_receipt_refuses_at_and_after_the_sunset(reader, monkeypatch, tier, now):
+    """At the sunset instant and after it, a 5.5 receipt no longer counts, by name."""
+    previous = CLAUDE_PREVIOUS[tier]
+    assert claude_tier_refusal(reader, monkeypatch, now, tier, previous, previous) == claude_mismatch(
+        tier, previous, "requested_model=%r, the previous pin %s stopped counting at its sunset %s" % (
+            previous, previous, CLAUDE_SUNSET_TEXT),
+    )
+
+
+@pytest.mark.parametrize("tier,other", [("docs", "guard"), ("code", "guard"), ("guard", "docs"), ("guard", "code")])
+def test_claude_previous_pin_of_another_tier_refuses(reader, monkeypatch, tier, other):
+    """Before the sunset, a 5.5 receipt still never counts at a tier whose previous pin it is not."""
+    served = CLAUDE_PREVIOUS[other]
+    assert claude_tier_refusal(reader, monkeypatch, BEFORE_CLAUDE_SUNSET, tier, served, served) == claude_mismatch(
+        tier, served, claude_needs(tier, served),
+    )
+
+
+@pytest.mark.parametrize("tier", ["docs", "code", "guard"])
+def test_claude_previous_pin_must_be_requested_exactly(reader, monkeypatch, tier):
+    """Served by the previous pin but requested as anything else refuses, before the sunset."""
+    previous = CLAUDE_PREVIOUS[tier]
+    for requested in (DROP, None, 55, [previous], CLAUDE_PINS[tier], "anthropic/" + previous,
+                      previous + "-20261001", previous + " ", previous.upper()):
+        shown = None if requested is DROP else requested
+        assert claude_tier_refusal(
+            reader, monkeypatch, BEFORE_CLAUDE_SUNSET, tier, previous, requested
+        ) == claude_mismatch(tier, previous, claude_needs(tier, shown))
+
+
+@pytest.mark.parametrize("served", ["claude-opus-5", "claude-opus-5-4", "claude-opus-5-7", "claude-opus-5-5-preview",
+                                    "claude-opus-5-6-preview", "openai/claude-opus-5-5", None])
+def test_claude_receipt_served_by_another_model_refuses(reader, monkeypatch, served):
+    """No model but the two pins counts, requested as either pin."""
+    for requested in (CLAUDE_PINS["guard"], CLAUDE_PREVIOUS["guard"]):
+        assert claude_tier_refusal(
+            reader, monkeypatch, BEFORE_CLAUDE_SUNSET, "guard", served, requested
+        ) == claude_mismatch("guard", served, claude_needs("guard", requested))
+
+
+@pytest.mark.parametrize("sunset", ["2026-12-25", "2026-12-24T23:59:59-05:00", "2026-12-25T04:59:59z",
+                                    "2026-12-25 04:59:59Z", "2026-13-25T04:59:59Z", "", None])
+def test_a_claude_sunset_that_does_not_parse_refuses(reader, monkeypatch, sunset):
+    """A Claude sunset outside the one form is never read as open."""
+    previous = CLAUDE_PREVIOUS["guard"]
+    monkeypatch.setattr(reader, "RETIRED_CLAUDE_MODELS", {"guard": (previous, sunset)})
+    assert claude_tier_refusal(
+        reader, monkeypatch, BEFORE_CLAUDE_SUNSET, "guard", previous, previous
+    ) == claude_mismatch("guard", previous, "requested_model=%r, the previous pin %s has a sunset %r that does not parse" % (
+        previous, previous, sunset))
+
+
+def test_a_claude_tier_without_a_retired_entry_refuses_the_previous_pin(reader, monkeypatch):
+    """With no entry for the receipt's tier, only the tier's pin counts, even beside other tiers' entries."""
+    previous = CLAUDE_PREVIOUS["code"]
+    monkeypatch.setattr(reader, "RETIRED_CLAUDE_MODELS", {"docs": (previous, CLAUDE_SUNSET_TEXT)})
+    assert claude_tier_refusal(
+        reader, monkeypatch, BEFORE_CLAUDE_SUNSET, "code", previous, previous
+    ) == claude_mismatch("code", previous, "needs claude-sonnet-5-6")
+
+
+# A receipt with no tier names no tier's pin, so it is held to one rule: served
+# by any tier's previous Claude pin, it counts only before that pin's sunset.
+
+TIERLESS_PREVIOUS = [
+    (spelling % previous, previous)
+    for previous in ("claude-sonnet-5-5", "claude-opus-5-5")
+    for spelling in ("%s", "%s-20261001", "anthropic/%s")
+]
+
+
+def tierless_check(reader, monkeypatch, now, lane, served, **fields):
+    """Run the tier check on one receipt with no tier, on files that need docs, at gate time `now`."""
+    monkeypatch.setattr(reader, "gate_now", lambda: now)
+    doc = receipt(lane, served)
+    doc.update(fields)
+    assert "tier" not in doc
+    fam = "claude" if lane == "claude-empirical" else "gpt"
+    reader.refuse_below_tier(CLAUDE_RECEIPT_PATH, doc, fam, "docs", [], None)
+
+
+def tierless_refusal(reader, monkeypatch, now, served, **fields) -> str:
+    with pytest.raises(reader.Refusal) as refused:
+        tierless_check(reader, monkeypatch, now, "claude-empirical", served, **fields)
+    return str(refused.value)
+
+
+def tierless_mismatch(served, previous, why) -> str:
+    return (
+        "receipt_tier_model_mismatch: %s tier=docs (tier missing, read as docs) served_model=%s, "
+        "the previous pin %s %s" % (CLAUDE_RECEIPT_PATH, served, previous, why)
+    )
+
+
+@pytest.mark.parametrize("served,previous", TIERLESS_PREVIOUS)
+def test_tierless_previous_claude_pin_refuses_at_and_after_the_sunset(reader, monkeypatch, served, previous):
+    """At the sunset instant and after it, a 5.5 receipt with no tier no longer counts, in any spelling."""
+    for now in (CLAUDE_SUNSET, AFTER_CLAUDE_SUNSET):
+        assert tierless_refusal(reader, monkeypatch, now, served) == tierless_mismatch(
+            served, previous, "stopped counting at its sunset " + CLAUDE_SUNSET_TEXT,
+        )
+
+
+@pytest.mark.parametrize("served,previous", TIERLESS_PREVIOUS)
+def test_tierless_previous_claude_pin_counts_before_the_sunset(reader, monkeypatch, served, previous):
+    """One second before the sunset a 5.5 receipt with no tier still counts, in any spelling."""
+    tierless_check(reader, monkeypatch, BEFORE_CLAUDE_SUNSET, "claude-empirical", served)
+
+
+@pytest.mark.parametrize("requested", ["claude-sonnet-5-5", "claude-sonnet-5-6", None, 55])
+def test_tierless_receipt_requested_model_is_not_read(reader, monkeypatch, requested):
+    """What a receipt with no tier requested neither saves nor sinks it."""
+    served = "claude-sonnet-5-5"
+    tierless_check(reader, monkeypatch, BEFORE_CLAUDE_SUNSET, "claude-empirical", served, requested_model=requested)
+    tierless_check(reader, monkeypatch, AFTER_CLAUDE_SUNSET, "claude-empirical", SONNET, requested_model=requested)
+    assert tierless_refusal(
+        reader, monkeypatch, AFTER_CLAUDE_SUNSET, served, requested_model=requested
+    ) == tierless_mismatch(served, served, "stopped counting at its sunset " + CLAUDE_SUNSET_TEXT)
+
+
+@pytest.mark.parametrize(
+    "lane,served",
+    [("claude-empirical", SONNET), ("claude-empirical", OPUS), ("claude-empirical", "anthropic/" + OPUS),
+     ("claude-empirical", "claude-opus-5-4"), ("sol", "gpt-5.6-sol"), ("codex", CODEX)],
+)
+def test_tierless_receipt_on_another_model_still_counts(reader, monkeypatch, lane, served):
+    """Only a previous Claude pin is refused: a current, older or GPT model counts with no tier, as before."""
+    for now in (BEFORE_CLAUDE_SUNSET, CLAUDE_SUNSET, AFTER_CLAUDE_SUNSET):
+        tierless_check(reader, monkeypatch, now, lane, served)
+
+
+@pytest.mark.parametrize("sunset", ["2026-12-25", "2026-12-24T23:59:59-05:00", "2026-12-25T04:59:59z",
+                                    "2026-12-25 04:59:59Z", "2026-13-25T04:59:59Z", "", None])
+def test_a_sunset_that_does_not_parse_refuses_a_tierless_receipt(reader, monkeypatch, sunset):
+    """A sunset outside the one form is never read as open for a receipt with no tier either."""
+    previous = CLAUDE_PREVIOUS["guard"]
+    monkeypatch.setattr(reader, "RETIRED_CLAUDE_MODELS", {"guard": (previous, sunset)})
+    assert tierless_refusal(reader, monkeypatch, BEFORE_CLAUDE_SUNSET, previous) == tierless_mismatch(
+        previous, previous, "has a sunset %r that does not parse" % (sunset,),
+    )
+
+
+@pytest.mark.parametrize("served,previous", TIERLESS_PREVIOUS)
+def test_tierless_previous_claude_pin_does_not_merge(rig, served, previous):
+    """End to end on the gate's own clock: a docs change with a tierless 5.5 receipt does not merge."""
+    rig.write("claude/review-run.json", receipt("claude-empirical", served))
+    rig.write("sol/review-run.json", receipt("sol", SOL))
+    verb_refused(merge_verb(rig), f"receipt_tier_model_mismatch: {store_path(rig, 'claude/review-run.json')} tier=docs "
+        f"(tier missing, read as docs) served_model={served}, the previous pin {previous} stopped counting at its "
+        f"sunset {CLAUDE_SUNSET_TEXT}")
 
 
 def test_unverified_gpt_receipt_refuses_by_family(rig):
@@ -8234,7 +8456,7 @@ def test_base_check_without_gh_refuses_by_name(tmp_path):
 
 CELL_TAGS = {"block": ("lane", "gate"), "harden": ("owner", "data"), "nit": ("lane", "docs")}
 GPT = ("sol", "gpt-5.6-sol")
-CLAUDE = ("claude-empirical", "claude-sonnet-5-5")
+CLAUDE = ("claude-empirical", "claude-sonnet-5-6")
 
 
 def finding(file, line, cell, reach=None, breaks=None, evidence="probed", description=None):
@@ -8724,7 +8946,7 @@ def test_legacy_and_rubric_receipts_mix(rig):
     """F15."""
     result = gate(
         rig, rubric(GPT, [finding("a.sh", 1, "harden")]),
-        receipt("claude-empirical", "claude-sonnet-5-5"), body=hl("a.sh", 1),
+        receipt("claude-empirical", "claude-sonnet-5-6"), body=hl("a.sh", 1),
     )
     assert result.returncode == 0, result.stdout
 
@@ -8995,7 +9217,7 @@ def failed(lane, model, verdict, head=SHA):
 @pytest.mark.parametrize("body", ["ok", WAIVER_BODY], ids=["no-waiver", "waiver"])
 def test_a_failed_receipt_refuses_by_name_even_with_a_waiver(rig, verdict, body):
     rig.set_pr(body=body)
-    rig.write("pr-7-claude-empirical-r1/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5"))
+    rig.write("pr-7-claude-empirical-r1/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6"))
     rig.write("pr-7-sol-r1/review-run.json", receipt("sol", "gpt-5.6-sol"))
     rig.write("pr-7-sol-r2/review-run.json", failed("sol", "gpt-5.6-sol", verdict))
     result = merge_verb(rig)
@@ -9045,7 +9267,7 @@ def adjudication(original_name, original_doc, verdict="approved", **changes):
 
 
 def write_adjudicated(rig, original_verdict="unparseable", verdict="approved", **changes):
-    rig.write("pr-7-claude-empirical-r1/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5"))
+    rig.write("pr-7-claude-empirical-r1/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6"))
     original = failed("sol", "gpt-5.6-sol", original_verdict)
     rig.write("pr-7-sol-r1/review-run.json", original)
     rig.write(
@@ -9084,7 +9306,7 @@ def test_an_adjudication_that_does_not_match_its_receipt_refuses(rig, case):
     elif case == "no-adjudicator":
         write_adjudicated(rig, adjudicated_by=DROP)
     else:
-        rig.write("pr-7-claude-empirical-r1/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5"))
+        rig.write("pr-7-claude-empirical-r1/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6"))
         original = failed("sol", "gpt-5.6-sol", "unparseable")
         rig.write("pr-7-sol-r1/review-run.json", original)
         rig.write("pr-7-sol-r9/review-run.json", adjudication("pr-7-sol-r1", original))
@@ -12352,7 +12574,7 @@ SETTLE_COMMAND = "python3 -m pytest -q tests/test_p.py::test_the_unchecked_path"
 SETTLE_TURNS = {
     "sol": {"lane": "sol", "launch_kind": "lane-launch", "served_model": SOL},
     "claude-empirical": {
-        "lane": "claude-empirical", "launch_kind": "claude-p", "served_model": "claude-sonnet-5-5-20261001",
+        "lane": "claude-empirical", "launch_kind": "claude-p", "served_model": "claude-sonnet-5-6-20261001",
     },
 }
 
@@ -12785,7 +13007,7 @@ def test_the_stop_line_is_its_commonmark_line_number(reader):
 
 
 def open_bug_receipts(rig):
-    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5"))
+    rig.write("claude/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6"))
     rig.write("sol/review-run.json", receipt("sol", "gpt-5.6-sol", bugs=1, verdict="changes_requested"))
 
 
@@ -14681,7 +14903,7 @@ def test_a_row_keyed_diff_design_receipt_beside_both_families_receipts_merges(ri
     files under diff-<ROW>-<lane>-r<N> is skipped like a legacy one, so the pull
     request's receipts of both families merge, their bytes untouched. Mutation:
     DIFF_DIRECTORY accepts only the legacy diff-<lane>-r<N> (receipt_wrong_pr)."""
-    rig.write("pr-7-claude-empirical-r1/review-run.json", receipt("claude-empirical", "claude-sonnet-5-5"))
+    rig.write("pr-7-claude-empirical-r1/review-run.json", receipt("claude-empirical", "claude-sonnet-5-6"))
     rig.write("pr-7-sol-r1/review-run.json", receipt("sol", "gpt-5.6-sol"))
     pr_receipts = {path: path.read_bytes() for path in sorted(rig.store.glob("pr-*/review-run.json"))}
     assert len(pr_receipts) == 2

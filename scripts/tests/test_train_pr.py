@@ -72,8 +72,8 @@ SLUG = "example/repo"
 REPOSITORY = "https://github.com/example/repo.git"
 TRAIN_NUMBER = 90
 TRAIN_URL = f"https://github.com/{SLUG}/pull/{TRAIN_NUMBER}"
-CLAUDE = "claude-opus-5-5"
-SONNET = "claude-sonnet-5-5"
+CLAUDE = "claude-opus-5-6"
+SONNET = "claude-sonnet-5-6"
 # The sol lane's served model and the pin the runner records as its
 # requested_model (review_receipts.MODELS["sol"]).
 SOL = "gpt-6.1-sol"

@@ -410,7 +410,7 @@ def test_a_refused_turn_that_read_a_receipt_refuses_the_whole_call(tmp_path, cla
                  "review_settle_lane_failed", id="a-later-turn-fails"),
     pytest.param(refused_env(SETTLE_STUB_ANSWER="claude-empirical=fixed,claude-empirical=red-zero"),
                  "review_settle_lane_answer_invalid", id="a-later-answer-is-invalid"),
-    pytest.param(refused_env(SETTLE_STUB_SERVED="claude-empirical=claude-sonnet-5-5-20261001,claude-empirical=unknown"),
+    pytest.param(refused_env(SETTLE_STUB_SERVED="claude-empirical=claude-sonnet-5-6-20261001,claude-empirical=unknown"),
                  "review_settle_lane_model_mismatch", id="a-later-turn-is-another-model"),
 ])
 def test_any_other_turn_refusal_beside_a_refused_turn_publishes_nothing(tmp_path, env, name):

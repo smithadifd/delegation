@@ -317,9 +317,9 @@ on the next §3 probe run
   scratch-dir commands are the only named exceptions. This is docs-only
   and has no runtime Seam.
 - **Claude Code review-seat invocation and exact IDs (INPUT (g)).** Claude Code
-  cells carry exact IDs: `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-fable-5-2`,
+  cells carry exact IDs: `claude-sonnet-5-6`, `claude-opus-5-6`, `claude-fable-5-2`,
   never an Antigravity alias, with this review-seat invocation:
-  `claude -p --model claude-sonnet-5-5 --permission-mode bypassPermissions "<brief>" </dev/null > <file>` —
+  `claude -p --model claude-sonnet-5-6 --permission-mode bypassPermissions "<brief>" </dev/null > <file>` —
   ONE per bash call, launched detached, ≤ 2 running (through `pool-gate.sh` once
   CE1 lands; by hand until then) (evidence line: § Session #290, Antigravity
   quota burned instead of headless Claude; § Session #291, review pair lost to

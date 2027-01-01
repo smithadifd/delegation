@@ -43,8 +43,8 @@ AFTER = "2026-10-25T10:01:00Z"
 BEFORE = "2026-10-25T09:59:00Z"
 FILES = {11: "roadmaps/one.md", 12: "skills/two/tool.py", 13: "docs/three.md"}
 TIERS = {11: "docs", 12: "code", 13: "docs"}
-OPUS = "claude-opus-5-5"
-SONNET = "claude-sonnet-5-5"
+OPUS = "claude-opus-5-6"
+SONNET = "claude-sonnet-5-6"
 # The sol lane's served model and the pin the runner records as its
 # requested_model (review_receipts.MODELS["sol"]).
 SOL = "gpt-6.1-sol"
